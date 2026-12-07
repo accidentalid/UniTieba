@@ -1,0 +1,28 @@
+//! 贴吧客户端协议常量。
+//!
+//! 取值对照 aiotieba `const.py` 与 `helper/crypto/const.py`（The Unlicense）。
+
+/// 客户端（App）通道主机名。
+pub const APP_BASE_HOST: &str = "tiebac.baidu.com";
+
+/// 网页端主机名。
+pub const WEB_BASE_HOST: &str = "tieba.baidu.com";
+
+/// 最新客户端版本号，大部分接口使用。
+pub const LATEST_VERSION: &str = "22.15.1.0";
+
+/// 旧版客户端版本号，依赖旧版响应格式的接口（get_threads 等）必须使用，
+/// 否则部分吧会返回 KV 灰度格式。
+pub const LEGACY_VERSION: &str = "12.64.1.1";
+
+/// get_user_posts 专用版本号。
+pub const USER_POSTS_VERSION: &str = "8";
+
+/// App 表单通道的签名盐。
+pub const APP_SALT: &str = "tiebaclient!!!";
+
+/// 客户端类型：Android（CommonReq._client_type）。
+pub const CLIENT_TYPE_ANDROID: i32 = 2;
+
+/// 请求 UA，诚实标识本项目（名 + crate 版本号），不伪装成官方客户端。
+pub const USER_AGENT: &str = concat!("unitieba/", env!("CARGO_PKG_VERSION"));
