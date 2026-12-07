@@ -1,20 +1,35 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { routeKey, ws } from '../src/stores/workspace.js'
 
+// ws 是模块级单例，先快照初始状态，每个用例前恢复，避免用例间泄漏
+const INITIAL_WS = JSON.parse(JSON.stringify(ws))
+
+beforeEach(() => {
+  Object.assign(ws, JSON.parse(JSON.stringify(INITIAL_WS)))
+})
+
 describe('workspace store', () => {
-  it('routeKey joins route fields into a stable key', () => {
+  it('routeKey：相同路由得到相同 key，不同路由得到不同 key', () => {
     expect(routeKey(null)).toBe('')
-    expect(routeKey({ view: 'home' })).toBe('home' + '|'.repeat(7))
+
     const a = { view: 'thread', threadId: 't-edg' }
+    // 相同路由（不同对象、相同字段）→ 相同 key
     expect(routeKey(a)).toBe(routeKey({ view: 'thread', threadId: 't-edg' }))
+    // 不同 threadId → 不同 key
     expect(routeKey(a)).not.toBe(routeKey({ view: 'thread', threadId: 't-xyz' }))
+    // 额外字段必须参与 key（防止路由字段清单被写死/截断）
+    expect(routeKey(a)).not.toBe(routeKey({ view: 'thread', threadId: 't-edg', cat: 'op' }))
+    expect(routeKey({ view: 'home' })).not.toBe(routeKey({ view: 'home', scope: 'following' }))
+    // 不同位置的同名值 → 不同 key（防止字段顺序被交换）
+    expect(routeKey({ view: 'home', q: 'x' })).not.toBe(routeKey({ view: 'home', tab: 'x' }))
   })
 
   it('boots with a single home tab in the left pane', () => {
     expect(ws.tabs).toHaveLength(1)
-    expect(ws.tabs[0].id).toBe('home')
-    expect(ws.tabs[0].pane).toBe('left')
-    expect(ws.tabs[0].history[0].view).toBe('home')
+    expect(ws.tabs[0]?.id).toBe('home')
+    expect(ws.tabs[0]?.pane).toBe('left')
+    expect(ws.tabs[0]?.history[0]?.view).toBe('home')
     expect(ws.split).toBe(false)
+    expect(ws.focused).toBe('left')
   })
 })

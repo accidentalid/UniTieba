@@ -1,10 +1,8 @@
 <script setup>
 import { computed, ref } from 'vue'
 import Icon from '../../ui/Icon.vue'
-import LevelBadge from '../../ui/LevelBadge.vue'
-import { thread, ts, addReply, forum } from '../../../stores/content.js'
+import { thread, addReply } from '../../../stores/content.js'
 import { settings } from '../../../stores/settings.js'
-import { CURRENT_USER } from '../../../lib/data.js'
 
 const props = defineProps({
   threadId: { type: String, required: true },
@@ -25,7 +23,6 @@ const chain = computed(() => {
 })
 const replyingTo = ref(null)
 const text = ref('')
-const forumOf = computed(() => (t.value ? forum(t.value.forumId) : null))
 
 function reply(s) {
   replyingTo.value = s

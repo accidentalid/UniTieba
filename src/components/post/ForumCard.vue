@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import LevelBadge from '../ui/LevelBadge.vue'
-import { forumState, signForum, signAll } from '../../stores/content.js'
+import { forumState, signForum } from '../../stores/content.js'
 import { navigate } from '../../stores/workspace.js'
 
 const props = defineProps({ forum: { type: Object, required: true } })

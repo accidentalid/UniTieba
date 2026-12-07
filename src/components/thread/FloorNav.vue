@@ -17,9 +17,9 @@ const props = defineProps({
   total: { type: Number, default: 0 } // replies the thread claims to have → page indicator
 })
 const emit = defineEmits(['jump', 'top'])
-const opOnly = defineModel('opOnly')
-const reverse = defineModel('reverse')
-const noImg = defineModel('noImg')
+const opOnly = defineModel('opOnly', { type: Boolean })
+const reverse = defineModel('reverse', { type: Boolean })
+const noImg = defineModel('noImg', { type: Boolean })
 
 /* geometry, in px */
 const TOP = 64 // keep clear of the sticky tool bar

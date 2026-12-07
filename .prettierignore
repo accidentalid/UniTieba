@@ -2,6 +2,7 @@
 dist
 node_modules
 coverage
+.codegraph
 
 # Rust 侧不归前端工具链管
 src-tauri/target

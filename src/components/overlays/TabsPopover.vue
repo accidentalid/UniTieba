@@ -11,6 +11,10 @@ function add() {
   newTab(ws.focused)
   closePopover()
 }
+function toggleSplitAndClose() {
+  toggleSplit()
+  closePopover()
+}
 </script>
 
 <template>
@@ -51,16 +55,7 @@ function add() {
     </div>
     <div class="pop-actions">
       <button class="btn btn-sm" type="button" @click="add"><Icon name="newTab" :size="16" />新建标签页</button>
-      <button
-        class="btn btn-sm"
-        type="button"
-        @click="
-          () => {
-            toggleSplit()
-            closePopover()
-          }
-        "
-      >
+      <button class="btn btn-sm" type="button" @click="toggleSplitAndClose">
         <Icon :name="ws.split ? 'sideClose' : 'split'" :size="16" />{{ ws.split ? '关闭分屏' : '开启分屏' }}
       </button>
     </div>

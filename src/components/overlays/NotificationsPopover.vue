@@ -21,6 +21,14 @@ function open(m) {
   closePopover()
   if (m.threadId) openThread(m.threadId)
 }
+function goProfile() {
+  navTo('profile')
+  closePopover()
+}
+function openAccount() {
+  openModal('account')
+  closePopover()
+}
 </script>
 
 <template>
@@ -69,30 +77,8 @@ function open(m) {
       <div v-if="!list.length" class="empty" style="padding: 28px"><Icon name="bellOff" :size="28" />暂无通知</div>
     </div>
     <div class="pop-actions">
-      <button
-        class="btn btn-sm"
-        type="button"
-        @click="
-          () => {
-            navTo('profile')
-            closePopover()
-          }
-        "
-      >
-        <Icon name="navProfile" :size="16" />个人中心
-      </button>
-      <button
-        class="btn btn-sm"
-        type="button"
-        @click="
-          () => {
-            openModal('account')
-            closePopover()
-          }
-        "
-      >
-        <Icon name="user" :size="16" />切换账号
-      </button>
+      <button class="btn btn-sm" type="button" @click="goProfile"><Icon name="navProfile" :size="16" />个人中心</button>
+      <button class="btn btn-sm" type="button" @click="openAccount"><Icon name="user" :size="16" />切换账号</button>
       <span class="spacer" />
       <img :src="CURRENT_USER.avatar" alt="" style="width: 24px; height: 24px; border-radius: 50%" />
     </div>

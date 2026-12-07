@@ -5,12 +5,15 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
+    "noUncheckedIndexedAccess": true,
     "allowJs": true,
     "checkJs": false,
     "noEmit": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "skipLibCheck": true
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": ["vite/client"]
   },
   "include": [
     "src/**/*.ts",
@@ -19,7 +22,6 @@
     "tests/**/*.ts",
     "vite.config.ts",
     "vitest.config.ts",
-    "eslint.config.ts",
-    "scripts/gen-icons.mjs"
+    "eslint.config.ts"
   ]
 }

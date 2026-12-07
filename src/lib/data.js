@@ -313,6 +313,7 @@ function user(key, name, id, c1, c2, level) {
   U[key] = {
     name,
     id,
+    // eslint-disable-next-line no-control-regex -- 刻意的 ASCII 范围判断
     avatar: makeAvatar(/^[\x00-\x7F]+$/.test(name) ? name.slice(0, 2) : name.slice(0, 1), c1, c2),
     level
   }

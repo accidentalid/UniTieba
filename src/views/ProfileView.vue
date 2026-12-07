@@ -1,6 +1,5 @@
 <script setup>
 import { computed } from 'vue'
-import { ref } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import { navigate, openThread } from '../stores/workspace.js'

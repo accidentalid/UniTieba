@@ -20,7 +20,7 @@ import {
   activateTab,
   tabsIn
 } from './stores/workspace.js'
-import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSearch } from './stores/ui'
+import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
 import { navOpen, toggleNav } from './stores/settings.js'
 
 const frame = ref<HTMLElement | null>(null)
@@ -95,7 +95,8 @@ function onCtxMenu(e: MouseEvent) {
   const el = target?.closest<HTMLElement>('[data-ctx]')
   if (!el || !el.dataset.ctx) return
   // data-ctx-from tells the menu where the item was invoked (e.g. the nav rail adds "从侧栏移除")
-  openCtx(el.dataset.ctx, e, { id: el.dataset.id, from: el.dataset.ctxFrom || undefined })
+  // data-ctx 只由本仓模板写成 'forum' / 'thread'（'tab' 走 openCtx 直调），这里收窄为联合类型
+  openCtx(el.dataset.ctx as CtxKind, e, { id: el.dataset.id, from: el.dataset.ctxFrom || undefined })
 }
 
 onMounted(() => {

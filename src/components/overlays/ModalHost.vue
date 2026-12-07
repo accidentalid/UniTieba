@@ -25,7 +25,7 @@ const META = {
 const meta = computed(() => (ui.modal ? META[ui.modal.type] : null))
 const props = computed(() => {
   if (!ui.modal) return {}
-  const { type, ...rest } = ui.modal
+  const { type: _type, ...rest } = ui.modal
   return rest
 })
 </script>

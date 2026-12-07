@@ -131,7 +131,7 @@ function doReset() {
           </div>
         </div>
 
-        <section :id="'set-appearance'" class="set-sec">
+        <section id="set-appearance" class="set-sec">
           <h2>外观</h2>
           <div class="set-group">
             <div class="set-row">

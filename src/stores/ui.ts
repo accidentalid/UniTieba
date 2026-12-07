@@ -5,13 +5,18 @@ import { reactive } from 'vue'
 
 export type PopoverName = 'tabs' | 'notifications' | 'split'
 
+/** 与 ModalHost.vue 的 META 表保持一致 */
+export type ModalType = 'login' | 'account' | 'barInfo' | 'subReply' | 'hotkeys' | 'share' | 'collections' | 'lightbox'
+
+export type CtxKind = 'thread' | 'forum' | 'tab'
+
 export interface ModalState {
-  type: string
+  type: ModalType
   [key: string]: unknown
 }
 
 export interface CtxMenuState {
-  kind: string
+  kind: CtxKind
   x: number
   y: number
   data: Record<string, unknown>
@@ -21,12 +26,10 @@ export interface ToastItem {
   id: number
   text: string
   icon: string
-  tone: string
 }
 
 export interface ToastOptions {
   icon?: string
-  tone?: string
   duration?: number
 }
 
@@ -74,7 +77,7 @@ export function closePopover(): void {
   ui.popover = null
 }
 
-export function openModal(type: string, props: Record<string, unknown> = {}): void {
+export function openModal(type: ModalType, props: Record<string, unknown> = {}): void {
   ui.modal = { type, ...props }
 }
 
@@ -82,7 +85,7 @@ export function closeModal(): void {
   ui.modal = null
 }
 
-export function openCtx(kind: string, event: MouseEvent, data: Record<string, unknown> = {}): void {
+export function openCtx(kind: CtxKind, event: MouseEvent, data: Record<string, unknown> = {}): void {
   event.preventDefault()
   event.stopPropagation()
   ui.ctx = { kind, x: event.clientX, y: event.clientY, data }
@@ -110,12 +113,9 @@ export function closeOverlays(): boolean {
   return closed
 }
 
-export function toast(
-  text: string,
-  { icon = 'checkCircle', tone = 'default', duration = 2400 }: ToastOptions = {}
-): void {
+export function toast(text: string, { icon = 'checkCircle', duration = 2400 }: ToastOptions = {}): void {
   const id = seq++
-  ui.toasts.push({ id, text, icon, tone })
+  ui.toasts.push({ id, text, icon })
   setTimeout(() => {
     const i = ui.toasts.findIndex((t) => t.id === id)
     if (i >= 0) ui.toasts.splice(i, 1)

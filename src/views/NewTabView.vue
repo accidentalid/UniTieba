@@ -3,12 +3,11 @@ import { ref } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import { recentForums } from '../stores/content.js'
 import { navigate, openSearch } from '../stores/workspace.js'
-import { HOT_TOPICS, HOME_CHANNELS } from '../lib/data.js'
+import { HOT_TOPICS } from '../lib/data.js'
 import { BRAND } from '../lib/brand.js'
 
-const props = defineProps({ tabId: String, route: Object, pane: String })
+defineProps({ tabId: String, route: Object, pane: String })
 const q = ref('')
-const channels = HOME_CHANNELS
 
 function search() {
   if (q.value.trim()) openSearch(q.value.trim())

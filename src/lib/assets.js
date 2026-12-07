@@ -17,6 +17,7 @@ const MONO = 'Consolas, monospace'
 /** Rounded forum badge / user avatar with a soft sheen. */
 export function makeAvatar(label, c1, c2, shape = 'circle') {
   const raw = (label || '贴').trim()
+  // eslint-disable-next-line no-control-regex -- 刻意的 ASCII 范围判断
   const isAscii = /^[\x00-\x7F]+$/.test(raw)
   const text = escapeXml(isAscii ? raw.slice(0, 4) : raw.slice(0, 2))
   const rx = shape === 'square' ? 26 : 50

@@ -10,8 +10,7 @@ import ForumRules from './rails/ForumRules.vue'
 import SwitchForums from './rails/SwitchForums.vue'
 import { forum, forumState, threadsOf, signForum, followForum, touchForum } from '../stores/content.js'
 import { settings } from '../stores/settings.js'
-import { navigate } from '../stores/workspace.js'
-import { openModal, openCtx } from '../stores/ui'
+import { openCtx } from '../stores/ui'
 
 const props = defineProps({ tabId: String, route: Object, pane: String })
 const f = computed(() => forum(props.route.forumId))

@@ -1,5 +1,9 @@
+/// <reference types="node" />
 import { defineConfigWithVueTs, vueTsConfigs } from '@vue/eslint-config-typescript'
 import pluginVue from 'eslint-plugin-vue'
+import eslintJs from '@eslint/js'
+import globals from 'globals'
+import eslintConfigPrettier from 'eslint-config-prettier'
 
 export default defineConfigWithVueTs(
   {
@@ -13,12 +17,25 @@ export default defineConfigWithVueTs(
       'node_modules/**',
       'coverage/**',
       'src-tauri/**',
+      '.codegraph/**',
       // 自动生成物，不参与 lint
       'src/lib/icons.generated.js'
     ]
   },
-  pluginVue.configs['flat/essential'],
+  // 核心正确性规则（no-dupe-keys / no-unreachable / no-fallthrough / no-cond-assign …）
+  eslintJs.configs.recommended,
+  pluginVue.configs['flat/recommended'],
   vueTsConfigs.recommended,
+  {
+    name: 'unitieba/globals-js',
+    files: ['src/**/*.{js,mjs}', 'tests/**/*.{js,mjs}'],
+    languageOptions: { globals: globals.browser }
+  },
+  {
+    name: 'unitieba/globals-node',
+    files: ['scripts/**/*.{js,mjs}', '*.config.ts'],
+    languageOptions: { globals: globals.node }
+  },
   {
     name: 'unitieba/rules',
     rules: {
@@ -28,12 +45,32 @@ export default defineConfigWithVueTs(
       'vue/block-lang': 'off',
       // 原型用 v-html 渲染本地 mock 帖子内容（固定数据、无用户输入），无注入面
       'vue/no-v-html': 'off',
-      // TS 项目：未定义标识符交给类型系统管，避免为 window/process 等维护 globals 清单
+      // 迁移中的 JS 原型用简写 prop 声明（tabId: String / route: Object 等），
+      // 本轮命中 21 处（7 个视图文件）；显式 default: undefined 属于无信息量的批量样板，
+      // 等 .vue 迁 TS 后用 withDefaults 再统一处理
+      'vue/require-default-prop': 'off',
+      // 纯 JS 文件开 no-undef（.vue 不开：lang="ts" 的类型引用会误报）；TS 侧交给类型系统
       'no-undef': 'off',
-      // 15 处未使用绑定都在未迁移的原型文件里，降为警告，迁移时顺手清
-      '@typescript-eslint/no-unused-vars': 'warn',
+      // 未使用绑定：有意丢弃用 _ 前缀
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_'
+        }
+      ],
       // 原型惯用 `cond && fn()` 守卫写法，保留短路表达式
       '@typescript-eslint/no-unused-expressions': ['error', { allowShortCircuit: true }]
     }
-  }
+  },
+  {
+    name: 'unitieba/no-undef-js',
+    files: ['**/*.{js,mjs}'],
+    rules: {
+      'no-undef': 'error'
+    }
+  },
+  // 必须最后：关掉与 Prettier 冲突的格式类规则
+  eslintConfigPrettier
 )

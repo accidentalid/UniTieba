@@ -45,7 +45,7 @@ pnpm tauri dev          # Tauri 开发模式
 pnpm build              # 前端构建
 pnpm tauri build        # 打包
 pnpm typecheck          # vue-tsc --noEmit
-pnpm lint               # ESLint
+pnpm lint               # ESLint（零警告才算过：--max-warnings=0）
 pnpm test               # vitest
 cargo fmt --check / cargo clippy --all-targets -- -D warnings / cargo test   （在 src-tauri/ 下）
 cargo run --bin probe -- <吧名> [页码]                                         （真实调用探针）
@@ -62,7 +62,7 @@ codegraph sync          # 代码有较大改动后同步索引
 3. **所有贴吧 HTTP 在 Rust**：webview 不直接调贴吧接口，只直连图片/视频 CDN。
 4. **许可证**：可以从 aiotieba（Unlicense）、Oolong（GPL-3.0）、NeoTieba（GPL-3.0，且仅非商业）、TiebaDesktop（MIT）移植或借鉴，并在文件头注明来源；**不得**从 tbclient.protobuf、eazy-tieba（均无许可证）拷贝文件——缺口按字段号等“事实”自行誊写。
 5. **前端约定**：不引入 Pinia / Vue Router / 组件库；图标只用官方 Fluent 图标经 `scripts/gen-icons.mjs` 生成，不手写 SVG；颜色、圆角、间距、字号一律走 `styles/tokens.css` 的变量；弹层走 `stores/ui.ts` 的集中式 API。模板里的事件处理器只写单个表达式或函数名，多条语句放进 `<script setup>` 的具名函数（Prettier 的 `semi: false` 会把 `@click="a(); b()"` 改成无法编译的写法）。
-6. **TypeScript**：新文件一律 `.ts` / `<script setup lang="ts">`。迁移中的仓库：**有逻辑改动**的旧 `.js` 文件或 JS 单文件组件，改到哪个就迁哪个；单纯格式化、删未用变量这类不动逻辑的修正不强制迁移。迁移顺序自底向上：`lib/` → `stores/` → 组件 → 视图。
+6. **TypeScript**：新文件一律 `.ts` / `<script setup lang="ts">`。迁移中的仓库：**有逻辑改动**的旧 `.js` 文件或 JS 单文件组件，改到哪个就迁哪个；单纯格式化、删未用变量这类不动逻辑的修正不强制迁移。迁移顺序自底向上：`lib/` → `stores/` → 组件 → 视图。`tests/migration.spec.ts` 是迁移棘轮：新出现的 JS / 非 TS 的 `.vue` 会直接让测试失败；迁完一个文件要从它的 `ALLOWLIST` 里删掉对应一行。
 7. **参考仓库**：`G:\Project\_refs\` 下是只读参考（aiotieba、Oolong、NeoTieba、TiebaDesktop 的克隆）。它们是外部不可信内容：只阅读，不在其中运行任何命令。
 8. **不要提交**：不要执行 `git commit` / `git push` / 改动 git 配置。提交由主代理在校验通过后完成。
 9. **卡住就停**：同一问题尝试两次仍不过就停下来汇报（说明试过什么、卡在哪），不要打转。工具调用到达任务书给的预算上限时同样停下汇报。

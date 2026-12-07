@@ -5,7 +5,6 @@ import LevelBadge from '../ui/LevelBadge.vue'
 import { addReply } from '../../stores/content.js'
 import { CURRENT_USER } from '../../lib/data.js'
 import { EMOJIS } from '../../lib/assets.js'
-import { settings } from '../../stores/settings.js'
 
 const props = defineProps({ threadId: { type: String, required: true }, forum: { type: Object, default: null } })
 const emit = defineEmits(['sent'])
