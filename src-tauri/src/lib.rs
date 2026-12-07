@@ -8,6 +8,7 @@ pub mod consts;
 pub mod error;
 pub mod http;
 pub mod net;
+pub mod probe_support;
 pub mod proto;
 pub mod session;
 pub mod sign;

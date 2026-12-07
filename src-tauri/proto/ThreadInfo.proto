@@ -8,9 +8,11 @@ import "VideoInfo.proto";
 import "PbContent.proto";
 import "Agree.proto";
 import "Media.proto";
+import "SimpleForum.proto";
 
 message ThreadInfo {
     int64 id = 1;
+    int64 thread_id = 2;
     string title = 3;
     int32 reply_num = 4;
     int32 view_num = 5;
@@ -20,19 +22,27 @@ message ThreadInfo {
     int32 is_voice_thread = 15;
     User author = 18;
     User last_replyer = 19;
+    int32 comment_num = 20;
+    repeated Media media = 22;
     repeated Voice voice_info = 23;
     int32 thread_type = 26;
     int64 fid = 27;
     string fname = 28;
     int32 is_livepost = 30;
+    int32 is_no_title = 38;
     int64 first_post_id = 40;
     int32 create_time = 45;
+    int32 collect_status = 50;
+    int32 is_member_top = 54;
     int64 post_id = 52;
     int64 author_id = 56;
     uint32 valid_post_num = 57;
     uint32 is_ad = 59;
     PollInfo poll_info = 74;
     VideoInfo video_info = 79;
+    repeated PbContent rich_title = 111;
+    repeated PbContent rich_abstract = 112;
+    int32 agree_num = 124;
     Agree agree = 126;
     int32 share_num = 135;
 
@@ -58,8 +68,11 @@ message ThreadInfo {
 
     repeated PbContent first_post_content = 142;
     int32 is_share_thread = 143;
+    SimpleForum forum_info = 155;
     int32 tab_id = 175;
+    string tab_name = 176;
     int32 is_deleted = 181;
+    int32 hot_num = 182;
     uint32 collect_num = 190;
     int32 is_frs_mask = 198;
 }

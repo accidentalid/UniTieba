@@ -4,6 +4,7 @@ syntax = "proto3";
 message SimpleForum {
     int64 id = 1;
     string name = 2;
+    string avatar = 4;
     string first_class = 7;
     string second_class = 8;
     int32 member_num = 12;

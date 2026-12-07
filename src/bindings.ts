@@ -8,9 +8,259 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	/**  拉取指定吧的主题帖列表（游客或当前登录账号）。 */
 	getThreads: (fname: string, page: number, pageSize: number, sort: ThreadSort, isGood: boolean, options?: InvokeOptions) => typedError<ThreadPage, ErrorPayload>(__TAURI_INVOKE("get_threads", { fname, page, pageSize, sort, isGood }, options)),
+	/**
+	 *  取帖子详情（楼层列表）。
+	 * 
+	 *  `page` 从 1 起；`with_comments` 为 true 时每层附带楼中楼预览；
+	 *  `only_thread_author` 为 true 时只看楼主。
+	 */
+	getPosts: (tid: number, page: number, pageSize: number, sort: PostSort, onlyThreadAuthor: boolean, withComments: boolean, options?: InvokeOptions) => typedError<ThreadDetail, ErrorPayload>(__TAURI_INVOKE("get_posts", { tid, page, pageSize, sort, onlyThreadAuthor, withComments }, options)),
+	/**
+	 *  取楼中楼（某一层的回复列表）。
+	 * 
+	 *  `page` 从 1 起；`is_comment` 为 true 时取楼层下的评论区（对照 aiotieba 的同名参数）。
+	 */
+	getComments: (tid: number, pid: number, page: number, isComment: boolean, sort: CommentSort, options?: InvokeOptions) => typedError<CommentPage, ErrorPayload>(__TAURI_INVOKE("get_comments", { tid, pid, page, isComment, sort }, options)),
+	/**  查吧 id（fid）。公开接口，不带凭据。 */
+	getFid: (fname: string, options?: InvokeOptions) => typedError<number, ErrorPayload>(__TAURI_INVOKE("get_fid", { fname }, options)),
+	/**  取用户基本信息。 */
+	getUserInfo: (uid: number, options?: InvokeOptions) => typedError<UserProfile, ErrorPayload>(__TAURI_INVOKE("get_user_info", { uid }, options)),
+	/**  取用户发的主题帖列表（用户主页的「帖子」页签）。 */
+	getUserThreads: (uid: number, page: number, options?: InvokeOptions) => typedError<UserContentPage, ErrorPayload>(__TAURI_INVOKE("get_user_threads", { uid, page }, options)),
+	/**  取用户的回复列表（用户主页的「回复」页签）。 */
+	getUserPosts: (uid: number, page: number, pageSize: number, options?: InvokeOptions) => typedError<UserContentPage, ErrorPayload>(__TAURI_INVOKE("get_user_posts", { uid, page, pageSize }, options)),
+	/**  取吧详情（吧页头部）。`fid` 与 `fname` 至少给一个，`fid` 优先。 */
+	getForumDetail: (fname: string | null, fid: number | null, options?: InvokeOptions) => typedError<ForumDetail, ErrorPayload>(__TAURI_INVOKE("get_forum_detail", { fname, fid }, options)),
+	/**  取当前登录账号关注的吧。游客态返回 `unauthorized`。 */
+	getFollowForums: (page: number, pageSize: number, options?: InvokeOptions) => typedError<FollowedForumsPage, ErrorPayload>(__TAURI_INVOKE("get_follow_forums", { page, pageSize }, options)),
+	/**  全吧搜索帖子。 */
+	searchThreads: (word: string, page: number, pageSize: number, sort: SearchSort, options?: InvokeOptions) => typedError<SearchPage<ThreadSearchItem>, ErrorPayload>(__TAURI_INVOKE("search_threads", { word, page, pageSize, sort }, options)),
+	/**  搜索吧（精确匹配 + 模糊列表）。 */
+	searchForums: (word: string, options?: InvokeOptions) => typedError<ForumSearchResult, ErrorPayload>(__TAURI_INVOKE("search_forums", { word }, options)),
+	/**  搜索用户。 */
+	searchUsers: (word: string, options?: InvokeOptions) => typedError<UserSearchResult, ErrorPayload>(__TAURI_INVOKE("search_users", { word }, options)),
+	/**  搜索联想词。 */
+	searchSuggest: (word: string, options?: InvokeOptions) => typedError<string[], ErrorPayload>(__TAURI_INVOKE("search_suggest", { word }, options)),
+	/**  取首页「推荐」流。`page` 从 1 起；下拉刷新时 `refresh` 传 true。需要登录态才有内容。 */
+	getPersonalized: (page: number, refresh: boolean, options?: InvokeOptions) => typedError<FeedPage, ErrorPayload>(__TAURI_INVOKE("get_personalized", { page, refresh }, options)),
+	/**  取首页「热门」流。`tab_code` 为频道代码，传 null 表示全部（`all`）。 */
+	getHotThreads: (tabCode: string | null, options?: InvokeOptions) => typedError<FeedPage, ErrorPayload>(__TAURI_INVOKE("get_hot_threads", { tabCode }, options)),
+	/**
+	 *  取关注流（关注的人发的帖 / 回复的帖）。需要登录态。
+	 * 
+	 *  游标翻页：首页 `page_tag` 传空串、`last_request_unix` 传 0；
+	 *  之后原样带回上一页返回的 `page.pageTag` 与 `page.requestUnix`。
+	 */
+	getUserlike: (pageTag: string, lastRequestUnix: number, options?: InvokeOptions) => typedError<UserLikePage, ErrorPayload>(__TAURI_INVOKE("get_userlike", { pageTag, lastRequestUnix }, options)),
+	/**  取热门话题榜。 */
+	getTopicList: (options?: InvokeOptions) => typedError<TopicItem[], ErrorPayload>(__TAURI_INVOKE("get_topic_list", undefined, options)),
+	/**  取帖子热榜。`tab_code` 为榜单代码（如 `thread_uv_num`）。 */
+	getThreadBang: (tabCode: string, options?: InvokeOptions) => typedError<FeedPage, ErrorPayload>(__TAURI_INVOKE("get_thread_bang", { tabCode }, options)),
+	/**  取吧热榜。`tab_code` 为榜单代码（如 `forum_like_num`）。 */
+	getForumBang: (tabCode: string, options?: InvokeOptions) => typedError<BangForum[], ErrorPayload>(__TAURI_INVOKE("get_forum_bang", { tabCode }, options)),
 };
 
 /* Types */
+/**  吧热榜的一条。 */
+export type BangForum = {
+	/**  吧 id（fid）。 */
+	id: number,
+	/**  吧名。 */
+	name: string,
+	/**  吧头像 URL。 */
+	avatar: string,
+	/**  关注数。 */
+	members: number,
+	/**  上榜理由（如「昨日新增关注 xxx」）。 */
+	score: string,
+};
+
+/**  楼中楼（一条回复楼层的回复）。 */
+export type Comment = {
+	/**  楼中楼 id（pid）。 */
+	id: number,
+	/**  发布者。 */
+	author: UserCard,
+	/**  发布者 user_id。 */
+	authorId: number,
+	/**  被回复者的 user_id；0 表示直接回复楼层（正文里的「回复 @xxx :」前缀已拆掉）。 */
+	replyToUserId: number,
+	/**  正文内容碎片。 */
+	contents: ContentFragment[],
+	/**  正文纯文本摘要。 */
+	text: string,
+	/**  所在楼层数。 */
+	floor: number,
+	/**  点赞数。 */
+	agree: number,
+	/**  点踩数。 */
+	disagree: number,
+	/**  创建时间（Unix 秒）。 */
+	createTime: number,
+	/**  是否楼主。 */
+	isThreadAuthor: boolean,
+};
+
+/**  楼中楼页所在的楼层信息（对照 aiotieba `Post_c`）。 */
+export type CommentFloorMeta = {
+	/**  楼层 pid。 */
+	id: number,
+	/**  楼层数。 */
+	floor: number,
+	/**  楼层作者。 */
+	author: UserCard,
+	/**  楼层小尾巴文本。 */
+	sign: string,
+	/**  楼层点赞数。 */
+	agree: number,
+	/**  楼层点踩数。 */
+	disagree: number,
+	/**  楼层创建时间（Unix 秒）。 */
+	createTime: number,
+};
+
+/**  楼中楼列表页。 */
+export type CommentPage = {
+	/**  吧信息。 */
+	forum: ForumCard,
+	/**  所在主题帖。 */
+	thread: CommentThreadMeta,
+	/**  所在楼层。 */
+	floor: CommentFloorMeta,
+	/**  分页信息。 */
+	page: CommentPageInfo,
+	/**  本页楼中楼。 */
+	comments: Comment[],
+};
+
+/**
+ *  楼中楼分页信息（对照 aiotieba `Page_c`：`has_more` / `has_prev`
+ *  按页码推算而不是取 proto 原始字段；第 1 页服务端返回 `current_page = 0`）。
+ */
+export type CommentPageInfo = {
+	/**  页大小。 */
+	pageSize: number,
+	/**  当前页码（服务端从 0 开始计第 1 页）。 */
+	currentPage: number,
+	/**  总页数。 */
+	totalPage: number,
+	/**  楼中楼总数。 */
+	totalCount: number,
+	/**  是否还有下一页（current_page < total_page）。 */
+	hasMore: boolean,
+	/**  是否有上一页（current_page > 1）。 */
+	hasPrev: boolean,
+};
+
+/**
+ *  楼中楼排序方式（取值对照 aiotieba `enums.CommentSortType`）。
+ * 
+ *  传给前端时序列化为 `"asc"` / `"desc"` / `"hot"`；也是命令参数，故可反序列化。
+ */
+export type CommentSort = 
+/**  按时间正序。 */
+"asc" | 
+/**  按时间倒序。 */
+"desc" | 
+/**  热门序。 */
+"hot";
+
+/**  楼中楼页所在的主题帖信息（对照 aiotieba `Thread_c`）。 */
+export type CommentThreadMeta = {
+	/**  主题帖 tid。 */
+	id: number,
+	/**  标题。 */
+	title: string,
+	/**  楼主。 */
+	author: UserCard,
+	/**  楼主 user_id。 */
+	authorId: number,
+	/**  回复数。 */
+	replyNum: number,
+	/**  未删除的楼层数。 */
+	floorNum: number,
+};
+
+/**
+ *  帖子 / 楼中楼里的一条内容碎片。
+ * 
+ *  经 serde 内部 tag 序列化成 `{ type: "text" | "emoji" | …, … }`，
+ *  前端按 `type` 分支渲染；各字段同样序列化为 camelCase。
+ */
+export type ContentFragment = 
+/**  纯文本（含电话号、话题、百科词条、梗百科）。 */
+{ type: "text"; 
+/**  文本内容。 */
+text: string } | 
+/**  表情。 */
+{ type: "emoji"; 
+/**  表情图片 id。 */
+id: string; 
+/**  表情描述。 */
+desc: string } | 
+/**  图片。 */
+{ type: "image"; 
+/**  宽 720 的缩略图 URL。 */
+url720: string; 
+/**  宽 960 的大图 URL。 */
+url960: string; 
+/**  原图 URL。 */
+urlOrigin: string; 
+/**  原图字节数（服务端没给时为 0）。 */
+originSize: number; 
+/**  客户端预览显示宽度。 */
+showWidth: number; 
+/**  客户端预览显示高度。 */
+showHeight: number; 
+/**  百度图床 hash（取不到时为空串）。 */
+hash: string } | 
+/**  @ 某人。 */
+{ type: "at"; 
+/**  被 @ 用户的昵称（含 @）。 */
+text: string; 
+/**  被 @ 用户的 user_id。 */
+userId: number; 
+/**  被 @ 用户的 portrait。 */
+portrait: string } | 
+/**  链接。 */
+{ type: "link"; 
+/**  原链接（界面展示文本）。 */
+text: string; 
+/**  链接标题。 */
+title: string; 
+/**  原样 URL。 */
+rawUrl: string; 
+/**  去掉 `/mo/q/checkurl` 包裹后的真实跳转地址；非外部包裹时与 raw_url 相同。 */
+url: string; 
+/**  是否是被 `/mo/q/checkurl` 包裹的外部链接。 */
+isExternal: boolean } | 
+/**  视频。 */
+{ type: "video"; 
+/**  视频链接。 */
+src: string; 
+/**  封面链接。 */
+coverSrc: string; 
+/**  视频长度（秒）。 */
+duration: number; 
+/**  视频宽度。 */
+width: number; 
+/**  视频高度。 */
+height: number; 
+/**  浏览次数。 */
+viewNum: number } | 
+/**  语音。 */
+{ type: "voice"; 
+/**  音频 md5。 */
+md5: string; 
+/**  音频长度（秒）。 */
+duration: number | null } | 
+/**  贴吧 plus 广告。 */
+{ type: "tiebaPlus"; 
+/**  广告描述文本。 */
+text: string; 
+/**  广告跳转链接。 */
+url: string };
+
 /**  发送给前端的可序列化错误结构（也是前端 `ErrorPayload` 类型的来源）。 */
 export type ErrorPayload = {
 	/**
@@ -24,12 +274,169 @@ export type ErrorPayload = {
 	message: string,
 };
 
+/**  信息流帖子所在的吧。 */
+export type FeedForum = {
+	/**  吧 id（fid）。 */
+	id: number,
+	/**  吧名。 */
+	name: string,
+	/**  吧头像 URL。 */
+	avatar: string,
+};
+
+/**  信息流页。 */
+export type FeedPage = {
+	/**  分页信息。 */
+	page: FeedPagination,
+	/**  本页帖子。 */
+	items: FeedThread[],
+};
+
+/**  信息流分页信息（各接口返回形式不一，统一归一）。 */
+export type FeedPagination = {
+	/**  是否还有下一页。 */
+	hasMore: boolean,
+	/**  下一页游标（仅关注流返回 pageTag，其余接口为空串）。 */
+	pageTag: string,
+	/**  关注流返回的本次请求时间戳（Unix 秒），其余接口为 0。 */
+	requestUnix: number,
+};
+
+/**  信息流帖子卡片。 */
+export type FeedThread = {
+	/**  帖子 id（tid）。 */
+	id: number,
+	/**  标题（视频/图片流等帖子没有标题，为空时前端以摘要兜底）。 */
+	title: string,
+	/**  摘要：首楼文本。 */
+	summary: string,
+	/**  缩略图 URL。 */
+	thumbnails: string[],
+	/**  所在吧。 */
+	forum: FeedForum,
+	/**  作者。 */
+	author: FeedUser,
+	/**  回复数。 */
+	replyNum: number,
+	/**  浏览数。 */
+	viewNum: number,
+	/**  点赞数。 */
+	agreeNum: number,
+	/**  最后回复时间（Unix 秒）。 */
+	lastReplyTime: number,
+	/**  是否置顶。 */
+	isTop: boolean,
+	/**  是否精华。 */
+	isGood: boolean,
+};
+
+/**  信息流帖子的作者。 */
+export type FeedUser = {
+	/**  用户 id。 */
+	id: number,
+	/**  展示名：昵称优先，没有昵称时用用户名。 */
+	name: string,
+	/**  头像 URL（portrait）。 */
+	avatar: string,
+};
+
+/**  单个关注的吧。 */
+export type FollowedForum = {
+	/**  吧 id（fid）。 */
+	fid: number,
+	/**  吧名。 */
+	fname: string,
+	/**  用户在该吧的等级。 */
+	level: number,
+	/**  用户在该吧的经验值。 */
+	exp: number,
+};
+
+/**  关注吧列表页。 */
+export type FollowedForumsPage = {
+	/**  是否还有下一页。 */
+	hasMore: boolean,
+	/**  本页关注的吧。 */
+	forums: FollowedForum[],
+};
+
+/**
+ *  吧信息卡片（对照 aiotieba `Forum_p`；PbPage / PbFloor 响应里的
+ *  SimpleForum 不带头像字段，头像需另查吧信息）。
+ */
+export type ForumCard = {
+	/**  吧 id（fid）。 */
+	id: number,
+	/**  吧名。 */
+	name: string,
+	/**  一级分类。 */
+	category: string,
+	/**  二级分类。 */
+	subcategory: string,
+	/**  吧会员数。 */
+	memberNum: number,
+	/**  发帖数。 */
+	postNum: number,
+};
+
+/**  吧详情（吧页头部用）。 */
+export type ForumDetail = {
+	/**  吧 id（fid）。 */
+	fid: number,
+	/**  吧名。 */
+	fname: string,
+	/**  一级分类（lv1_name，可能为空）。 */
+	category: string,
+	/**  吧头像（小图）。 */
+	avatar: string,
+	/**  吧头像（原图）。 */
+	originAvatar: string,
+	/**  吧标语。 */
+	slogan: string,
+	/**  关注数（会员数）。 */
+	memberNum: number,
+	/**  发帖数（主题帖数）。 */
+	postNum: number,
+	/**  是否已有吧主（对照 aiotieba：`new_strategy_text == "已有吧主"`）。 */
+	hasBawu: boolean,
+};
+
 /**  吧基本信息。 */
 export type ForumInfo = {
 	/**  吧 id（fid）。 */
 	id: number,
 	/**  吧名。 */
 	name: string,
+};
+
+/**  吧搜索结果条目。 */
+export type ForumSearchItem = {
+	/**  吧 id。 */
+	forumId: number,
+	/**  吧名。 */
+	forumName: string,
+	/**  展示名（可能带表情占位等，与 forum_name 不同）。 */
+	forumNameShow: string,
+	/**  吧头像。 */
+	avatar: string,
+	/**  发帖数。 */
+	postNum: number,
+	/**  关注数。 */
+	concernNum: number,
+	/**  当前会话是否已关注（游客恒为 false）。 */
+	hasConcerned: boolean,
+	/**  吧简介。 */
+	intro: string,
+	/**  吧标语。 */
+	slogan: string,
+};
+
+/**  吧搜索结果（精确匹配 + 模糊匹配）。 */
+export type ForumSearchResult = {
+	/**  精确匹配（可能为 null）。 */
+	exact: ForumSearchItem | null,
+	/**  模糊匹配列表。 */
+	fuzzy: ForumSearchItem[],
 };
 
 /**  分页信息。 */
@@ -45,6 +452,109 @@ export type PageInfo = {
 	/**  是否有上一页。 */
 	hasPrev: boolean,
 };
+
+/**  楼层信息（对照 aiotieba `Post` 的常用字段）。 */
+export type Post = {
+	/**  楼层 pid。 */
+	id: number,
+	/**  楼层数。 */
+	floor: number,
+	/**  楼层作者。 */
+	author: UserCard,
+	/**  楼层作者 user_id。 */
+	authorId: number,
+	/**  正文内容碎片。 */
+	contents: ContentFragment[],
+	/**  正文纯文本摘要（带小尾巴时以换行接在小尾巴前，对照 aiotieba `Post.text`）。 */
+	text: string,
+	/**  小尾巴文本。 */
+	sign: string,
+	/**  点赞数。 */
+	agree: number,
+	/**  点踩数。 */
+	disagree: number,
+	/**  楼中楼数。 */
+	replyNum: number,
+	/**  创建时间（Unix 秒）。 */
+	createTime: number,
+	/**  是否楼主。 */
+	isThreadAuthor: boolean,
+	/**  楼中楼预览（仅 `with_comments = true` 时非空）。 */
+	comments: Comment[],
+};
+
+/**
+ *  楼层排序方式（取值对照 aiotieba `enums.PostSortType`）。
+ * 
+ *  传给前端时序列化为 `"asc"` / `"desc"` / `"hot"`；也是命令参数，故可反序列化。
+ */
+export type PostSort = 
+/**  按时间正序。 */
+"asc" | 
+/**  按时间倒序。 */
+"desc" | 
+/**  热门序。 */
+"hot";
+
+/**
+ *  帖子详情页的分页信息（对照 aiotieba `Page_p`；`has_more` / `has_prev`
+ *  取 proto 原始字段）。
+ */
+export type PostsPageInfo = {
+	/**  页大小。 */
+	pageSize: number,
+	/**  当前页码（服务端从 0 开始计第 1 页）。 */
+	currentPage: number,
+	/**  总页数。 */
+	totalPage: number,
+	/**  是否还有下一页。 */
+	hasMore: boolean,
+	/**  是否有上一页。 */
+	hasPrev: boolean,
+};
+
+/**  搜索作者信息。 */
+export type SearchAuthor = {
+	/**  用户 id（按最早排序时服务端可能不给，为 0）。 */
+	id: number,
+	/**  用户名。 */
+	name: string,
+	/**  昵称（show_nickname）。 */
+	nickName: string,
+	/**  头像 portrait 标识。 */
+	portrait: string,
+};
+
+/**  搜索结果里的图片。 */
+export type SearchImage = {
+	/**  小图。 */
+	smallPic: string,
+	/**  大图。 */
+	bigPic: string,
+};
+
+/**  帖子搜索结果页。 */
+export type SearchPage<T> = {
+	/**  是否还有下一页。 */
+	hasMore: boolean,
+	/**  当前页码（从 1 起）。 */
+	currentPage: number,
+	/**  本页条目。 */
+	items: T[],
+};
+
+/**
+ *  帖子搜索的排序方式（取值对照 Oolong `SearchSort`）。
+ * 
+ *  传给前端时序列化为 `"relevant"` / `"newest"` / `"oldest"`。
+ */
+export type SearchSort = 
+/**  相关度（默认）。 */
+"relevant" | 
+/**  最新。 */
+"newest" | 
+/**  最早。 */
+"oldest";
 
 /**  主题帖摘要（最小归一化结构，完整 DTO 以后再设计）。 */
 export type ThreadBrief = {
@@ -72,6 +582,50 @@ export type ThreadBrief = {
 	authorName: string,
 };
 
+/**  帖子详情（线程看帖页一页的数据）。 */
+export type ThreadDetail = {
+	/**  主题帖头部信息。 */
+	thread: ThreadMeta,
+	/**  吧信息（PbPage 响应不带吧头像，头像需另查吧信息）。 */
+	forum: ForumCard,
+	/**  分页信息。 */
+	page: PostsPageInfo,
+	/**  本页楼层。 */
+	posts: Post[],
+};
+
+/**  主题帖头部信息（对照 aiotieba `Thread_p` 的常用字段）。 */
+export type ThreadMeta = {
+	/**  主题帖 tid。 */
+	id: number,
+	/**  标题。 */
+	title: string,
+	/**  楼主。 */
+	author: UserCard,
+	/**  楼主 user_id。 */
+	authorId: number,
+	/**  首楼 pid。 */
+	firstPostId: number,
+	/**  创建时间（Unix 秒）。 */
+	createTime: number,
+	/**  浏览数。 */
+	viewNum: number,
+	/**  回复数。 */
+	replyNum: number,
+	/**  分享数。 */
+	shareNum: number,
+	/**  点赞数。 */
+	agree: number,
+	/**  点踩数。 */
+	disagree: number,
+	/**  收藏数。 */
+	collectNum: number,
+	/**  是否分享帖（分享帖的首楼内容本轮不解析）。 */
+	isShare: boolean,
+	/**  首楼正文内容碎片（对照 aiotieba `Thread_p.contents`；分享帖为空）。 */
+	contents: ContentFragment[],
+};
+
 /**  吧主题帖列表页。 */
 export type ThreadPage = {
 	/**  吧信息。 */
@@ -80,6 +634,36 @@ export type ThreadPage = {
 	page: PageInfo,
 	/**  本页帖子。 */
 	threads: ThreadBrief[],
+};
+
+/**  帖子搜索结果条目（命中的可能是主题帖，也可能是主题帖里的回复）。 */
+export type ThreadSearchItem = {
+	/**  主题帖 id。 */
+	tid: number,
+	/**  命中的楼层 id（0 表示命中的是主题帖本身）。 */
+	pid: number,
+	/**  命中的楼中楼回复 id（0 表示非楼中楼）。 */
+	cid: number,
+	/**  标题。 */
+	title: string,
+	/**  命中内容（含高亮标记的文本）。 */
+	content: string,
+	/**  创建时间（Unix 秒；服务端以字符串下发）。 */
+	createTime: number,
+	/**  回复数。 */
+	replyNum: number,
+	/**  点赞数。 */
+	likeNum: number,
+	/**  分享数。 */
+	shareNum: number,
+	/**  所在吧 id。 */
+	forumId: number,
+	/**  所在吧名。 */
+	forumName: string,
+	/**  作者信息。 */
+	author: SearchAuthor,
+	/**  结果图。 */
+	images: SearchImage[],
 };
 
 /**
@@ -94,6 +678,176 @@ export type ThreadSort =
 "create" | 
 /**  热门排序。 */
 "hot";
+
+/**  热门话题。 */
+export type TopicItem = {
+	/**  话题 id。 */
+	topicId: number,
+	/**  话题名。 */
+	topicName: string,
+	/**  讨论数。 */
+	discussNum: number,
+	/**  标记（1 新话题，2 热门；对照 Oolong 的 topicTag）。 */
+	tag: number,
+	/**  话题简介。 */
+	topicDesc: string,
+	/**  话题封面图 URL。 */
+	topicPic: string,
+};
+
+/**  用户简要信息（发帖列表条目内携带）。 */
+export type UserBrief = {
+	/**  用户 id。 */
+	id: number,
+	/**  用户名。 */
+	name: string,
+	/**  昵称。 */
+	nickName: string,
+	/**  头像 portrait 标识。 */
+	portrait: string,
+};
+
+/**  用户信息卡片（看帖页共用，对照 aiotieba `UserInfo_p` / `UserInfo_c` 的常用字段）。 */
+export type UserCard = {
+	/**  user_id。 */
+	userId: number,
+	/**  portrait（头像标识，已去掉尾部 `?` 附加串）。 */
+	portrait: string,
+	/**  用户名。 */
+	userName: string,
+	/**  新版昵称。 */
+	nickName: string,
+	/**  用户等级。 */
+	level: number,
+	/**  性别（0 未知 / 1 男 / 2 女）。 */
+	gender: number,
+	/**  ip 归属地（服务端没给时为空串）。 */
+	ipAddress: string,
+	/**  印记信息。 */
+	icons: string[],
+	/**  是否吧务。 */
+	isBawu: boolean,
+	/**  是否会员。 */
+	isVip: boolean,
+};
+
+/**  用户发布内容条目（主题帖或回复，已摊平）。 */
+export type UserContentItem = {
+	/**  所在吧 id。 */
+	forumId: number,
+	/**  所在吧名。 */
+	forumName: string,
+	/**  所在主题帖 id。 */
+	threadId: number,
+	/**  楼层 id（主题帖条目为首楼 id）。 */
+	postId: number,
+	/**  标题：主题帖条目为帖子标题；回复条目为所在主题帖标题（解析时去掉「回复：」前缀）。 */
+	title: string,
+	/**  文本内容（内容碎片里文本类的拼接）。 */
+	text: string,
+	/**  图片链接（回复取内容碎片里的图，主题帖取 media 小图）。 */
+	images: string[],
+	/**  回复数（回复条目为所在主题帖的回复数）。 */
+	replyNum: number,
+	/**  浏览数（回复条目为所在主题帖的浏览数）。 */
+	viewNum: number,
+	/**  分享数（回复条目无此数据，为 0）。 */
+	shareNum: number,
+	/**  点赞数（回复条目无此数据，为 0）。 */
+	agree: number,
+	/**  创建时间（Unix 秒）。 */
+	createTime: number,
+	/**  是否主题帖条目（`get_user_threads` 返回的条目为 true）。 */
+	isThread: boolean,
+};
+
+/**  用户发布内容页。协议本身不带分页字段，翻页以「条目是否为空」为准。 */
+export type UserContentPage = {
+	/**  作者信息（协议无独立字段，从首个条目提取；空页时为 null）。 */
+	author: UserBrief | null,
+	/**  本页条目。 */
+	items: UserContentItem[],
+};
+
+/**  关注流的一条：所在帖子 + 关注的人在这一帖里的那一层（如有）。 */
+export type UserLikeItem = {
+	/**  所在帖子。 */
+	thread: FeedThread,
+	/**
+	 *  关注的人在这一帖里的那一层；关注的人发新帖时服务端不带这一层（为 null），
+	 *  此时按「关注的人发了帖」展示即可。
+	 */
+	post: UserLikePost | null,
+};
+
+/**  关注流页。 */
+export type UserLikePage = {
+	/**  分页信息（hasMore、下一页游标 pageTag、requestUnix）。 */
+	page: FeedPagination,
+	/**  本页条目。 */
+	items: UserLikeItem[],
+};
+
+/**  关注的人在一帖里的那一层（回复/发帖内容）。 */
+export type UserLikePost = {
+	/**  回复 id（pid；关注的人发新帖时等于帖内首楼）。 */
+	id: number,
+	/**  回复文本（首楼文本）。 */
+	text: string,
+	/**  回复作者 id。 */
+	authorId: number,
+	/**  回复作者展示名：昵称优先，没有昵称时用用户名。 */
+	authorName: string,
+	/**  回复作者头像 URL。 */
+	authorAvatar: string,
+	/**  回复时间（Unix 秒）。 */
+	time: number,
+};
+
+/**
+ *  用户信息（`getuserinfo` 接口的字段）。
+ * 
+ *  该接口只返回以下字段（与 aiotieba `UserInfo_guinfo_app` 一致）；
+ *  粉丝数、发帖数、简介等主页统计需要别的接口（profile 等），这里不带。
+ */
+export type UserProfile = {
+	/**  用户 id。 */
+	id: number,
+	/**  用户名（可能为空）。 */
+	name: string,
+	/**  昵称（name_show）。 */
+	nickName: string,
+	/**  头像 portrait 标识（拼接 `https://himg.bdimg.com/sys/portrait/item/{portrait}.jpg` 使用）。 */
+	portrait: string,
+	/**  性别：0 未知 / 1 男 / 2 女。 */
+	gender: number,
+	/**  是否大会员。 */
+	isVip: boolean,
+};
+
+/**  用户搜索结果条目。 */
+export type UserSearchItem = {
+	/**  用户 id。 */
+	id: number,
+	/**  用户名。 */
+	name: string,
+	/**  昵称（show_nickname）。 */
+	nickName: string,
+	/**  头像 portrait 标识。 */
+	portrait: string,
+	/**  个人简介。 */
+	intro: string,
+	/**  粉丝数。 */
+	fansNum: number,
+};
+
+/**  用户搜索结果（精确匹配 + 模糊匹配）。 */
+export type UserSearchResult = {
+	/**  精确匹配（可能为 null）。 */
+	exact: UserSearchItem | null,
+	/**  模糊匹配列表。 */
+	fuzzy: UserSearchItem[],
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {
@@ -110,6 +864,24 @@ async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; dat
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
     getThreads: (args: { fname: string; page: number; pageSize: number; sort: ThreadSort; isGood: boolean }) => ThreadPage | Promise<ThreadPage>,
+    getPosts: (args: { tid: number; page: number; pageSize: number; sort: PostSort; onlyThreadAuthor: boolean; withComments: boolean }) => ThreadDetail | Promise<ThreadDetail>,
+    getComments: (args: { tid: number; pid: number; page: number; isComment: boolean; sort: CommentSort }) => CommentPage | Promise<CommentPage>,
+    getFid: (args: { fname: string }) => number | Promise<number>,
+    getUserInfo: (args: { uid: number }) => UserProfile | Promise<UserProfile>,
+    getUserThreads: (args: { uid: number; page: number }) => UserContentPage | Promise<UserContentPage>,
+    getUserPosts: (args: { uid: number; page: number; pageSize: number }) => UserContentPage | Promise<UserContentPage>,
+    getForumDetail: (args: { fname: string | null; fid: number | null }) => ForumDetail | Promise<ForumDetail>,
+    getFollowForums: (args: { page: number; pageSize: number }) => FollowedForumsPage | Promise<FollowedForumsPage>,
+    searchThreads: (args: { word: string; page: number; pageSize: number; sort: SearchSort }) => SearchPage<ThreadSearchItem> | Promise<SearchPage<ThreadSearchItem>>,
+    searchForums: (args: { word: string }) => ForumSearchResult | Promise<ForumSearchResult>,
+    searchUsers: (args: { word: string }) => UserSearchResult | Promise<UserSearchResult>,
+    searchSuggest: (args: { word: string }) => string[] | Promise<string[]>,
+    getPersonalized: (args: { page: number; refresh: boolean }) => FeedPage | Promise<FeedPage>,
+    getHotThreads: (args: { tabCode: string | null }) => FeedPage | Promise<FeedPage>,
+    getUserlike: (args: { pageTag: string; lastRequestUnix: number }) => UserLikePage | Promise<UserLikePage>,
+    getTopicList: () => TopicItem[] | Promise<TopicItem[]>,
+    getThreadBang: (args: { tabCode: string }) => FeedPage | Promise<FeedPage>,
+    getForumBang: (args: { tabCode: string }) => BangForum[] | Promise<BangForum[]>,
 };
 
 /**
@@ -137,6 +909,24 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
     return __TAURI_MOCK_IPC((cmd, args) => {
         switch (cmd) {
             case "get_threads": return mockCommandHandler(mockHandlers.getThreads, "get_threads", args);
+            case "get_posts": return mockCommandHandler(mockHandlers.getPosts, "get_posts", args);
+            case "get_comments": return mockCommandHandler(mockHandlers.getComments, "get_comments", args);
+            case "get_fid": return mockCommandHandler(mockHandlers.getFid, "get_fid", args);
+            case "get_user_info": return mockCommandHandler(mockHandlers.getUserInfo, "get_user_info", args);
+            case "get_user_threads": return mockCommandHandler(mockHandlers.getUserThreads, "get_user_threads", args);
+            case "get_user_posts": return mockCommandHandler(mockHandlers.getUserPosts, "get_user_posts", args);
+            case "get_forum_detail": return mockCommandHandler(mockHandlers.getForumDetail, "get_forum_detail", args);
+            case "get_follow_forums": return mockCommandHandler(mockHandlers.getFollowForums, "get_follow_forums", args);
+            case "search_threads": return mockCommandHandler(mockHandlers.searchThreads, "search_threads", args);
+            case "search_forums": return mockCommandHandler(mockHandlers.searchForums, "search_forums", args);
+            case "search_users": return mockCommandHandler(mockHandlers.searchUsers, "search_users", args);
+            case "search_suggest": return mockCommandHandler(mockHandlers.searchSuggest, "search_suggest", args);
+            case "get_personalized": return mockCommandHandler(mockHandlers.getPersonalized, "get_personalized", args);
+            case "get_hot_threads": return mockCommandHandler(mockHandlers.getHotThreads, "get_hot_threads", args);
+            case "get_userlike": return mockCommandHandler(mockHandlers.getUserlike, "get_userlike", args);
+            case "get_topic_list": return mockCommandHandler(mockHandlers.getTopicList, "get_topic_list", args);
+            case "get_thread_bang": return mockCommandHandler(mockHandlers.getThreadBang, "get_thread_bang", args);
+            case "get_forum_bang": return mockCommandHandler(mockHandlers.getForumBang, "get_forum_bang", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

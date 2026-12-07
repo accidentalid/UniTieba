@@ -1,0 +1,8 @@
+// 取自 Oolong core/network/src/main/proto/ToastContent.proto（GPL-3.0）。
+// 适配：去 package / java_package。
+syntax = "proto3";
+
+message ToastContent {
+    string text = 1;
+    int32 has_color = 2;
+}

@@ -1,0 +1,13 @@
+// 取自 Oolong core/network/src/main/proto/AppTransmitData.proto（GPL-3.0）。
+// 适配：去 java_package，去 optional 关键字。
+syntax = "proto3";
+
+message AppTransmitData {
+    // In name order, as the 22.10 client writes its request messages
+    int32 carrier = 6; // 1 China Mobile, 2 China Unicom, 3 China Telecom, 0 any other or none
+    string ismi = 4;
+    string local_tz_name = 15;
+    string wise_sample_id = 1;
+    string yy_hdid = 2;
+    string yy_version = 3;
+}

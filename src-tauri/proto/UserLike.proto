@@ -1,0 +1,51 @@
+// 取自 Oolong core/network/src/main/proto/UserLike/UserLike.proto（GPL-3.0）。
+// 适配：去 package / java_package，去 optional 关键字；
+// import CommonRequest.proto 改为仓库已有的 CommonReq.proto（类型改为 CommonReq）；
+// ThreadInfo、PbContent、Error、User 用仓库已有的同名消息。
+syntax = "proto3";
+
+import "CommonReq.proto";
+import "ThreadInfo.proto";
+import "PbContent.proto";
+import "Error.proto";
+import "User.proto";
+
+message UserLikeRequestData {
+    CommonReq common = 1;
+    int32 followType = 4;
+    uint64 lastRequestUnix = 3;
+    int32 loadType = 5;
+    string pageTag = 2;
+}
+
+message UserLikeRequest {
+    UserLikeRequestData data = 1;
+}
+
+message UserLikeResponseData {
+    repeated ConcernData threadInfo = 1;
+    string pageTag = 2;
+    int32 hasMore = 4;
+    uint64 requestUnix = 10;
+}
+
+message UserLikeResponse {
+    Error error = 1;
+    UserLikeResponseData data = 2;
+}
+
+message ConcernData {
+    ThreadInfo threadList = 1;
+    PostData postData = 2;
+    int32 recommendType = 3;
+    int32 source = 4;
+    repeated User recommendUserList = 5;
+}
+
+message PostData {
+    uint64 id = 1;
+    repeated PbContent content = 2;
+    string postTitle = 3;
+    User author = 4;
+    uint64 time = 5;
+}

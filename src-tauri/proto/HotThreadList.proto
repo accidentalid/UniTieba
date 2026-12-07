@@ -1,0 +1,32 @@
+// 取自 Oolong core/network/src/main/proto/HotThreadList/HotThreadList.proto（GPL-3.0）。
+// 适配：去 package / java_package，去 optional 关键字；
+// import CommonRequest.proto 改为仓库已有的 CommonReq.proto（类型改为 CommonReq）；
+// ThreadInfo、FrsTabInfo、Error 用仓库已有的同名消息。
+syntax = "proto3";
+
+import "CommonReq.proto";
+import "ThreadInfo.proto";
+import "RecommendTopicList.proto";
+import "FrsTabInfo.proto";
+import "Error.proto";
+
+message HotThreadListRequestData {
+    CommonReq common = 1;
+    string tabCode = 3;
+    string tabId = 2;
+}
+
+message HotThreadListRequest {
+    HotThreadListRequestData data = 1;
+}
+
+message HotThreadListResponseData {
+    repeated RecommendTopicList topicList = 1;
+    repeated ThreadInfo threadInfo = 2;
+    repeated FrsTabInfo hotThreadTabInfo = 3;
+}
+
+message HotThreadListResponse {
+    Error error = 1;
+    HotThreadListResponseData data = 2;
+}

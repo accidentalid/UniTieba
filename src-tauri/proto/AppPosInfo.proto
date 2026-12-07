@@ -1,0 +1,11 @@
+// 取自 Oolong core/network/src/main/proto/AppPosInfo.proto（GPL-3.0）。
+// 适配：去 package / java_package，去 optional 关键字。
+syntax = "proto3";
+
+message AppPosInfo {
+    int64 addr_timestamp = 6;
+    bool ap_connected = 2;
+    string ap_mac = 1;
+    string asp_shown_info = 7;
+    string coordinate_type = 3;
+}

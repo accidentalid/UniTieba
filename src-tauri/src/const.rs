@@ -15,9 +15,6 @@ pub const LATEST_VERSION: &str = "22.15.1.0";
 /// 否则部分吧会返回 KV 灰度格式。
 pub const LEGACY_VERSION: &str = "12.64.1.1";
 
-/// get_user_posts 专用版本号。
-pub const USER_POSTS_VERSION: &str = "8";
-
 /// App 表单通道的签名盐。
 pub const APP_SALT: &str = "tiebaclient!!!";
 

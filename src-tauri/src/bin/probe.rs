@@ -10,14 +10,12 @@
 //! 设置环境变量 `UNITIEBA_BDUSS_FILE=<BDUSS 文件路径>` 后，`threads` 探针会先登录、
 //! 以登录态运行（用来验证带凭据的请求），同样不打印凭据。
 
-use std::path::PathBuf;
-
 use unitieba_lib::api::login::login;
 use unitieba_lib::api::threads::{ThreadSort, get_threads};
 use unitieba_lib::http::{ApiClient, HybridMethod};
 use unitieba_lib::net::validate_url;
+use unitieba_lib::probe_support::session_from_env;
 use unitieba_lib::session::Session;
-use unitieba_lib::store::{CredentialStore, FileStore};
 
 const SEARCH_REFERER: &str = "https://tieba.baidu.com/f/search/res";
 
@@ -46,7 +44,7 @@ async fn main() {
                 usage()
             };
             let page: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);
-            let session = probe_session(&client).await;
+            let session = session_from_env(&client).await;
             threads(&client, &session, &fname, page).await;
         }
         Some("fid") => {
@@ -77,34 +75,11 @@ async fn main() {
         Some(_) => {
             let fname = args[0].clone();
             let page: u32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
-            let session = probe_session(&client).await;
+            let session = session_from_env(&client).await;
             threads(&client, &session, &fname, page).await;
         }
         None => usage(),
     }
-}
-
-/// 设了 `UNITIEBA_BDUSS_FILE` 时先登录，让探针以登录态运行；否则是游客态。
-/// 任何路径都不打印凭据，失败时退回游客态并说明原因。
-async fn probe_session(client: &ApiClient) -> Session {
-    let Ok(path) = std::env::var("UNITIEBA_BDUSS_FILE") else {
-        return Session::default();
-    };
-    let mut session = Session::default();
-    match FileStore(PathBuf::from(path)).load() {
-        Ok(Some(creds)) => match login(client, creds.bduss()).await {
-            Ok(result) => {
-                session.creds = Some(result.creds);
-                session.user = Some(result.user);
-                session.tbs = result.tbs;
-                eprintln!("（已用登录态运行）");
-            }
-            Err(err) => eprintln!("（登录失败，改用游客态: {err}）"),
-        },
-        Ok(None) => eprintln!("（UNITIEBA_BDUSS_FILE 指向的文件里没有 BDUSS，改用游客态）"),
-        Err(err) => eprintln!("（读取凭据文件失败，改用游客态: {err}）"),
-    }
-    session
 }
 
 /// threads 子命令：protobuf 通道拉主题帖列表。
