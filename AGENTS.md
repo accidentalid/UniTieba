@@ -33,7 +33,7 @@ scripts/screenshot.mjs    多宽度截图联调台（Vite + playwright-core 驱�
 src-tauri/                Rust 后端：所有贴吧 HTTP、protobuf 编解码、凭据存储
   proto/                  贴吧协议 proto（取自 aiotieba，部分文件与字段取自 Oolong；来源见 proto/NOTICE.md）
   build.rs                用 protox + prost-build 把 proto 编译成 Rust（无需 protoc；proto/*.proto 自动收录）
-  src/http.rs             HTTP 客户端：四条通道（protobuf / App 表单 / hybrid-pc / web）
+  src/http.rs             HTTP 客户端：五条通道（protobuf / App 表单 / App 主机网页签名表单 / hybrid-pc / web）
   src/net.rs              非常量 URL 的安全校验 validate_url
   src/sign.rs             客户端签名
   src/const.rs            协议常量（主机名、客户端版本号、签名盐、UA）

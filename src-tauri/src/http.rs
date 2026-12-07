@@ -1,10 +1,12 @@
-//! 贴吧 HTTP 客户端：protobuf、App 表单、hybrid/pc、web 四条通道。
+//! 贴吧 HTTP 客户端：protobuf、App 表单、App 主机网页签名表单、hybrid/pc、web 五条通道。
 //!
 //! 请求构造与响应解析拆成纯函数便于单测；发送函数只管发出去并解析 JSON。
 //! 日志只记录路径、cmd、字节数，绝不输出 BDUSS / STOKEN / tbs 等凭据。
 //! 请求格式移植自 aiotieba `core/http.py`（The Unlicense）：
 //! - protobuf 通道：multipart 单文件部件；
 //! - App 表单通道：APP 盐签名 + urlencoded；
+//! - App 主机网页签名表单通道：`tiebac.baidu.com` + PC 盐签名表单 + Cookie
+//!   （aiotieba 的写操作——点赞、关注、签到、拉黑——都走 `pack_web_sign_form_request`）；
 //! - hybrid/pc 通道：`tieba.baidu.com` + PC 盐签名（GET 查询串 / POST 表单）+ Cookie；
 //! - web 通道：`tieba.baidu.com` 无签名 GET + Cookie。
 //!
@@ -120,6 +122,31 @@ impl ApiClient {
 
         let value = self.post_form(&url, body, &HeaderMap::new()).await?;
         check_app_error(&value)?;
+        Ok(value)
+    }
+
+    /// App 主机上的网页签名表单通道：`tiebac.baidu.com`，参数补 `_client_type=20` 后用 PC 盐签名，
+    /// urlencoded 表单 POST，凭据走 Cookie（主机不是 `tieba.baidu.com`，所以只带 BDUSS）。
+    /// 对照 aiotieba `core/http.py` 的 `pack_web_sign_form_request`；`referer` 按参考库的用法可选。
+    /// 错误形态 `error_code` / `no` 两种都认。
+    pub async fn app_web_form(
+        &self,
+        path: &str,
+        form: &[(String, String)],
+        creds: Option<&Credentials>,
+        referer: Option<&str>,
+    ) -> Result<Value, TiebaError> {
+        let signed = hybrid_signed_params(form, HybridMethod::Post);
+        let url = app_url(path)?;
+        // Cookie 按实际请求的主机计算，而不是按常量主机名
+        let cookie = cookie_header(creds, url.host_str().unwrap_or_default());
+        let headers = web_headers(&cookie, referer)?;
+
+        log::debug!("app_web_form 请求 path={path} 表单 {} 组", signed.len());
+
+        let body = encode_pairs(&signed).into_bytes();
+        let value = self.post_form(&url, body, &headers).await?;
+        check_json_error(&value)?;
         Ok(value)
     }
 
