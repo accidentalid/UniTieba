@@ -9,10 +9,11 @@ use std::collections::HashMap;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 
-use crate::consts::{CLIENT_TYPE_ANDROID, LEGACY_VERSION};
+use crate::consts::LEGACY_VERSION;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
 use crate::proto::tb;
+use crate::session::Session;
 
 /// `get_threads` 的命令号。
 const CMD: u32 = 301001;
@@ -100,15 +101,17 @@ pub struct ThreadPage {
 /// 拉取指定吧的主题帖列表。
 ///
 /// `page` 从 1 起；协议里第 1 页的 `pn` 传 0。
+/// 公共请求参数统一经 [`Session::common_req`] 构造（游客时 BDUSS 为空串）。
 pub async fn get_threads(
     client: &ApiClient,
+    session: &Session,
     fname: &str,
     page: u32,
     page_size: u32,
     sort: ThreadSort,
     is_good: bool,
 ) -> Result<ThreadPage, TiebaError> {
-    let req = build_request(fname, page, page_size, sort, is_good)?;
+    let req = build_request(session, fname, page, page_size, sort, is_good)?;
     let req_bytes = req.encode_to_vec();
     let res_bytes = client.proto(CMD, PATH, req_bytes).await?;
 
@@ -120,6 +123,7 @@ pub async fn get_threads(
 
 /// 构造请求消息并校验参数。
 fn build_request(
+    session: &Session,
     fname: &str,
     page: u32,
     page_size: u32,
@@ -148,11 +152,8 @@ fn build_request(
             sort_type: sort as i32,
             // 注意：proto 字段名 `_client_type` / `_client_version` 经 prost 生成后
             // 去掉了前导下划线（wire 字段号不受影响）。
-            common: Some(tb::CommonReq {
-                client_type: CLIENT_TYPE_ANDROID,
-                client_version: LEGACY_VERSION.to_owned(),
-                ..tb::CommonReq::default()
-            }),
+            // get_threads 必须用旧版本号，否则部分吧返回 KV 灰度格式。
+            common: Some(session.common_req(LEGACY_VERSION)),
             ..tb::frs_page_req_idl::DataReq::default()
         }),
     })
@@ -251,8 +252,13 @@ fn thread_title(thread: &tb::ThreadInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::consts::CLIENT_TYPE_ANDROID;
 
     const KW: &str = "csgo";
+
+    fn guest() -> Session {
+        Session::default()
+    }
 
     fn common(req: &tb::FrsPageReqIdl) -> &tb::CommonReq {
         req.data
@@ -268,18 +274,18 @@ mod tests {
     #[test]
     fn 第1页的pn传0其余页传页码() {
         assert_eq!(
-            data(&build_request(KW, 1, 30, ThreadSort::Reply, false).unwrap()).pn,
+            data(&build_request(&guest(), KW, 1, 30, ThreadSort::Reply, false).unwrap()).pn,
             0
         );
         assert_eq!(
-            data(&build_request(KW, 3, 30, ThreadSort::Reply, false).unwrap()).pn,
+            data(&build_request(&guest(), KW, 3, 30, ThreadSort::Reply, false).unwrap()).pn,
             3
         );
     }
 
     #[test]
     fn 请求字段与协议一致() {
-        let req = build_request(KW, 2, 30, ThreadSort::Hot, true).unwrap();
+        let req = build_request(&guest(), KW, 2, 30, ThreadSort::Hot, true).unwrap();
         let d = data(&req);
         assert_eq!(d.kw, KW);
         assert_eq!(d.rn, 30);
@@ -291,12 +297,21 @@ mod tests {
         assert_eq!(common(&req).client_type, CLIENT_TYPE_ANDROID);
         // 游客请求不带 BDUSS
         assert!(common(&req).bduss.is_empty());
+        // 登录会话的 BDUSS 经 common_req 进入请求
+        let logged = Session {
+            creds: Some(crate::session::test_support::fake_creds()),
+            ..Session::default()
+        };
         assert_eq!(
-            data(&build_request(KW, 1, 30, ThreadSort::Create, false).unwrap()).sort_type,
+            common(&build_request(&logged, KW, 1, 30, ThreadSort::Reply, false).unwrap()).bduss,
+            "FAKE_BDUSS_FOR_TEST"
+        );
+        assert_eq!(
+            data(&build_request(&guest(), KW, 1, 30, ThreadSort::Create, false).unwrap()).sort_type,
             1
         );
         assert_eq!(
-            data(&build_request(KW, 1, 30, ThreadSort::Reply, false).unwrap()).sort_type,
+            data(&build_request(&guest(), KW, 1, 30, ThreadSort::Reply, false).unwrap()).sort_type,
             6
         );
     }
@@ -305,13 +320,13 @@ mod tests {
     fn 页码与条数越界被拒绝() {
         for bad_size in [0, 101, u32::MAX] {
             assert!(matches!(
-                build_request(KW, 1, bad_size, ThreadSort::Reply, false),
+                build_request(&guest(), KW, 1, bad_size, ThreadSort::Reply, false),
                 Err(TiebaError::InvalidInput(_))
             ));
         }
         for bad_page in [0, u32::MAX] {
             assert!(matches!(
-                build_request(KW, bad_page, 30, ThreadSort::Reply, false),
+                build_request(&guest(), KW, bad_page, 30, ThreadSort::Reply, false),
                 Err(TiebaError::InvalidInput(_))
             ));
         }

@@ -6,10 +6,29 @@ pub mod api;
 pub mod consts;
 pub mod error;
 pub mod http;
+pub mod net;
 pub mod proto;
+pub mod session;
 pub mod sign;
+pub mod store;
 
 use tauri::Manager;
+use tokio::sync::RwLock;
+
+use crate::error::TiebaError;
+use crate::http::ApiClient;
+use crate::session::Session;
+use crate::store::CredentialStore;
+
+/// 应用全局状态，在 `setup` 里 `manage`。
+pub struct AppState {
+    /// 可复用的贴吧 API 客户端。
+    pub client: ApiClient,
+    /// 当前会话（凭据 + 登录校验结果），写操作集中在这里。
+    pub session: RwLock<Session>,
+    /// 凭据持久化（Windows 凭据管理器，或开发期的只读 BDUSS 文件）。
+    pub store: Box<dyn CredentialStore>,
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -33,6 +52,64 @@ pub fn run() {
                 && window_vibrancy::apply_mica(window, None).is_err()
             {
                 let _ = window_vibrancy::apply_acrylic(window, None);
+            }
+
+            // 初始化会话：从凭据存储读回凭据（可能是 Windows 凭据管理器或开发期文件）。
+            let store = store::default_store();
+            let mut session = Session::default();
+            match store.load() {
+                Ok(Some(creds)) => {
+                    session.creds = Some(creds);
+                    log::info!("已从凭据存储读回登录凭据");
+                }
+                Ok(None) => {}
+                Err(err) => log::warn!("读取凭据失败，保持游客态: {err}"),
+            }
+            let startup_bduss = session.bduss().map(str::to_owned);
+
+            app.manage(AppState {
+                client: ApiClient::new()?,
+                session: RwLock::new(session),
+                store,
+            });
+
+            // 有凭据时后台调用 login 校验登录态并填充 user / tbs。
+            // - 服务端明确拒绝（业务错误）→ 凭据已失效，清掉会话回到游客态；
+            // - 网络等原因没校验成 → 保留凭据，等下次登录流程再校验（此时不算登录态）。
+            // 写回之前核对会话还是发起校验时的那个账号，避免登出 / 换号后把旧结果写进去。
+            if let Some(snapshot) = startup_bduss {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = handle.state::<AppState>();
+                    let result = {
+                        let session = state.session.read().await;
+                        match session.creds.clone() {
+                            Some(creds) if creds.bduss() == snapshot => {
+                                api::login::login(&state.client, creds.bduss()).await
+                            }
+                            _ => return,
+                        }
+                    };
+                    let mut session = state.session.write().await;
+                    if session.bduss() != Some(snapshot.as_str()) {
+                        // 校验期间会话已经变了，丢弃这份结果
+                        return;
+                    }
+                    match result {
+                        Ok(login) => {
+                            log::info!("登录态校验成功");
+                            session.user = Some(login.user);
+                            session.tbs = login.tbs;
+                        }
+                        Err(TiebaError::Api { code, message }) => {
+                            log::warn!("登录凭据已失效，转为游客态: [{code}] {message}");
+                            session.logout();
+                        }
+                        Err(err) => {
+                            log::warn!("登录态暂未校验（非业务错误），保留凭据: {err}");
+                        }
+                    }
+                });
             }
 
             Ok(())

@@ -1,21 +1,34 @@
-//! 贴吧 HTTP 客户端：protobuf 通道与 App 表单通道。
+//! 贴吧 HTTP 客户端：protobuf、App 表单、hybrid/pc、web 四条通道。
 //!
-//! 请求构造拆成纯函数便于单测；日志只记录路径、cmd、字节数，
-//! 绝不输出 BDUSS / STOKEN / tbs 等凭据。
-//! 两种请求的格式移植自 aiotieba `core/http.py`（The Unlicense）。
+//! 请求构造与响应解析拆成纯函数便于单测；发送函数只管发出去并解析 JSON。
+//! 日志只记录路径、cmd、字节数，绝不输出 BDUSS / STOKEN / tbs 等凭据。
+//! 请求格式移植自 aiotieba `core/http.py`（The Unlicense）：
+//! - protobuf 通道：multipart 单文件部件；
+//! - App 表单通道：APP 盐签名 + urlencoded；
+//! - hybrid/pc 通道：`tieba.baidu.com` + PC 盐签名（GET 查询串 / POST 表单）+ Cookie；
+//! - web 通道：`tieba.baidu.com` 无签名 GET + Cookie。
+//!
+//! Cookie 不引入 cookie jar，由 [`cookie_header`] 按主机手工构造：
+//! BDUSS 域为 `baidu.com`（其子域都带），STOKEN 域为 `tieba.baidu.com`。
 
 use std::time::Duration;
 
 use bytes::Bytes;
 use reqwest::Response;
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION, REFERER};
 use reqwest::redirect::Policy;
 use serde_json::Value;
+use url::Url;
 use url::form_urlencoded::Serializer;
 
-use crate::consts::{APP_BASE_HOST, CLIENT_TYPE_ANDROID, LATEST_VERSION, USER_AGENT};
+use crate::consts::{
+    APP_BASE_HOST, CLIENT_TYPE_ANDROID, CLIENT_TYPE_PC, LATEST_VERSION, PC_SALT, USER_AGENT,
+    WEB_BASE_HOST,
+};
 use crate::error::TiebaError;
-use crate::sign::sign_app;
+use crate::net;
+use crate::session::Credentials;
+use crate::sign::{compute_sign, sign_app};
 
 /// protobuf 通道使用的 multipart 边界（服务端不校验边界内容，固定值即可，与 aiotieba 一致）。
 const PROTO_BOUNDARY: &str = "-*endfield-";
@@ -28,13 +41,26 @@ const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 /// 最多跟随几跳重定向。
 const MAX_REDIRECTS: usize = 3;
 
+/// web 通道手动跟随的重定向上限。
+const WEB_MAX_REDIRECTS: usize = 2;
+
+/// hybrid 通道的请求方法。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HybridMethod {
+    /// 参数经 PC 盐签名后拼进查询串。
+    Get,
+    /// 参数经 PC 盐签名后作为 urlencoded 表单体。
+    Post,
+}
+
 /// 贴吧 API 客户端，持有可复用的底层 HTTP 连接池。
 pub struct ApiClient {
     client: reqwest::Client,
 }
 
 impl ApiClient {
-    /// 创建客户端：统一 UA、总超时 15s、连接超时 8s、gzip 解压、仅跟随同主机重定向。
+    /// 创建客户端：统一 UA、总超时 15s、连接超时 8s、gzip 自动解压（由 `gzip` feature 开启）、
+    /// 仅跟随同协议同主机的重定向。
     pub fn new() -> Result<Self, TiebaError> {
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
@@ -47,7 +73,7 @@ impl ApiClient {
         Ok(Self { client })
     }
 
-    /// protobuf 通道：`POST {host}{path}?cmd={cmd}`，multipart 单文件部件，
+    /// protobuf 通道：`POST {tiebac.baidu.com}{path}?cmd={cmd}`，multipart 单文件部件，
     /// 请求头 `x_bd_data_type: protobuf`，响应体即 protobuf 字节，无需 sign。
     pub async fn proto(
         &self,
@@ -55,7 +81,8 @@ impl ApiClient {
         path: &str,
         req_bytes: Vec<u8>,
     ) -> Result<Bytes, TiebaError> {
-        let url = format!("https://{APP_BASE_HOST}{path}?cmd={cmd}");
+        let mut url = api_url(APP_BASE_HOST, path)?;
+        url.query_pairs_mut().append_pair("cmd", &cmd.to_string());
         let body = build_proto_body(PROTO_BOUNDARY, &req_bytes);
 
         log::debug!(
@@ -65,7 +92,7 @@ impl ApiClient {
 
         let response = self
             .client
-            .post(&url)
+            .post(url)
             .headers(proto_headers())
             .body(body)
             .send()
@@ -79,37 +106,146 @@ impl ApiClient {
         Ok(bytes)
     }
 
-    /// App 表单通道：补公共参数、App 盐签名后以 urlencoded 表单发送，解析 JSON 响应。
+    /// App 表单通道：`tiebac.baidu.com` + APP 盐签名，urlencoded 表单 POST，解析 JSON。
+    /// 公共参数 `_client_type` / `_client_version` 仅在调用方没传时补默认值。
     pub async fn app_form(
         &self,
         path: &str,
         form: &[(String, String)],
     ) -> Result<Value, TiebaError> {
         let body = sign_and_encode(form);
-        let url = format!("https://{APP_BASE_HOST}{path}");
+        let url = app_url(path)?;
 
         log::debug!("form 请求 path={path} 表单 {} 字节", body.len());
 
+        let value = self.post_form(&url, body, &HeaderMap::new()).await?;
+        check_app_error(&value)?;
+        Ok(value)
+    }
+
+    /// hybrid / pc 通道：`tieba.baidu.com`，参数补默认值（GET：`subapp_type=pc` +
+    /// `_client_type=20`；POST：仅 `_client_type=20`）后用 PC 盐签名；
+    /// GET 走查询串，POST 走 urlencoded 表单；携带 Cookie 与可选 Referer。
+    /// 错误形态 `error_code` / `no` 两种都认。
+    pub async fn hybrid(
+        &self,
+        path: &str,
+        params: &[(String, String)],
+        method: HybridMethod,
+        creds: Option<&Credentials>,
+        referer: Option<&str>,
+    ) -> Result<Value, TiebaError> {
+        let signed = hybrid_signed_params(params, method);
+        let mut url = web_url(path)?;
+        // Cookie 按实际请求的主机计算，而不是按常量主机名
+        let cookie = cookie_header(creds, url.host_str().unwrap_or_default());
+        let headers = web_headers(&cookie, referer)?;
+
+        log::debug!(
+            "hybrid 请求 path={path} method={method:?} 参数 {} 组",
+            signed.len()
+        );
+
+        let value = match method {
+            HybridMethod::Get => {
+                url.query_pairs_mut()
+                    .extend_pairs(signed.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+                self.get_query(&url, &headers).await?
+            }
+            HybridMethod::Post => {
+                let body = encode_pairs(&signed).into_bytes();
+                self.post_form(&url, body, &headers).await?
+            }
+        };
+        check_json_error(&value)?;
+        Ok(value)
+    }
+
+    /// web 通道：`tieba.baidu.com` 无签名 GET，参数进查询串，携带 Cookie。
+    /// 错误形态 `error_code` / `no` 两种都认。
+    ///
+    /// 百度部分 web 端点（如 `fnameShareApi`）在 https 上会对非白名单 UA 返回
+    /// 同主机 https→http 的 301，这里手动跟随：游客请求（无 Cookie）允许降级跟随，
+    /// 带凭据的请求拒绝降级（凭据不得进入明文 HTTP）。
+    pub async fn web_get(
+        &self,
+        path: &str,
+        params: &[(String, String)],
+        creds: Option<&Credentials>,
+    ) -> Result<Value, TiebaError> {
+        let mut url = web_url(path)?;
+        url.query_pairs_mut()
+            .extend_pairs(params.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+
+        log::debug!("web 请求 path={path} 参数 {} 组", params.len());
+
+        for _hop in 0..WEB_MAX_REDIRECTS {
+            // 每一跳都按实际请求的主机重新算 Cookie，不依赖「重定向只允许同主机」这个前提
+            let cookie = cookie_header(creds, url.host_str().unwrap_or_default());
+            let response = self
+                .client
+                .get(url.clone())
+                .headers(web_headers(&cookie, None)?)
+                .send()
+                .await?;
+            if !response.status().is_redirection() {
+                let value = parse_json_body(read_body(response).await?)?;
+                check_json_error(&value)?;
+                return Ok(value);
+            }
+            let status = response.status();
+            let location = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .ok_or_else(|| TiebaError::Decode(format!("重定向缺少 Location ({status})")))?;
+            url = web_redirect_target(&url, location, !cookie.is_empty())?;
+        }
+        Err(TiebaError::Decode("web 通道重定向次数过多".to_owned()))
+    }
+
+    /// 下载任意（非常量）URL 的字节内容，供二维码图等使用。
+    /// 必须先过 [`net::validate_url`]，再 GET。
+    pub async fn get_bytes(&self, raw_url: &str) -> Result<Bytes, TiebaError> {
+        let url = net::validate_url(raw_url)?;
+        let response = self.client.get(url).send().await?;
+        let bytes = read_body(response).await?;
+        log::debug!("bytes 下载 {} 字节", bytes.len());
+        Ok(bytes)
+    }
+
+    /// POST urlencoded 表单并解析 JSON 响应，只管发送与解析，不管签名与补参。
+    async fn post_form(
+        &self,
+        url: &Url,
+        body: Vec<u8>,
+        extra_headers: &HeaderMap,
+    ) -> Result<Value, TiebaError> {
         let response = self
             .client
-            .post(&url)
+            .post(url.clone())
+            .headers(extra_headers.clone())
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(body)
             .send()
             .await?;
+        parse_json_body(read_body(response).await?)
+    }
 
-        let bytes = read_body(response).await?;
-
-        // 风控等情况会返回 HTML 页面：先取字节再解析，解析失败归为响应异常而不是网络错误
-        let value: Value = serde_json::from_slice(&bytes)
-            .map_err(|err| TiebaError::Decode(format!("JSON: {err}")))?;
-        check_app_error(&value)?;
-        Ok(value)
+    /// GET 查询串请求并解析 JSON 响应，只管发送与解析，不管签名与补参。
+    async fn get_query(&self, url: &Url, extra_headers: &HeaderMap) -> Result<Value, TiebaError> {
+        let response = self
+            .client
+            .get(url.clone())
+            .headers(extra_headers.clone())
+            .send()
+            .await?;
+        parse_json_body(read_body(response).await?)
     }
 }
 
-/// 只跟随"同一 scheme + 同一主机"的重定向，最多 [`MAX_REDIRECTS`] 跳。
-/// 其余重定向不跟随，响应原样交给调用方，由 [`check_status`] 判为异常——
+/// 只跟随"同一 scheme + 同一主机 + 同一端口"的重定向，最多 [`MAX_REDIRECTS`] 跳。
+/// 其余重定向不跟随，响应原样交给调用方，由 [`read_body`] 判为异常——
 /// 带凭据的请求不应被引导到别的主机。
 fn redirect_policy() -> Policy {
     Policy::custom(|attempt| {
@@ -118,7 +254,9 @@ fn redirect_policy() -> Policy {
         }
         let target = attempt.url();
         let same_host = attempt.previous().first().is_some_and(|from| {
-            from.scheme() == target.scheme() && from.host_str() == target.host_str()
+            from.scheme() == target.scheme()
+                && from.host_str() == target.host_str()
+                && from.port_or_known_default() == target.port_or_known_default()
         });
         if same_host {
             attempt.follow()
@@ -151,6 +289,44 @@ async fn read_body(response: Response) -> Result<Bytes, TiebaError> {
     Ok(bytes)
 }
 
+/// 把 JSON 响应体字节解析为 `Value`。风控等情况会返回 HTML 页面，
+/// 解析失败归为响应异常而不是网络错误。
+fn parse_json_body(bytes: Bytes) -> Result<Value, TiebaError> {
+    serde_json::from_slice(&bytes).map_err(|err| TiebaError::Decode(format!("JSON: {err}")))
+}
+
+/// 常量接口主机 + 路径拼成请求 URL。
+///
+/// `path` 必须是以单个 `/` 开头的路径：`@host/x`、`//host/x`、`/\host/x` 这类写法
+/// 在 URL 语法里会替换掉主机，凭据会被发往别处。解析后再核对一次主机，不靠字符串前缀硬扛。
+fn api_url(host: &str, path: &str) -> Result<Url, TiebaError> {
+    let is_plain_path =
+        path.starts_with('/') && !path.starts_with("//") && !path.starts_with("/\\");
+    if !is_plain_path {
+        return Err(TiebaError::InvalidInput(
+            "接口路径必须以单个 / 开头".to_owned(),
+        ));
+    }
+    let url = Url::parse(&format!("https://{host}{path}"))
+        .map_err(|err| TiebaError::InvalidInput(format!("构造请求 URL 失败: {err}")))?;
+    if url.host_str() != Some(host) {
+        return Err(TiebaError::InvalidInput(
+            "接口路径改变了请求主机".to_owned(),
+        ));
+    }
+    Ok(url)
+}
+
+/// App 通道主机 + 路径（`tiebac.baidu.com`）。
+fn app_url(path: &str) -> Result<Url, TiebaError> {
+    api_url(APP_BASE_HOST, path)
+}
+
+/// hybrid / web 通道主机 + 路径（`tieba.baidu.com`）。
+fn web_url(path: &str) -> Result<Url, TiebaError> {
+    api_url(WEB_BASE_HOST, path)
+}
+
 /// 检查 App 表单通道 JSON 响应里的业务错误码。
 ///
 /// `error_code` 既可能是数字也可能是数字字符串（aiotieba 一律用 `int(...)` 转换），
@@ -177,12 +353,95 @@ pub fn check_app_error(value: &Value) -> Result<(), TiebaError> {
     Ok(())
 }
 
+/// 检查 web 通道 JSON 响应里的业务错误码（`no` / `error` 形态，
+/// 见 aiotieba `api/get_fid` 与 `api/search_global`）。
+pub fn check_web_error(value: &Value) -> Result<(), TiebaError> {
+    let Some(raw) = value.get("no") else {
+        return Ok(());
+    };
+    if raw.is_null() {
+        return Ok(());
+    }
+    let code = raw
+        .as_i64()
+        .or_else(|| raw.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+        .ok_or_else(|| TiebaError::Decode(format!("no 无法识别: {raw}")))?;
+    if code != 0 {
+        let message = value
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        return Err(TiebaError::Api { code, message });
+    }
+    Ok(())
+}
+
+/// 统一的 JSON 错误判断：同时识别 `error_code` / `error_msg` 与 `no` / `error`
+/// 两种形态，任一非 0 即为业务错误；两者都缺失视为成功。
+pub fn check_json_error(value: &Value) -> Result<(), TiebaError> {
+    check_app_error(value)?;
+    check_web_error(value)
+}
+
 /// protobuf 通道请求头（Host 由 reqwest 按 URL 自动补齐）。
 fn proto_headers() -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert("x_bd_data_type", HeaderValue::from_static("protobuf"));
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(PROTO_CONTENT_TYPE));
     headers
+}
+
+/// web 通道请求头：Cookie（为空则不带）与可选 Referer。
+fn web_headers(cookie: &str, referer: Option<&str>) -> Result<HeaderMap, TiebaError> {
+    let mut headers = HeaderMap::new();
+    if !cookie.is_empty() {
+        let value = HeaderValue::from_str(cookie)
+            .map_err(|_| TiebaError::InvalidInput("Cookie 头不合法".to_owned()))?;
+        headers.insert(COOKIE, value);
+    }
+    if let Some(referer) = referer {
+        let value = HeaderValue::from_str(referer)
+            .map_err(|_| TiebaError::InvalidInput("Referer 头不合法".to_owned()))?;
+        headers.insert(REFERER, value);
+    }
+    Ok(headers)
+}
+
+/// 判断 web 通道重定向是否跟随（纯函数）：
+/// 仅允许同主机且同端口（scheme 可以变，服务端会把部分端点从 https 引到 http）；
+/// 带凭据（`has_cookie`）时拒绝降级到非 https——凭据不得进入明文 HTTP。
+/// 返回解析（含相对 Location 拼接）后的目标 URL。
+fn web_redirect_target(current: &Url, location: &str, has_cookie: bool) -> Result<Url, TiebaError> {
+    let target = current
+        .join(location)
+        .map_err(|_| TiebaError::Decode("重定向 Location 无法解析".to_owned()))?;
+    // `port()` 对协议默认端口返回 None，https→http 的默认端口之间不会误判为换端口
+    if target.host_str() != current.host_str() || target.port() != current.port() {
+        return Err(TiebaError::Decode(
+            "未跟随的重定向（跨主机或端口）".to_owned(),
+        ));
+    }
+    if has_cookie && target.scheme() != "https" {
+        return Err(TiebaError::Decode(
+            "带凭据的请求拒绝降级到非 https 的重定向".to_owned(),
+        ));
+    }
+    Ok(target)
+}
+
+/// 按 key 查找参数是否已存在。
+fn has_key(pairs: &[(String, String)], key: &str) -> bool {
+    pairs.iter().any(|(k, _)| k == key)
+}
+
+/// 调用方没传 `key` 时补默认值；传了则保持原值原顺序。
+fn with_default(pairs: &[(String, String)], key: &str, default: &str) -> Vec<(String, String)> {
+    let mut out = pairs.to_vec();
+    if !has_key(pairs, key) {
+        out.push((key.to_owned(), default.to_owned()));
+    }
+    out
 }
 
 /// 构造 protobuf 通道的 multipart 请求体：仅一个文件部件（字段名 `data`、文件名 `file`），
@@ -198,30 +457,81 @@ pub fn build_proto_body(boundary: &str, data: &[u8]) -> Vec<u8> {
     body
 }
 
-/// App 表单通道请求构造：补 `_client_type=2` 与 `_client_version=LATEST_VERSION`，
-/// 用 App 盐计算签名追加为最后一个字段 `sign`，再整体按
-/// `application/x-www-form-urlencoded` 编码（签名基于原始值计算，编码只发生在发送前）。
-pub fn sign_and_encode(form: &[(String, String)]) -> Vec<u8> {
-    let mut pairs = form.to_vec();
-    pairs.push(("_client_type".to_owned(), CLIENT_TYPE_ANDROID.to_string()));
-    pairs.push(("_client_version".to_owned(), LATEST_VERSION.to_owned()));
-    let signed = sign_app(&pairs);
-
-    let encoded: String = signed
+/// 把参数对按 `application/x-www-form-urlencoded` 编码（不做签名）。
+pub fn encode_pairs(pairs: &[(String, String)]) -> String {
+    pairs
         .iter()
         .fold(Serializer::new(String::new()), |mut ser, (k, v)| {
             ser.append_pair(k, v);
             ser
         })
-        .finish();
-    encoded.into_bytes()
+        .finish()
+}
+
+/// App 表单通道请求构造：调用方没传时补 `_client_type=2` 与
+/// `_client_version=LATEST_VERSION`，用 App 盐计算签名追加为最后一个字段 `sign`，
+/// 再整体按 `application/x-www-form-urlencoded` 编码
+/// （签名基于原始值计算，编码只发生在发送前）。
+pub fn sign_and_encode(form: &[(String, String)]) -> Vec<u8> {
+    let pairs = with_default(form, "_client_type", &CLIENT_TYPE_ANDROID.to_string());
+    let pairs = with_default(&pairs, "_client_version", LATEST_VERSION);
+    let signed = sign_app(&pairs);
+    encode_pairs(&signed).into_bytes()
+}
+
+/// hybrid 通道参数构造，最后追加 PC 盐签名字段 `sign`（与 aiotieba 一致：默认参数在前，sign 最后）。
+/// - GET：调用方没传时补 `subapp_type=pc` 与 `_client_type=20`（对照 aiotieba `search_global`）；
+/// - POST：只补 `_client_type=20`，不带 `subapp_type`（对照 aiotieba `pack_web_sign_form_request`）。
+pub fn hybrid_signed_params(
+    params: &[(String, String)],
+    method: HybridMethod,
+) -> Vec<(String, String)> {
+    let pairs = match method {
+        HybridMethod::Get => with_default(params, "subapp_type", "pc"),
+        HybridMethod::Post => params.to_vec(),
+    };
+    let pairs = with_default(&pairs, "_client_type", &CLIENT_TYPE_PC.to_string());
+    let mut signed = pairs;
+    signed.push(("sign".to_owned(), compute_sign(&signed, PC_SALT)));
+    signed
+}
+
+/// 按主机构造 Cookie 请求头。
+///
+/// - 非 `baidu.com` 及其子域：返回空串（不带任何 Cookie，凭据不出请求）；
+/// - `baidu.com` 子域：带 BDUSS；
+/// - `tieba.baidu.com`：再带 STOKEN（若有）。
+///
+/// 不引入 cookie jar；主机比较大小写不敏感（端口由 Url 层处理，不参与匹配）。
+pub fn cookie_header(creds: Option<&Credentials>, host: &str) -> String {
+    let Some(creds) = creds else {
+        return String::new();
+    };
+    let host = host.to_ascii_lowercase();
+    if host != "baidu.com" && !host.ends_with(".baidu.com") {
+        return String::new();
+    }
+    let mut header = format!("BDUSS={}", creds.bduss());
+    if host == WEB_BASE_HOST
+        && let Some(stoken) = creds.stoken()
+    {
+        header.push_str(&format!("; STOKEN={stoken}"));
+    }
+    header
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TiebaError;
+    use crate::consts::APP_SALT;
     use serde_json::json;
+
+    fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
+        items
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
 
     #[test]
     fn multipart体格式正确() {
@@ -246,11 +556,8 @@ mod tests {
 
     #[test]
     fn 表单编码且sign在最后() {
-        let form = vec![
-            ("kw".to_owned(), "csgo".to_owned()),
-            ("pn".to_owned(), "1".to_owned()),
-        ];
-        let body = String::from_utf8(sign_and_encode(&form)).unwrap();
+        let form = pairs(&[("kw", "csgo"), ("pn", "1")]);
+        let body = String::from_utf8(sign_and_encode(&form)).expect("utf8");
         // 期望值由独立实现（Node crypto）预先算出
         assert_eq!(
             body,
@@ -261,10 +568,157 @@ mod tests {
     #[test]
     fn 表单值发送时做url转义() {
         // 签名用原始值，但发送编码必须转义空格等字符。
-        let form = vec![("kw".to_owned(), "a b".to_owned())];
-        let body = String::from_utf8(sign_and_encode(&form)).unwrap();
+        let form = pairs(&[("kw", "a b")]);
+        let body = String::from_utf8(sign_and_encode(&form)).expect("utf8");
         assert!(body.starts_with("kw=a+b&"));
         assert!(!body.contains("a b"));
+    }
+
+    #[test]
+    fn 调用方传过的公共参数不重复追加() {
+        // login 等接口自带 _client_version（可能要旧版本号），不能再补一次默认值
+        let form = pairs(&[("_client_version", "22.15.1.0"), ("bdusstoken", "FAKE")]);
+        let body = String::from_utf8(sign_and_encode(&form)).expect("utf8");
+        assert_eq!(body.matches("_client_version").count(), 1);
+        assert!(body.contains("bdusstoken=FAKE"));
+        // 没传的 _client_type 会补默认值
+        assert_eq!(body.matches("_client_type").count(), 1);
+    }
+
+    #[test]
+    fn with_default语义() {
+        let base = pairs(&[("a", "1")]);
+        let added = with_default(&base, "b", "2");
+        assert_eq!(added, pairs(&[("a", "1"), ("b", "2")]));
+        let kept = with_default(&base, "a", "9");
+        assert_eq!(kept, pairs(&[("a", "1")]));
+    }
+
+    #[test]
+    fn hybrid_get参数补pc默认并追加sign() {
+        let params = pairs(&[("word", "键盘"), ("pn", "1")]);
+        let signed = hybrid_signed_params(&params, HybridMethod::Get);
+        assert_eq!(signed.last().expect("sign").0, "sign");
+        // 顺序：调用方参数 → 默认参数 → sign
+        let keys: Vec<&str> = signed.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(
+            keys,
+            vec!["word", "pn", "subapp_type", "_client_type", "sign"]
+        );
+        // 期望值由独立实现（Node crypto）预先算出：PC 盐、按 key 排序后的原值拼接
+        assert_eq!(
+            signed.last().expect("sign").1,
+            "2fe698219eea4c874d3dba154eeaf991"
+        );
+        let params = pairs(&[("word", "csgo"), ("pn", "2")]);
+        let signed = hybrid_signed_params(&params, HybridMethod::Get);
+        assert_eq!(
+            signed.last().expect("sign").1,
+            "33b54493ee65d9c4cdc1b00608da48df"
+        );
+    }
+
+    #[test]
+    fn hybrid_post只补client_type不带subapp_type() {
+        // 对照 aiotieba pack_web_sign_form_request：POST 只追加 _client_type=20
+        let params = pairs(&[("word", "键盘"), ("pn", "1")]);
+        let signed = hybrid_signed_params(&params, HybridMethod::Post);
+        let keys: Vec<&str> = signed.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, vec!["word", "pn", "_client_type", "sign"]);
+        // 期望值由独立实现（Node crypto）预先算出
+        assert_eq!(
+            signed.last().expect("sign").1,
+            "dbd7496c350c2db4b5fe36c9a3eb7534"
+        );
+    }
+
+    #[test]
+    fn hybrid调用方传过默认参数时不重复() {
+        let params = pairs(&[("subapp_type", "pc"), ("_client_type", "20")]);
+        for method in [HybridMethod::Get, HybridMethod::Post] {
+            let signed = hybrid_signed_params(&params, method);
+            let count = signed.iter().filter(|(k, _)| k == "subapp_type").count();
+            assert_eq!(count, 1, "{method:?}");
+            let count = signed.iter().filter(|(k, _)| k == "_client_type").count();
+            assert_eq!(count, 1, "{method:?}");
+        }
+    }
+
+    /// `path` 只能是路径：任何会改变请求主机的写法都要被拒绝。
+    #[test]
+    fn 接口路径不能改变主机() {
+        assert_eq!(
+            app_url("/c/s/login").expect("url").host_str(),
+            Some("tiebac.baidu.com")
+        );
+        assert_eq!(
+            web_url("/f/x?a=1").expect("url").host_str(),
+            Some("tieba.baidu.com")
+        );
+        for bad in [
+            "@evil.com/x",
+            "evil.com/x",
+            ".evil.com/",
+            "//evil.com/x",
+            "/\\evil.com/x",
+            "",
+            "c/s/login",
+        ] {
+            let err = app_url(bad).expect_err("应拒绝");
+            assert!(
+                matches!(err, TiebaError::InvalidInput(_)),
+                "{bad:?} 实际 {err}"
+            );
+            assert!(web_url(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn cookie主机匹配() {
+        let creds = crate::session::test_support::fake_creds();
+        // 非百度主机：不带 Cookie，不泄露凭据
+        for host in [
+            "example.com",
+            "evil.baidu.com.evil.com",
+            "notbaidu.com",
+            "BAIDU.COM.attacker.io",
+            "evil-baidu.com",
+            "xbaidu.com",
+            "baidu.com.evil.com",
+            "tieba.baidu.com.evil.com",
+            "tieba.baidu.com.", // 尾点：宁可丢登录态也不放宽
+            "tieba.baidu.com:443",
+            "", // 空主机
+        ] {
+            assert_eq!(
+                cookie_header(Some(&creds), host),
+                "",
+                "主机 {host:?} 不应带 Cookie"
+            );
+        }
+        // baidu.com 子域：只带 BDUSS
+        assert_eq!(
+            cookie_header(Some(&creds), "imgsrc.baidu.com"),
+            "BDUSS=FAKE_BDUSS_FOR_TEST"
+        );
+        assert_eq!(
+            cookie_header(Some(&creds), "BAIDU.COM"),
+            "BDUSS=FAKE_BDUSS_FOR_TEST"
+        );
+        // tieba.baidu.com：BDUSS + STOKEN
+        assert_eq!(
+            cookie_header(Some(&creds), "tieba.baidu.com"),
+            "BDUSS=FAKE_BDUSS_FOR_TEST; STOKEN=FAKE_STOKEN_FOR_TEST"
+        );
+        // 没 STOKEN 时 tieba.baidu.com 也只有 BDUSS
+        let no_stoken =
+            Credentials::new("FAKE_BDUSS_FOR_TEST".to_owned(), None).expect("合法测试凭据");
+        assert_eq!(
+            cookie_header(Some(&no_stoken), "tieba.baidu.com"),
+            "BDUSS=FAKE_BDUSS_FOR_TEST"
+        );
+        // 游客：空
+        assert_eq!(cookie_header(None, "tieba.baidu.com"), "");
     }
 
     #[test]
@@ -292,5 +746,131 @@ mod tests {
     fn 错误码无法识别是响应异常() {
         let err = check_app_error(&json!({"error_code": "abc"})).unwrap_err();
         assert!(matches!(err, TiebaError::Decode(_)));
+    }
+
+    #[test]
+    fn web通道no错误形态() {
+        let err = check_web_error(&json!({"no": 2, "error": "吧不存在"})).unwrap_err();
+        assert!(matches!(err, TiebaError::Api { code: 2, .. }));
+        assert!(check_web_error(&json!({"no": 0, "error": ""})).is_ok());
+        assert!(check_web_error(&json!({"no": "0"})).is_ok());
+        assert!(check_web_error(&json!({"no": null})).is_ok());
+        assert!(check_web_error(&json!({"data": {"fid": 1}})).is_ok());
+    }
+
+    #[test]
+    fn check_json_error两种形态都认() {
+        // error_code 形态
+        let err = check_json_error(&json!({"error_code": 4, "error_msg": "x"})).unwrap_err();
+        assert!(matches!(err, TiebaError::Api { code: 4, .. }));
+        // no 形态
+        let err = check_json_error(&json!({"no": 2, "error": "y"})).unwrap_err();
+        assert!(matches!(err, TiebaError::Api { code: 2, .. }));
+        // 两者都成功
+        assert!(check_json_error(&json!({"error_code": 0, "no": 0})).is_ok());
+        // 都缺失
+        assert!(check_json_error(&json!({})).is_ok());
+    }
+
+    #[test]
+    fn check_json_error优先认error_code() {
+        // 两种形态同时出现时，error_code 为成功则继续看 no
+        let err = check_json_error(&json!({"error_code": 0, "no": 3, "error": "z"})).unwrap_err();
+        assert!(matches!(err, TiebaError::Api { code: 3, .. }));
+    }
+
+    #[test]
+    fn encode_pairs做url转义() {
+        let encoded = encode_pairs(&pairs(&[("kw", "a b&c=d")]));
+        assert_eq!(encoded, "kw=a+b%26c%3Dd");
+    }
+
+    #[test]
+    fn web重定向跟随规则() {
+        let https_url = Url::parse("https://tieba.baidu.com/f/x?fname=csgo").expect("url");
+        // 同主机降级 + 游客：允许
+        let target = web_redirect_target(
+            &https_url,
+            "http://tieba.baidu.com/f/x?fname=csgo&red_tag=u1",
+            false,
+        )
+        .expect("应允许");
+        assert_eq!(target.scheme(), "http");
+        assert!(target.query().unwrap_or("").contains("red_tag"));
+        // 同主机降级 + 带凭据：拒绝（凭据不得进明文 HTTP）
+        let err = web_redirect_target(&https_url, "http://tieba.baidu.com/f/x", true).unwrap_err();
+        assert!(matches!(err, TiebaError::Decode(_)), "实际 {err}");
+        assert!(!err.to_string().contains("FAKE"));
+        // 跨主机：拒绝（无论是否带凭据）
+        for has_cookie in [false, true] {
+            let err = web_redirect_target(&https_url, "https://evil.example.com/x", has_cookie)
+                .unwrap_err();
+            assert!(matches!(err, TiebaError::Decode(_)));
+        }
+        // 相对 Location 按当前 URL 拼接
+        let target = web_redirect_target(&https_url, "/f/y", true).expect("应允许");
+        assert_eq!(target.as_str(), "https://tieba.baidu.com/f/y");
+        // https 同主机（无降级）：带凭据也允许
+        let target =
+            web_redirect_target(&https_url, "https://tieba.baidu.com/f/z", true).expect("应允许");
+        assert_eq!(target.scheme(), "https");
+    }
+
+    #[test]
+    fn app_url与web主机正确() {
+        let url = app_url("/c/s/login").expect("url");
+        assert_eq!(url.host_str(), Some("tiebac.baidu.com"));
+        let url = web_url("/f/commit/share/fnameShareApi").expect("url");
+        assert_eq!(url.host_str(), Some("tieba.baidu.com"));
+    }
+
+    /// 带凭据请求的任何错误路径，错误文本都不得含 BDUSS / STOKEN 值。
+    #[test]
+    fn 错误路径不泄露凭据() {
+        let creds = crate::session::test_support::fake_creds();
+        // 服务端业务错误：错误文本只来自响应字段
+        let err =
+            check_json_error(&json!({"error_code": 4, "error_msg": "登录态失效"})).unwrap_err();
+        assert!(!err.to_string().contains("FAKE_BDUSS_FOR_TEST"));
+        assert!(!err.to_string().contains("FAKE_STOKEN_FOR_TEST"));
+        // 合法 Cookie 原样进请求头
+        let headers = web_headers(&cookie_header(Some(&creds), "tieba.baidu.com"), None)
+            .expect("合法 cookie");
+        assert_eq!(
+            headers[COOKIE],
+            "BDUSS=FAKE_BDUSS_FOR_TEST; STOKEN=FAKE_STOKEN_FOR_TEST"
+        );
+        // 头里混进了换行：拒绝，且错误信息不带内容
+        for bad in ["BDUSS=FAKE\r\nX-Injected: 1", "BDUSS=FAKE\nSTOKEN=x"] {
+            let err = web_headers(bad, None).unwrap_err();
+            assert!(matches!(err, TiebaError::InvalidInput(_)), "实际 {err}");
+            assert!(!err.to_string().contains("Injected"), "实际 {err}");
+            assert!(!err.to_string().contains("STOKEN"), "实际 {err}");
+        }
+        // Referer 不合法时的错误信息不携带凭据
+        let err = web_headers("", Some("\nbad")).unwrap_err();
+        assert!(matches!(err, TiebaError::InvalidInput(_)));
+        assert!(!err.to_string().contains("bad\n"), "实际 {err}");
+    }
+
+    #[test]
+    fn web重定向不允许换端口() {
+        let https_url = Url::parse("https://tieba.baidu.com/f/x").expect("url");
+        let err =
+            web_redirect_target(&https_url, "https://tieba.baidu.com:8443/f/x", false).unwrap_err();
+        assert!(matches!(err, TiebaError::Decode(_)), "实际 {err}");
+        // 显式端口相同的仍可跟随
+        let url = Url::parse("https://tieba.baidu.com:8443/f/x").expect("url");
+        assert!(web_redirect_target(&url, "/f/y", true).is_ok());
+    }
+
+    /// 盐值与算法保持一致：App 盐签名期望值由独立实现预先算出。
+    #[test]
+    fn app盐与pc盐分开() {
+        let form = pairs(&[("kw", "csgo")]);
+        let app_sign = compute_sign(&form, APP_SALT);
+        let pc_sign = compute_sign(&form, PC_SALT);
+        assert_ne!(app_sign, pc_sign);
+        assert_eq!(app_sign.len(), 32);
     }
 }

@@ -30,6 +30,10 @@ pub enum TiebaError {
     #[error("URL 非法: {0}")]
     InvalidUrl(String),
 
+    /// 凭据存储读写失败（凭据管理器、凭据文件等）。
+    #[error("凭据存储错误: {0}")]
+    Storage(String),
+
     /// 未登录或登录态失效。
     #[error("未登录或登录态失效")]
     Unauthorized,
@@ -52,6 +56,7 @@ impl TiebaError {
             TiebaError::Decode(_) => "decode",
             TiebaError::InvalidInput(_) => "invalid_input",
             TiebaError::InvalidUrl(_) => "invalid_url",
+            TiebaError::Storage(_) => "storage",
             TiebaError::Unauthorized => "unauthorized",
         }
     }
@@ -72,7 +77,7 @@ impl TiebaError {
 /// 发送给前端的可序列化错误结构。
 #[derive(Debug, Serialize)]
 pub struct ErrorPayload {
-    /// 错误类别（network / api / decode / invalid_input / invalid_url / unauthorized）。
+    /// 错误类别（network / api / decode / invalid_input / invalid_url / storage / unauthorized）。
     pub kind: &'static str,
     /// 业务错误码，非接口错误时为 null。
     pub code: Option<i64>,

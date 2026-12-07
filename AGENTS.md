@@ -30,10 +30,13 @@ tests/                    vitest 单元测试
 src-tauri/                Rust 后端：所有贴吧 HTTP、protobuf 编解码、凭据存储
   proto/                  贴吧协议 proto（取自 aiotieba，来源见 proto/NOTICE.md）
   build.rs                用 protox + prost-build 把 proto 编译成 Rust（无需 protoc）
-  src/http.rs             HTTP 客户端（protobuf 通道 / App 表单通道）
+  src/http.rs             HTTP 客户端：四条通道（protobuf / App 表单 / hybrid-pc / web）
+  src/net.rs              非常量 URL 的安全校验 validate_url
   src/sign.rs             客户端签名
-  src/api/                各接口封装，一个文件一个接口
-  src/bin/probe.rs        真实调用探针（游客、只读）
+  src/session.rs          会话（凭据 / 本人信息 / tbs）与 CommonReq 构造
+  src/store.rs            凭据持久化（Windows 凭据管理器；联调可用只读 BDUSS 文件）
+  src/api/                各接口封装，一个文件一个接口（threads、login…）
+  src/bin/probe.rs        真实调用探针（游客、只读；login 子命令除外）
 ```
 
 ## 常用命令
@@ -48,7 +51,12 @@ pnpm typecheck          # vue-tsc --noEmit
 pnpm lint               # ESLint（零警告才算过：--max-warnings=0）
 pnpm test               # vitest
 cargo fmt --check / cargo clippy --all-targets -- -D warnings / cargo test   （在 src-tauri/ 下）
-cargo run --bin probe -- <吧名> [页码]                                         （真实调用探针）
+cargo run --bin probe -- threads <吧名> [页码]                                  （真实调用探针，游客）
+                          … | fid <吧名> | hybrid-search <词> | url-check <url>
+                          … | login <BDUSS 文件路径>   （唯一带凭据的探针，不打印凭据）
+# 设了 UNITIEBA_BDUSS_FILE（仅调试构建生效）后，threads 探针先登录、以登录态运行；
+# 应用启动也改读这个只读文件，否则默认从 Windows 凭据管理器读：
+UNITIEBA_BDUSS_FILE=%USERPROFILE%\.unitieba\bduss.txt pnpm tauri dev
 codegraph sync          # 代码有较大改动后同步索引
 ```
 
@@ -57,8 +65,8 @@ codegraph sync          # 代码有较大改动后同步索引
 
 ## 硬性规则
 
-1. **凭据**：BDUSS / STOKEN / tbs 等同于登录态。不得写进代码、日志、测试夹具、文档或提交。联调用的 BDUSS 放在仓库外的 `%USERPROFILE%\.unitieba\bduss.txt`（或已 gitignore 的 `.secrets/`），代码只从该路径读取。日志必须脱敏；`reqwest::Error` 带完整 URL，转成 `TiebaError` 时会自动去掉 URL，不要绕过。
-2. **URL 校验**：Rust 侧发起的任何**非常量** URL 请求（下载图片/视频、二维码图、`checkurl` 解包等）必须先过 `net::validate_url`：只允许 http/https，拒绝 localhost、环回、私有、保留地址。前端打开外链只放行 http/https（及 mailto）。
+1. **凭据**：BDUSS / STOKEN / tbs 等同于登录态。不得写进代码、日志、测试夹具、文档或提交。联调用的 BDUSS 放在仓库外的 `%USERPROFILE%\.unitieba\bduss.txt`（或已 gitignore 的 `.secrets/`），代码只从该路径读取。日志必须脱敏；`reqwest::Error` 带完整 URL，转成 `TiebaError` 时会自动去掉 URL，不要绕过。凭据在 Rust 里只经 `session::Credentials` 流转：它的 `Debug` 是手写的脱敏实现（只显示长度），不要改回派生；新凭据必须过 `validate_bduss` / `Credentials::new` 的格式校验；单测只用假值和 `MemoryStore`，不碰真实凭据存储。子代理不得读取上述凭据路径。
+2. **URL 校验**：Rust 侧发起的任何**非常量** URL 请求（下载图片/视频、二维码图、`checkurl` 解包等）必须先过 `net::validate_url`：只允许 http/https，拒绝 localhost、环回、私有、保留地址。客户端只跟随“同协议 + 同主机”的重定向；唯一的例外是 web 通道里服务端把游客请求从 https 引到 http（带凭据的请求一律拒绝降级）。前端打开外链只放行 http/https（及 mailto）。
 3. **所有贴吧 HTTP 在 Rust**：webview 不直接调贴吧接口，只直连图片/视频 CDN。
 4. **许可证**：可以从 aiotieba（Unlicense）、Oolong（GPL-3.0）、NeoTieba（GPL-3.0，且仅非商业）、TiebaDesktop（MIT）移植或借鉴，并在文件头注明来源；**不得**从 tbclient.protobuf、eazy-tieba（均无许可证）拷贝文件——缺口按字段号等“事实”自行誊写。
 5. **前端约定**：不引入 Pinia / Vue Router / 组件库；图标只用官方 Fluent 图标经 `scripts/gen-icons.mjs` 生成，不手写 SVG；颜色、圆角、间距、字号一律走 `styles/tokens.css` 的变量；弹层走 `stores/ui.ts` 的集中式 API。模板里的事件处理器只写单个表达式或函数名，多条语句放进 `<script setup>` 的具名函数（Prettier 的 `semi: false` 会把 `@click="a(); b()"` 改成无法编译的写法）。
@@ -72,7 +80,9 @@ codegraph sync          # 代码有较大改动后同步索引
 - 接口错误统一用 `TiebaError`（业务错误 `Api`、响应异常 `Decode`、参数错误 `InvalidInput`…），经 `payload()` 发给前端；库里不要 `unwrap` / `expect`。
 - 请求构造与响应解析写成纯函数并配离线单测；真实调用只放在 `src/bin/probe.rs` 这类探针里。
 - proto 生成的类型（`crate::proto::tb`）里含 BDUSS 等字段，不要对请求消息做 `Debug` 打印或写日志；日志只记路径、命令号、字节数。
-- `app_form` 通道的 `error_code` 可能是数字也可能是数字字符串，用 `check_app_error` 判断，不要自己 `as_i64`。
+- 所有 protobuf 接口的公共参数都用 `Session::common_req(version)` 构造（游客 BDUSS 为空串），不要手写 `CommonReq`。
+- App 表单通道的 `error_code` 可能是数字也可能是数字字符串，用 `check_app_error` 判断，不要自己 `as_i64`；hybrid / web 通道的 JSON 用 `check_json_error`（同时认 `error_code` 与 `no` 两种形态）。
+- Cookie 不走 cookie jar：hybrid / web 通道按主机用 `cookie_header` 构造，BDUSS 只发给 `baidu.com` 子域，STOKEN 只发给 `tieba.baidu.com`。不需要登录态的公开接口（如查 fid）传 `None`，不要顺手带上凭据。
 
 ## codegraph
 
