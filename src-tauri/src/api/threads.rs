@@ -3,6 +3,10 @@
 //! 必须使用旧版客户端版本号（[`crate::consts::LEGACY_VERSION`]），
 //! 否则部分吧的响应会变成 KV 灰度格式。
 //! 请求字段与解析方式对照 aiotieba `api/get_threads`（The Unlicense）。
+//!
+//! 分页注意：带置顶帖的吧，首页可能返回少于 `rn` 的条数（实测 19/20、29/30、48/50），
+//! 后续页为满页；活跃吧相邻两页之间还可能重复。调用方以响应里的 `has_more` 判断
+//! 是否还有下一页，追加时按 tid 去重，不要用「不满一页」推断到底。
 
 use std::collections::HashMap;
 
@@ -25,7 +29,9 @@ const PATH: &str = "/c/f/frs/page";
 const PAGE_SIZE_RANGE: std::ops::RangeInclusive<u32> = 1..=100;
 
 /// 主题帖排序方式（取值对照 aiotieba `enums.ThreadSortType`）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// 传给前端时序列化为 `"reply"` / `"create"` / `"hot"`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ThreadSort {
     /// 按回复时间。
@@ -36,8 +42,12 @@ pub enum ThreadSort {
     Hot = 3,
 }
 
+// 以下 DTO 同时是前端的类型定义（经 tauri-specta 导出到 src/bindings.ts）：
+// 字段一律 camelCase，specta 跟随 serde 的重命名规则。
+
 /// 吧基本信息。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct ForumInfo {
     /// 吧 id（fid）。
     pub id: i64,
@@ -46,7 +56,8 @@ pub struct ForumInfo {
 }
 
 /// 分页信息。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PageInfo {
     /// 当前页码（从 1 起）。
     pub current_page: u32,
@@ -61,7 +72,8 @@ pub struct PageInfo {
 }
 
 /// 主题帖摘要（最小归一化结构，完整 DTO 以后再设计）。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct ThreadBrief {
     /// 帖子 id（tid）。
     pub id: i64,
@@ -88,7 +100,8 @@ pub struct ThreadBrief {
 }
 
 /// 吧主题帖列表页。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct ThreadPage {
     /// 吧信息。
     pub forum: ForumInfo,

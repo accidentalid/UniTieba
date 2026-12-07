@@ -19,7 +19,8 @@ export default defineConfigWithVueTs(
       'src-tauri/**',
       '.codegraph/**',
       // 自动生成物，不参与 lint
-      'src/lib/icons.generated.js'
+      'src/lib/icons.generated.js',
+      'src/bindings.ts'
     ]
   },
   // 核心正确性规则（no-dupe-keys / no-unreachable / no-fallthrough / no-cond-assign …）

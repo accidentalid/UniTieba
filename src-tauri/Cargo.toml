@@ -35,3 +35,7 @@ thiserror = "2.0.21"
 url = "2.5.9"
 bytes = "1.12.2"
 keyring = { version = "4.2.0", features = ["windows-native-keyring-store"] }
+# 类型化 IPC：命令与 DTO 的类型导出给前端（specta 必须与 tauri-specta 锁同一版本）
+tauri-specta = { version = "=2.0.0-rc.29", features = ["typescript", "derive"] }
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta-typescript = "0.0.15"

@@ -72,12 +72,18 @@ impl TiebaError {
             message: self.to_string(),
         }
     }
+
+    /// 按值转换，供命令层 `map_err(TiebaError::into_payload)` 使用。
+    pub fn into_payload(self) -> ErrorPayload {
+        self.payload()
+    }
 }
 
-/// 发送给前端的可序列化错误结构。
-#[derive(Debug, Serialize)]
+/// 发送给前端的可序列化错误结构（也是前端 `ErrorPayload` 类型的来源）。
+#[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct ErrorPayload {
     /// 错误类别（network / api / decode / invalid_input / invalid_url / storage / unauthorized）。
+    /// 前端会为没走到命令体的失败（参数反序列化失败等）补充 `framework`，见 `src/lib/ipc.ts`。
     pub kind: &'static str,
     /// 业务错误码，非接口错误时为 null。
     pub code: Option<i64>,

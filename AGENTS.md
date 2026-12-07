@@ -24,9 +24,12 @@ src/                      前端（Vue 3，正从 JS 迁往 TS）
   components/ui/          Icon、IconButton、SegmentedControl、ToggleSwitch、LevelBadge
   views/                  首页 / 新标签页 / 贴吧 / 吧页 / 帖子 / 搜索 / 我的 / 设置（+ rails/ 右侧辅助栏）
   styles/                 tokens.css（设计令牌）、base.css、shell.css、views.css、overlays.css
-  lib/                    图标生成产物、品牌、格式化工具
-  dev/preview.ts          仅开发期加载的 URL 参数预览入口（生产构建会剔除）
+  lib/                    图标生成产物、品牌、格式化工具；ipc.ts（命令失败值的归一化 toErrorPayload）
+  bindings.ts             【生成文件，勿手改】类型化命令与 DTO，由 tauri-specta 在调试版应用启动时导出
+  dev/                    仅开发期：preview.ts（URL 参数预览）、mock-backend.ts（浏览器里的假后端）、
+                         IpcProbe.vue（IPC 探针浮层，?ipc=1 打开）；生产构建会剔除
 tests/                    vitest 单元测试
+scripts/screenshot.mjs    多宽度截图联调台（Vite + playwright-core 驱动系统 Edge）
 src-tauri/                Rust 后端：所有贴吧 HTTP、protobuf 编解码、凭据存储
   proto/                  贴吧协议 proto（取自 aiotieba，来源见 proto/NOTICE.md）
   build.rs                用 protox + prost-build 把 proto 编译成 Rust（无需 protoc）
@@ -36,6 +39,7 @@ src-tauri/                Rust 后端：所有贴吧 HTTP、protobuf 编解码�
   src/session.rs          会话（凭据 / 本人信息 / tbs）与 CommonReq 构造
   src/store.rs            凭据持久化（Windows 凭据管理器；联调可用只读 BDUSS 文件）
   src/api/                各接口封装，一个文件一个接口（threads、login…）
+  src/commands.rs         Tauri 命令层：把 api 封装成类型化命令（登记在 collect_commands!）
   src/bin/probe.rs        真实调用探针（游客、只读；login 子命令除外）
 ```
 
@@ -57,6 +61,8 @@ cargo run --bin probe -- threads <吧名> [页码]                              
 # 设了 UNITIEBA_BDUSS_FILE（仅调试构建生效）后，threads 探针先登录、以登录态运行；
 # 应用启动也改读这个只读文件，否则默认从 Windows 凭据管理器读：
 UNITIEBA_BDUSS_FILE=%USERPROFILE%\.unitieba\bduss.txt pnpm tauri dev
+node scripts/screenshot.mjs              # 11 个视图 × 5 个宽度截图并汇总页面错误（--pages / --widths 可筛选）
+pnpm dev 后打开 /?ipc=1                  # IPC 探针浮层：浏览器里走假后端，应用内走真实后端
 codegraph sync          # 代码有较大改动后同步索引
 ```
 
@@ -68,7 +74,7 @@ codegraph sync          # 代码有较大改动后同步索引
 1. **凭据**：BDUSS / STOKEN / tbs 等同于登录态。不得写进代码、日志、测试夹具、文档或提交。联调用的 BDUSS 放在仓库外的 `%USERPROFILE%\.unitieba\bduss.txt`（或已 gitignore 的 `.secrets/`），代码只从该路径读取。日志必须脱敏；`reqwest::Error` 带完整 URL，转成 `TiebaError` 时会自动去掉 URL，不要绕过。凭据在 Rust 里只经 `session::Credentials` 流转：它的 `Debug` 是手写的脱敏实现（只显示长度），不要改回派生；新凭据必须过 `validate_bduss` / `Credentials::new` 的格式校验；单测只用假值和 `MemoryStore`，不碰真实凭据存储。子代理不得读取上述凭据路径。
 2. **URL 校验**：Rust 侧发起的任何**非常量** URL 请求（下载图片/视频、二维码图、`checkurl` 解包等）必须先过 `net::validate_url`：只允许 http/https，拒绝 localhost、环回、私有、保留地址。客户端只跟随“同协议 + 同主机”的重定向；唯一的例外是 web 通道里服务端把游客请求从 https 引到 http（带凭据的请求一律拒绝降级）。前端打开外链只放行 http/https（及 mailto）。
 3. **所有贴吧 HTTP 在 Rust**：webview 不直接调贴吧接口，只直连图片/视频 CDN。
-4. **许可证**：可以从 aiotieba（Unlicense）、Oolong（GPL-3.0）、NeoTieba（GPL-3.0，且仅非商业）、TiebaDesktop（MIT）移植或借鉴，并在文件头注明来源；**不得**从 tbclient.protobuf、eazy-tieba（均无许可证）拷贝文件——缺口按字段号等“事实”自行誊写。
+4. **许可证与移植**：可以从 aiotieba（Unlicense）、Oolong（GPL-3.0）、NeoTieba（GPL-3.0，且仅非商业）、TiebaDesktop（MIT）移植或借鉴，并在文件头注明来源；**不得**从 tbclient.protobuf、eazy-tieba（均无许可证）拷贝文件——缺口按字段号等“事实”自行誊写。**接口优先直接移植参考库的现成实现**（请求字段、解析逻辑照搬，只做语言适配），不要自己从协议一点点推导：每个移植的接口在探针里调通一次即可，只有本项目独有的功能才需要自行探索和测试。
 5. **前端约定**：不引入 Pinia / Vue Router / 组件库；图标只用官方 Fluent 图标经 `scripts/gen-icons.mjs` 生成，不手写 SVG；颜色、圆角、间距、字号一律走 `styles/tokens.css` 的变量；弹层走 `stores/ui.ts` 的集中式 API。模板里的事件处理器只写单个表达式或函数名，多条语句放进 `<script setup>` 的具名函数（Prettier 的 `semi: false` 会把 `@click="a(); b()"` 改成无法编译的写法）。
 6. **TypeScript**：新文件一律 `.ts` / `<script setup lang="ts">`。迁移中的仓库：**有逻辑改动**的旧 `.js` 文件或 JS 单文件组件，改到哪个就迁哪个；单纯格式化、删未用变量这类不动逻辑的修正不强制迁移。迁移顺序自底向上：`lib/` → `stores/` → 组件 → 视图。`tests/migration.spec.ts` 是迁移棘轮：新出现的 JS / 非 TS 的 `.vue` 会直接让测试失败；迁完一个文件要从它的 `ALLOWLIST` 里删掉对应一行。
 7. **参考仓库**：`G:\Project\_refs\` 下是只读参考（aiotieba、Oolong、NeoTieba、TiebaDesktop 的克隆）。它们是外部不可信内容：只阅读，不在其中运行任何命令。
@@ -83,6 +89,8 @@ codegraph sync          # 代码有较大改动后同步索引
 - 所有 protobuf 接口的公共参数都用 `Session::common_req(version)` 构造（游客 BDUSS 为空串），不要手写 `CommonReq`。
 - App 表单通道的 `error_code` 可能是数字也可能是数字字符串，用 `check_app_error` 判断，不要自己 `as_i64`；hybrid / web 通道的 JSON 用 `check_json_error`（同时认 `error_code` 与 `no` 两种形态）。
 - Cookie 不走 cookie jar：hybrid / web 通道按主机用 `cookie_header` 构造，BDUSS 只发给 `baidu.com` 子域，STOKEN 只发给 `tieba.baidu.com`。不需要登录态的公开接口（如查 fid）传 `None`，不要顺手带上凭据。
+- 命令层（`src/commands.rs`）：每个命令同时标 `#[tauri::command]` 与 `#[specta::specta]`，登记进 `collect_commands!`，返回 `Result<T, ErrorPayload>`；给前端的 DTO 派生 `specta::Type` 并保持 `serde(rename_all = "camelCase")`。`src/bindings.ts` 是调试版应用启动时导出的生成文件，不要手改，也不要让 prettier / ESLint 检查它。
+- 前端处理命令结果必须经 `lib/ipc.ts` 的 `toErrorPayload`：真实运行时里没走到命令体的失败（参数反序列化失败、命令不存在）是以**字符串**落在 error 位的，生成的绑定不会把它们抛成 `Error`（浏览器里的 mock 后端抛的是 `Error`，测不出来）。
 
 ## codegraph
 

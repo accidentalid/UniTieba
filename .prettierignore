@@ -12,6 +12,7 @@ src-tauri
 # 锁文件与自动生成物
 pnpm-lock.yaml
 src/lib/icons.generated.js
+src/bindings.ts
 
 # 代理说明文档不自动改写
 AGENTS.md

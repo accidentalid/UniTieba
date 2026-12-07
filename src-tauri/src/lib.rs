@@ -2,6 +2,7 @@
 //! webview 只负责渲染并直连图片 / 视频 CDN。
 
 pub mod api;
+pub mod commands;
 #[path = "const.rs"]
 pub mod consts;
 pub mod error;
@@ -32,9 +33,22 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let builder = commands::builder();
+
+    // 调试构建：把命令与 DTO 的类型导出给前端。src/bindings.ts 入库，
+    // 保证不跑应用也能 typecheck；导出失败只提示，不影响应用启动。
+    #[cfg(debug_assertions)]
+    if let Err(err) = builder.export(
+        specta_typescript::Typescript::default(),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../src/bindings.ts"),
+    ) {
+        eprintln!("导出 TypeScript 绑定失败: {err}");
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .invoke_handler(builder.invoke_handler())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

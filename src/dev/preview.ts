@@ -1,9 +1,34 @@
 /* Dev-only deep-link params, e.g.
-   ?view=thread&id=t-edg&split=1&theme=dark&shell=flat&width=compact&side=t-csgo-butterfly&login=1
+   ?view=thread&id=t-edg&split=1&theme=dark&shell=flat&width=compact&side=t-csgo-butterfly&login=1&ipc=1
    Loaded only under import.meta.env.DEV for browser debugging and screenshots. */
+import { createApp } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
 import { settings } from '../stores/settings.js'
 import { ui } from '../stores/ui'
 import { ws, navigate, enableSplit, createTab } from '../stores/workspace.js'
+import IpcProbe from './IpcProbe.vue'
+import { installMockBackend } from './mock-backend'
+
+// 不在 Tauri 里（浏览器联调 / 截图脚本）时装上假后端，让真实的 commands 绑定照常工作
+if (!isTauri()) installMockBackend()
+
+let probeApp: ReturnType<typeof createApp> | null = null
+
+/** 挂载 IPC 探针浮层（独立 Vue 实例，不占用应用的弹层状态）。 */
+function openIpcProbe(): void {
+  if (probeApp) return
+  const host = document.createElement('div')
+  host.id = 'dev-ipc-probe'
+  document.body.appendChild(host)
+  probeApp = createApp(IpcProbe, { onClose: closeIpcProbe })
+  probeApp.mount(host)
+}
+
+function closeIpcProbe(): void {
+  probeApp?.unmount()
+  probeApp = null
+  document.getElementById('dev-ipc-probe')?.remove()
+}
 
 export function applyPreviewParams(): void {
   if (typeof location === 'undefined') return
@@ -12,6 +37,9 @@ export function applyPreviewParams(): void {
     const v = p.get(k)
     return v !== null && v !== '' ? v : null
   }
+
+  // ?ipc=1 打开 IPC 探针浮层：用类型化绑定真实调用 get_threads
+  if (p.get('ipc') === '1') openIpcProbe()
 
   const theme = getNonEmpty('theme')
   if (theme) settings.theme = theme
