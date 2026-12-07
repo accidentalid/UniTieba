@@ -1,0 +1,191 @@
+/* ==========================================================================
+   Tieba Desktop · Design Tokens v2
+   内容优先 · 单一强调色 · 发丝线分隔 · 层次靠字号/字重/灰度
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* 字体 */
+  --font-ui:
+    'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI',
+    'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+
+  /* 强调色（由 settings store 按预设写入 --accent-rgb，其余全部派生） */
+  --accent-rgb: 70, 108, 236;
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: color-mix(in srgb, var(--accent), #000 9%);
+  --accent-active: color-mix(in srgb, var(--accent), #000 18%);
+  --accent-soft: rgba(var(--accent-rgb), 0.1);
+  --accent-soft-hover: rgba(var(--accent-rgb), 0.17);
+  --accent-border: rgba(var(--accent-rgb), 0.3);
+  --accent-ring: rgba(var(--accent-rgb), 0.18);
+  --on-accent: #ffffff;
+
+  /* 语义色 */
+  --danger: #e5484d;
+  --hot: #f04438;
+  --success: #1f9d5b;
+  --warning: #c9740c;
+  --success-soft: rgba(31, 157, 91, 0.11);
+  --warning-soft: rgba(201, 116, 12, 0.11);
+
+  /* 贴吧等级色阶（绿 / 蓝 / 金 / 紫） */
+  --lv-green: #0f9d6c;
+  --lv-blue: #2f7de1;
+  --lv-gold: #cc7a08;
+  --lv-purple: #7a4fe0;
+
+  /* 中性色 · 浅色 */
+  --bg-chrome: #f3f4f6;
+  --bg-chrome-glow: radial-gradient(720px 280px at 10% -14%, rgba(var(--accent-rgb), 0.07), transparent 70%);
+  --bg-canvas: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-sunken: #f5f6f8;
+  --bg-sunken-2: #edeff2;
+  --bg-subtle: rgba(22, 26, 34, 0.055);
+  --bg-subtle-hover: rgba(22, 26, 34, 0.095);
+  --bg-active: rgba(22, 26, 34, 0.13);
+  --bg-input: #ffffff;
+
+  --stroke: rgba(22, 26, 34, 0.085);
+  --stroke-strong: rgba(22, 26, 34, 0.17);
+
+  --text-1: #1a1d24;
+  --text-2: #585f6c;
+  --text-3: #8a919e;
+  --text-4: #b7bcc6;
+
+  /* 标签页状态（跟随窗口材质，见 data-shell） */
+  --tab-active: #ffffff;
+  --tab-idle: rgba(22, 26, 34, 0.065);
+  --layer-radius: 10px;
+  --layer-border: rgba(22, 26, 34, 0.07);
+
+  /* 阴影 */
+  --shadow-sm: 0 1px 2px rgba(20, 24, 33, 0.07), 0 0 0 0.5px rgba(20, 24, 33, 0.04);
+  --shadow-md: 0 6px 20px rgba(20, 24, 33, 0.1), 0 1px 4px rgba(20, 24, 33, 0.06);
+  --shadow-lg: 0 22px 60px rgba(20, 24, 33, 0.2), 0 4px 14px rgba(20, 24, 33, 0.08);
+  --shadow-pop: 0 0 0 1px rgba(20, 24, 33, 0.06), 0 10px 30px rgba(20, 24, 33, 0.13);
+
+  /* 圆角 */
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* 外壳尺寸 */
+  --titlebar-h: 44px;
+  --rail-w: 60px;
+  --rail-w-open: 204px;
+  --pane-pad: 28px;
+
+  /* 内容排版尺度（随“字体大小”设置缩放） */
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-body: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-2xl: 23px;
+  --lh-body: 1.75;
+
+  /* 阅读宽度 */
+  --reading-width: 720px;
+  --rail-col: 300px;
+  --rail-gap: 32px;
+
+  /* 动效 */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 190ms;
+  --dur-3: 280ms;
+}
+
+/* ---------- 深色 ---------- */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-chrome: #16171a;
+  --bg-chrome-glow: radial-gradient(720px 280px at 10% -14%, rgba(var(--accent-rgb), 0.1), transparent 70%);
+  --bg-canvas: #1d1e22;
+  --bg-surface: #26272c;
+  --bg-sunken: #26272c;
+  --bg-sunken-2: #2f3036;
+  --bg-subtle: rgba(255, 255, 255, 0.065);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.11);
+  --bg-active: rgba(255, 255, 255, 0.16);
+  --bg-input: #1a1b1f;
+
+  --stroke: rgba(255, 255, 255, 0.085);
+  --stroke-strong: rgba(255, 255, 255, 0.18);
+
+  --text-1: #ececf1;
+  --text-2: #a9aeb9;
+  --text-3: #7d838f;
+  --text-4: #565b66;
+
+  --tab-active: #1d1e22;
+  --tab-idle: rgba(255, 255, 255, 0.075);
+  --layer-border: rgba(255, 255, 255, 0.07);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.38), 0 1px 4px rgba(0, 0, 0, 0.25);
+  --shadow-lg: 0 22px 60px rgba(0, 0, 0, 0.58), 0 4px 14px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- 窗口材质：一体纯色（标题栏/侧栏与内容同色，仅靠发丝线分隔） ---------- */
+:root[data-shell='flat'] {
+  --bg-chrome: var(--bg-canvas);
+  --bg-chrome-glow: none;
+  --layer-radius: 0px;
+  --layer-border: transparent;
+  --tab-active: rgba(22, 26, 34, 0.08);
+  --tab-idle: rgba(22, 26, 34, 0.035);
+}
+:root[data-shell='flat'][data-theme='dark'] {
+  --tab-active: rgba(255, 255, 255, 0.1);
+  --tab-idle: rgba(255, 255, 255, 0.045);
+}
+
+/* ---------- 阅读宽度 ---------- */
+:root[data-width='compact'] {
+  --reading-width: 640px;
+}
+:root[data-width='medium'] {
+  --reading-width: 720px;
+}
+:root[data-width='wide'] {
+  --reading-width: 860px;
+}
+
+/* ---------- 字号 ---------- */
+:root[data-font-size='small'] {
+  --fs-body: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 19px;
+  --fs-2xl: 22px;
+}
+:root[data-font-size='large'] {
+  --fs-body: 16px;
+  --fs-lg: 18px;
+  --fs-xl: 21px;
+  --fs-2xl: 25px;
+}
+
+/* ---------- 动效降级 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
+  }
+}

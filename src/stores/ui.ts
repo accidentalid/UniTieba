@@ -1,0 +1,148 @@
+/* ==========================================================================
+   UI store — popovers, modal, context menu, toasts, loading, hover preview
+   ========================================================================== */
+import { reactive } from 'vue'
+
+export type PopoverName = 'tabs' | 'notifications' | 'split'
+
+export interface ModalState {
+  type: string
+  [key: string]: unknown
+}
+
+export interface CtxMenuState {
+  kind: string
+  x: number
+  y: number
+  data: Record<string, unknown>
+}
+
+export interface ToastItem {
+  id: number
+  text: string
+  icon: string
+  tone: string
+}
+
+export interface ToastOptions {
+  icon?: string
+  tone?: string
+  duration?: number
+}
+
+export interface HoverPreviewState {
+  src: string
+  x: number
+  y: number
+}
+
+export interface UiState {
+  popover: PopoverName | null
+  modal: ModalState | null
+  ctx: CtxMenuState | null
+  toasts: ToastItem[]
+  loading: boolean
+  loadingText: string
+  refreshing: boolean
+  hoverPreview: HoverPreviewState | null
+  searchFocus: number
+  appWidth: number
+  loggedOut: boolean
+}
+
+let seq = 1
+
+export const ui = reactive<UiState>({
+  popover: null, // 'tabs' | 'notifications' | 'split' | null
+  modal: null, // { type, ...props }
+  ctx: null, // { kind, x, y, data }
+  toasts: [],
+  loading: false,
+  loadingText: '',
+  refreshing: false, // titlebar refresh spinner
+  hoverPreview: null, // { src, x, y }
+  searchFocus: 0, // bump to focus the titlebar search (Ctrl+K)
+  appWidth: typeof window !== 'undefined' ? window.innerWidth : 1280, // live width of the app frame (ResizeObserver in App.vue)
+  loggedOut: false // prototype: 退出登录后标题栏显示「登录」按钮，登录成功后恢复
+})
+
+export function togglePopover(name: PopoverName): void {
+  ui.popover = ui.popover === name ? null : name
+}
+
+export function closePopover(): void {
+  ui.popover = null
+}
+
+export function openModal(type: string, props: Record<string, unknown> = {}): void {
+  ui.modal = { type, ...props }
+}
+
+export function closeModal(): void {
+  ui.modal = null
+}
+
+export function openCtx(kind: string, event: MouseEvent, data: Record<string, unknown> = {}): void {
+  event.preventDefault()
+  event.stopPropagation()
+  ui.ctx = { kind, x: event.clientX, y: event.clientY, data }
+  ui.popover = null
+}
+
+export function closeCtx(): void {
+  ui.ctx = null
+}
+
+export function closeOverlays(): boolean {
+  let closed = false
+  if (ui.ctx) {
+    ui.ctx = null
+    closed = true
+  }
+  if (ui.popover) {
+    ui.popover = null
+    closed = true
+  }
+  if (ui.modal) {
+    ui.modal = null
+    closed = true
+  }
+  return closed
+}
+
+export function toast(
+  text: string,
+  { icon = 'checkCircle', tone = 'default', duration = 2400 }: ToastOptions = {}
+): void {
+  const id = seq++
+  ui.toasts.push({ id, text, icon, tone })
+  setTimeout(() => {
+    const i = ui.toasts.findIndex((t) => t.id === id)
+    if (i >= 0) ui.toasts.splice(i, 1)
+  }, duration)
+}
+
+let loadingTimer: ReturnType<typeof setTimeout> | undefined
+export function showLoading(text = '加载中…'): void {
+  clearTimeout(loadingTimer)
+  loadingTimer = setTimeout(() => {
+    ui.loading = true
+    ui.loadingText = text
+  }, 180)
+}
+
+export function hideLoading(): void {
+  clearTimeout(loadingTimer)
+  ui.loading = false
+}
+
+export function flashRefresh(): void {
+  ui.refreshing = true
+  setTimeout(() => {
+    ui.refreshing = false
+  }, 520)
+}
+
+export function focusSearch(): void {
+  ui.searchFocus++
+}

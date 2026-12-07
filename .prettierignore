@@ -1,0 +1,19 @@
+# 构建产物 / 依赖
+dist
+node_modules
+coverage
+
+# Rust 侧不归前端工具链管
+src-tauri/target
+src-tauri/gen
+src-tauri
+
+# 锁文件与自动生成物
+pnpm-lock.yaml
+src/lib/icons.generated.js
+
+# 代理说明文档不自动改写
+AGENTS.md
+
+# 主代理稍后要改动的文件，本轮不碰
+src/components/shell/TitleBar.vue

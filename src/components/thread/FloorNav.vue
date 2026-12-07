@@ -1,0 +1,350 @@
+<script setup>
+import { ref, computed, watch, nextTick } from 'vue'
+import Icon from '../ui/Icon.vue'
+import LevelBadge from '../ui/LevelBadge.vue'
+
+/* Neotieba-style floor navigator, pinned to the right edge of the pane.
+   · idle: a column of hairline dashes, one per floor, laid out like a minimap
+     of the whole thread; the floor in view is darker and longer.
+   · hover: a pop-out panel listing the floors around the cursor
+     (avatar · N 楼 · excerpt). The current floor is emphasised, the row under
+     the pointer is highlighted, clicking a row jumps to that floor. */
+const props = defineProps({
+  items: { type: Array, default: () => [] }, // the rendered floors in document order: { key, floor, mine, author, avatar, isOp, text }
+  geo: { type: Object, default: () => ({ tops: {}, contentH: 0, viewH: 0 }) }, // measured by the thread view
+  current: { type: String, default: '' }, // key of the floor currently in view
+  forum: { type: Object, default: null },
+  total: { type: Number, default: 0 } // replies the thread claims to have → page indicator
+})
+const emit = defineEmits(['jump', 'top'])
+const opOnly = defineModel('opOnly')
+const reverse = defineModel('reverse')
+const noImg = defineModel('noImg')
+
+/* geometry, in px */
+const TOP = 64 // keep clear of the sticky tool bar
+const BOTTOM = 24
+const MIN_GAP = 7 // dashes thinner than this get dropped (the current floor is always kept)
+const WIN = 10 // rows in the pop-out list
+const ROW = 30
+const PAGE_SIZE = 20
+
+const rulerH = computed(() => Math.max(0, (props.geo.viewH || 0) - TOP - BOTTOM))
+const yOf = (key) => TOP + ((props.geo.tops[key] || 0) / Math.max(1, props.geo.contentH)) * rulerH.value
+
+const dashes = computed(() => {
+  const list = props.items
+  const step = Math.max(1, Math.ceil((list.length * MIN_GAP) / Math.max(1, rulerH.value)))
+  return list.filter((it, i) => i % step === 0 || it.key === props.current)
+})
+
+/* ---------- pop-out panel ---------- */
+const open = ref(false)
+const hoverKey = ref('')
+const cursorY = ref(0)
+const panelEl = ref(null)
+const panelH = ref(0)
+let closeTimer = 0
+
+const hoverIdx = computed(() =>
+  Math.max(
+    0,
+    props.items.findIndex((it) => it.key === hoverKey.value)
+  )
+)
+const start = computed(() => Math.min(Math.max(0, hoverIdx.value - 4), Math.max(0, props.items.length - WIN)))
+const rows = computed(() => props.items.slice(start.value, start.value + WIN))
+
+/* keep the hovered row under the pointer, clamped to the visible area */
+const panelTop = computed(() => {
+  const viewH = props.geo.viewH || 600
+  const h = panelH.value || rows.value.length * ROW + 44
+  const maxTop = Math.max(TOP, viewH - h - BOTTOM)
+  return Math.round(Math.min(Math.max(TOP, cursorY.value - (hoverIdx.value - start.value) * ROW - 6), maxTop))
+})
+
+watch([open, rows], () => {
+  nextTick(() => {
+    panelH.value = panelEl.value ? panelEl.value.offsetHeight : 0
+  })
+})
+
+function keyAtY(y) {
+  const target = ((y - TOP) / Math.max(1, rulerH.value)) * props.geo.contentH
+  let best = props.items[0]
+  let bestD = Infinity
+  for (const it of props.items) {
+    const d = Math.abs((props.geo.tops[it.key] || 0) - target)
+    if (d < bestD) {
+      bestD = d
+      best = it
+    }
+  }
+  return best ? best.key : ''
+}
+
+function onOver() {
+  clearTimeout(closeTimer)
+  if (!open.value) {
+    open.value = true
+    if (!hoverKey.value) {
+      hoverKey.value = props.current || (props.items[0] ? props.items[0].key : '')
+      cursorY.value = yOf(hoverKey.value)
+    }
+  }
+}
+function onOut(e) {
+  // only leave when the pointer actually exits the navigator (ruler + panel)
+  if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return
+  clearTimeout(closeTimer)
+  closeTimer = setTimeout(() => {
+    open.value = false
+  }, 140)
+}
+function onMove(e) {
+  // only the ruler drives the position; inside the panel the rows highlight themselves
+  if (!e.target.closest('.fnav-zone')) return
+  const y = e.clientY - e.currentTarget.getBoundingClientRect().top
+  cursorY.value = y
+  const k = keyAtY(y)
+  if (k) hoverKey.value = k
+}
+
+const curItem = computed(() => props.items.find((it) => it.key === props.current) || null)
+const curLabel = computed(() => (curItem.value ? (curItem.value.mine ? '新楼' : `${curItem.value.floor} 楼`) : '—'))
+const pages = computed(() => Math.max(1, Math.ceil(props.total / PAGE_SIZE)))
+const page = computed(() =>
+  Math.min(
+    pages.value,
+    Math.max(1, Math.ceil((curItem.value && curItem.value.floor ? curItem.value.floor : 1) / PAGE_SIZE))
+  )
+)
+const excerpt = (text) =>
+  String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+</script>
+
+<template>
+  <div class="fnav-anchor" @mouseover="onOver" @mouseout="onOut" @mousemove="onMove">
+    <div class="fnav-zone" :style="{ height: geo.viewH ? geo.viewH - 56 + 'px' : '100vh' }">
+      <span
+        v-for="it in dashes"
+        :key="it.key"
+        class="fnav-dash"
+        :class="{ 'is-cur': it.key === current, 'is-hover': open && it.key === hoverKey }"
+        :style="{ top: yOf(it.key) - 56 + 'px' }"
+      />
+    </div>
+
+    <Transition name="pop">
+      <div v-if="open" ref="panelEl" class="fnav-panel" :style="{ top: panelTop + 'px' }">
+        <button
+          v-for="it in rows"
+          :key="it.key"
+          class="fnav-row"
+          :class="{ 'is-cur': it.key === current, 'is-op': it.isOp }"
+          type="button"
+          :title="excerpt(it.text)"
+          @click="emit('jump', it)"
+        >
+          <img class="avatar" :src="it.avatar" alt="" />
+          <span class="fnav-no num">{{ it.mine ? '新' : it.floor }} 楼</span>
+          <span class="fnav-ex">{{ excerpt(it.text) }}</span>
+          <span class="fnav-dash" :class="{ 'is-cur': it.key === current }" />
+        </button>
+
+        <div class="fnav-foot">
+          <span class="fnav-page num">{{ curLabel }} · {{ page }}/{{ pages }} 页</span>
+          <span class="spacer" />
+          <button
+            class="icon-btn icon-btn-sm"
+            :class="{ 'is-active': opOnly }"
+            type="button"
+            title="只看楼主"
+            @click="opOnly = !opOnly"
+          >
+            <Icon name="user" :size="16" />
+          </button>
+          <button
+            class="icon-btn icon-btn-sm"
+            :class="{ 'is-active': reverse }"
+            type="button"
+            :title="reverse ? '切换为正序' : '切换为倒序'"
+            @click="reverse = !reverse"
+          >
+            <Icon :name="reverse ? 'sortUp' : 'sortDown'" :size="16" />
+          </button>
+          <button
+            class="icon-btn icon-btn-sm"
+            :class="{ 'is-active': noImg }"
+            type="button"
+            title="无图模式"
+            @click="noImg = !noImg"
+          >
+            <Icon name="imageOff" :size="16" />
+          </button>
+          <button class="icon-btn icon-btn-sm" type="button" title="回到顶部" @click="emit('top')">
+            <Icon name="arrowUp" :size="16" />
+          </button>
+        </div>
+
+        <div v-if="forum" class="fnav-me">
+          <LevelBadge :level="forum.level" :title="forum.title" />
+          <div class="xp"><i :style="{ width: (forum.xp / forum.xpMax) * 100 + '%' }" /></div>
+          <span class="xp-text num">{{ forum.xp }} / {{ forum.xpMax }}</span>
+        </div>
+      </div>
+    </Transition>
+  </div>
+</template>
+
+<style scoped>
+/* zero-height sticky anchor at the top of the thread: its children stay pinned
+   to the pane while the content scrolls, without leaving the scrolled subtree
+   (so tabs, split panes and KeepAlive keep working unchanged) */
+.fnav-anchor {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 6;
+  margin: 0 calc(-1 * var(--pane-pad));
+  pointer-events: none;
+}
+.fnav-zone {
+  position: absolute;
+  right: 0;
+  top: 56px;
+  width: 44px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.fnav-dash {
+  position: absolute;
+  right: 24px;
+  width: 14px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--text-4);
+  transition:
+    width var(--dur-1),
+    background var(--dur-1);
+}
+.fnav-dash.is-hover {
+  width: 18px;
+  background: var(--text-2);
+}
+.fnav-dash.is-cur {
+  width: 22px;
+  height: 3px;
+  margin-top: -1.5px;
+  background: var(--text-1);
+}
+
+/* 浮窗 */
+.fnav-panel {
+  position: absolute;
+  right: 48px;
+  width: 300px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+  transform-origin: right top;
+}
+.fnav-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.fnav-row:hover {
+  background: var(--bg-subtle);
+}
+.fnav-row .avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.fnav-no {
+  width: 34px;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+.fnav-row.is-op .fnav-no {
+  color: var(--accent);
+}
+.fnav-ex {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fnav-row.is-cur {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.fnav-row .fnav-dash {
+  position: static;
+  flex-shrink: 0;
+  width: 12px;
+  margin-top: 0;
+  transition: none;
+}
+.fnav-row .fnav-dash.is-cur {
+  width: 18px;
+  margin-top: 0;
+}
+.fnav-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 4px 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--stroke);
+}
+.fnav-page {
+  padding-left: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.spacer {
+  flex: 1;
+}
+.fnav-me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 4px;
+  border-top: 1px solid var(--stroke);
+}
+.xp {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.xp i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.xp-text {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+</style>

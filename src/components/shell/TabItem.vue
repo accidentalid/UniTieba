@@ -1,0 +1,72 @@
+<script setup>
+import { computed } from 'vue'
+import Icon from '../ui/Icon.vue'
+import { ws, tabTitle, tabIcon, isReader } from '../../stores/workspace.js'
+
+const props = defineProps({
+  tab: { type: Object, required: true },
+  pos: { type: Number, default: 0 },
+  count: { type: Number, default: 0 }
+})
+const emit = defineEmits(['select', 'close', 'ctx', 'pointerdown'])
+
+const isActive = computed(() => props.tab.active)
+const paneFocused = computed(() => ws.focused === props.tab.pane)
+const title = computed(() => tabTitle(props.tab))
+const icon = computed(() => tabIcon(props.tab))
+const reader = computed(() => isReader(props.tab))
+
+const dropBefore = computed(
+  () =>
+    ws.drag &&
+    ws.drag.over &&
+    ws.drag.over.kind === 'strip' &&
+    ws.drag.over.pane === props.tab.pane &&
+    ws.drag.over.index === props.pos
+)
+const dropAfter = computed(
+  () =>
+    ws.drag &&
+    ws.drag.over &&
+    ws.drag.over.kind === 'strip' &&
+    ws.drag.over.pane === props.tab.pane &&
+    ws.drag.over.index === props.pos + 1 &&
+    props.pos + 1 === props.count
+)
+const dragging = computed(() => ws.drag && ws.drag.id === props.tab.id)
+</script>
+
+<template>
+  <div
+    class="tab"
+    :class="{
+      'is-active': isActive,
+      'is-idle-active': isActive && !paneFocused,
+      'is-dragging': dragging,
+      'is-drop-before': dropBefore,
+      'is-drop-after': dropAfter
+    }"
+    :data-tab-id="tab.id"
+    role="tab"
+    :aria-selected="isActive"
+    :title="title"
+    @click="emit('select', tab)"
+    @pointerdown="emit('pointerdown', $event, tab)"
+    @auxclick.middle.prevent="emit('close', tab)"
+    @contextmenu="emit('ctx', $event, tab)"
+  >
+    <img v-if="icon.kind === 'forum'" class="tab-favicon" :src="icon.avatar" alt="" draggable="false" />
+    <Icon v-else :name="icon.name" :size="16" class="tab-favicon-icon" />
+    <span class="tab-title selectable">{{ title }}</span>
+    <span v-if="reader" class="tab-dot" title="阅读视图" />
+    <button
+      class="tab-close"
+      type="button"
+      title="关闭标签页 (Ctrl+W)"
+      @pointerdown.stop
+      @click.stop="emit('close', tab)"
+    >
+      <Icon name="closeSm" :size="13" />
+    </button>
+  </div>
+</template>

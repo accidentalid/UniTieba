@@ -1,0 +1,111 @@
+<script setup>
+import { ref, computed, watch } from 'vue'
+import Icon from '../ui/Icon.vue'
+import { ws, activeTab, current, routeKey, saveScroll, loadScroll, focusPane, newTab } from '../../stores/workspace.js'
+import { VIEWS } from '../../views/index.js'
+
+const props = defineProps({ pane: { type: String, required: true } })
+const scroller = ref(null)
+
+const tab = computed(() => activeTab(props.pane))
+const route = computed(() => current(tab.value))
+const key = computed(() => (tab.value && route.value ? `${tab.value.id}:${routeKey(route.value)}` : ''))
+const comp = computed(() => (route.value ? VIEWS[route.value.view] || null : null))
+const isFocused = computed(() => ws.focused === props.pane)
+const dropHalf = computed(() =>
+  ws.drag && ws.drag.over && ws.drag.over.kind === 'pane' && ws.drag.over.pane === props.pane ? ws.drag.over.half : ''
+)
+
+/* Scroll memory, per tab + route. The scroller element itself persists across
+   routes, so its position has to be booked explicitly:
+   1. before the pane re-renders, remember where the outgoing page was left;
+   2. after render, put the incoming page back. The content may not have its
+      final height yet (images, fonts), so keep re-applying until the position
+      sticks; any user scroll intent cancels it. Timers are used on purpose —
+      animation frames stop when the window is hidden or occluded. */
+let shown = null // { id, route } the scroller is currently displaying
+let restoreToken = 0
+let restoreTimer = 0
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
+
+watch(
+  key,
+  () => {
+    if (shown && scroller.value) saveScroll(shown.id, shown.route, scroller.value.scrollTop)
+    shown = key.value ? { id: tab.value.id, route: route.value } : null
+  },
+  { flush: 'pre', immediate: true }
+)
+
+function cancelRestore() {
+  restoreToken++
+  clearTimeout(restoreTimer)
+}
+function onScrollKey(e) {
+  if (SCROLL_KEYS.has(e.key)) cancelRestore()
+}
+
+watch(
+  key,
+  () => {
+    cancelRestore()
+    if (!key.value || !scroller.value) return
+    const top = loadScroll(tab.value.id, route.value)
+    const el = scroller.value
+    const token = restoreToken
+    el.scrollTop = top
+    if (top <= 0) return
+    const start = performance.now()
+    let stable = 0
+    const tick = () => {
+      if (token !== restoreToken) return
+      if (Math.abs(el.scrollTop - top) <= 1) stable++
+      else {
+        stable = 0
+        el.scrollTop = top
+      }
+      if (stable >= 6 || performance.now() - start > 1200) return
+      restoreTimer = setTimeout(tick, 40)
+    }
+    restoreTimer = setTimeout(tick, 40)
+  },
+  { flush: 'post' }
+)
+</script>
+
+<template>
+  <section
+    class="pane"
+    :class="{ 'is-focused': isFocused, 'is-drop-left': dropHalf === 'left', 'is-drop-right': dropHalf === 'right' }"
+    :data-pane-drop="pane"
+    @pointerdown.capture="focusPane(pane)"
+    @focusin="focusPane(pane)"
+  >
+    <div
+      ref="scroller"
+      class="pane-scroll scroll"
+      @wheel="cancelRestore"
+      @pointerdown="cancelRestore"
+      @touchstart="cancelRestore"
+      @keydown="onScrollKey"
+    >
+      <KeepAlive :max="60">
+        <component
+          :is="comp"
+          v-if="comp"
+          :key="key"
+          class="pane-view"
+          :tab-id="tab.id"
+          :route="route"
+          :pane="pane"
+          :reload="tab.reload"
+        />
+        <div v-else class="empty-pane">
+          <Icon name="tabsOverview" :size="36" style="color: var(--text-4)" />
+          <span>把标签页拖到这里，或者新建一个</span>
+          <button class="btn btn-sm" type="button" @click="newTab(pane)">新建标签页</button>
+        </div>
+      </KeepAlive>
+    </div>
+  </section>
+</template>

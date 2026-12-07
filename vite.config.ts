@@ -1,0 +1,25 @@
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+
+// Tauri expects a fixed port; TAURI_DEV_HOST is only set when developing on a remote device.
+const host = process.env.TAURI_DEV_HOST
+
+export default defineConfig({
+  plugins: [vue()],
+  clearScreen: false,
+  server: {
+    port: 5173,
+    strictPort: true,
+    host: host || '127.0.0.1',
+    hmr: host ? { protocol: 'ws', host, port: 10001 } : undefined,
+    watch: { ignored: ['**/src-tauri/**'] }
+  },
+  envPrefix: ['VITE_', 'TAURI_ENV_*'],
+  build: {
+    // WebView2 (Chromium) on Windows only
+    target: ['es2022', 'chrome120'],
+    // Vite 8 默认用 oxc 压缩；调试构建关闭压缩并带 sourcemap
+    minify: !process.env.TAURI_ENV_DEBUG,
+    sourcemap: !!process.env.TAURI_ENV_DEBUG
+  }
+})

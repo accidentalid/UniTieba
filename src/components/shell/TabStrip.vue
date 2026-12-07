@@ -1,0 +1,142 @@
+<script setup>
+import { ref, computed } from 'vue'
+import Icon from '../ui/Icon.vue'
+import TabItem from './TabItem.vue'
+import { ws, tabsIn, activateTab, closeTab, moveTab, newTab } from '../../stores/workspace.js'
+import { openCtx } from '../../stores/ui'
+
+const strip = ref(null)
+const left = computed(() => tabsIn('left'))
+const right = computed(() => tabsIn('right'))
+
+/* ---------- pointer drag & drop ---------- */
+let drag = null
+let ghost = null
+let suppressClick = false
+
+function onPointerdown(e, tab) {
+  if (e.button !== 0) return
+  if (e.target.closest('.tab-close')) return
+  drag = { id: tab.id, sx: e.clientX, sy: e.clientY, moved: false }
+  try {
+    e.currentTarget.setPointerCapture(e.pointerId)
+  } catch {
+    /* ignore */
+  }
+}
+
+function makeGhost(e) {
+  const src = strip.value.querySelector(`[data-tab-id="${drag.id}"]`)
+  if (!src) return
+  const r = src.getBoundingClientRect()
+  ghost = document.createElement('div')
+  ghost.className = 'tab tab-ghost'
+  ghost.style.width = r.width + 'px'
+  ghost.style.height = r.height + 'px'
+  ghost.innerHTML = src.innerHTML
+  document.body.appendChild(ghost)
+  drag.offX = e.clientX - r.left
+  drag.offY = e.clientY - r.top
+}
+
+function hitTest(x, y) {
+  const el = document.elementFromPoint(x, y)
+  if (!el) return null
+  const tabEl = el.closest('[data-tab-id]')
+  if (tabEl) {
+    const t = ws.tabs.find((o) => o.id === tabEl.dataset.tabId)
+    if (!t) return null
+    const r = tabEl.getBoundingClientRect()
+    const before = x < r.left + r.width / 2
+    return { kind: 'strip', pane: t.pane, index: tabsIn(t.pane).indexOf(t) + (before ? 0 : 1) }
+  }
+  const s = el.closest('.tabstrip')
+  if (s) {
+    const div = s.querySelector('.tab-divider')
+    if (div && x > div.getBoundingClientRect().left)
+      return { kind: 'strip', pane: 'right', index: tabsIn('right').length }
+    return { kind: 'strip', pane: 'left', index: tabsIn('left').length }
+  }
+  const pane = el.closest('[data-pane-drop]')
+  if (pane) {
+    const r = pane.getBoundingClientRect()
+    return { kind: 'pane', pane: pane.dataset.paneDrop, half: x < r.left + r.width / 2 ? 'left' : 'right' }
+  }
+  return null
+}
+
+function onPointermove(e) {
+  if (!drag) return
+  if (!drag.moved) {
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return
+    drag.moved = true
+    ws.drag = { id: drag.id, over: null }
+    makeGhost(e)
+  }
+  if (ghost) {
+    ghost.style.transform = `translate(${e.clientX - drag.offX}px, ${e.clientY - drag.offY}px)`
+  }
+  ws.drag.over = hitTest(e.clientX, e.clientY)
+}
+
+function onPointerup(e) {
+  if (!drag) return
+  const d = drag
+  drag = null
+  if (!d.moved) return
+  suppressClick = true
+  setTimeout(() => (suppressClick = false), 0)
+  // the drop position is taken from the pointerup itself (a final move event is not guaranteed)
+  const over = hitTest(e.clientX, e.clientY) || (ws.drag && ws.drag.over)
+  if (ghost) {
+    ghost.remove()
+    ghost = null
+  }
+  ws.drag = null
+  if (!over) return
+  if (over.kind === 'strip') moveTab(d.id, over.pane, over.index)
+  else moveTab(d.id, over.pane, over.half === 'left' ? 0 : -1, { activate: true })
+}
+
+function onSelect(tab) {
+  if (suppressClick) return
+  activateTab(tab.id)
+}
+
+function onCtx(e, tab) {
+  openCtx('tab', e, { id: tab.id })
+}
+</script>
+
+<template>
+  <div ref="strip" class="tabstrip" @pointermove="onPointermove" @pointerup="onPointerup" @pointercancel="onPointerup">
+    <TransitionGroup name="tab" tag="div" class="tab-groups">
+      <template v-for="(t, i) in left" :key="t.id">
+        <TabItem
+          :tab="t"
+          :pos="i"
+          :count="left.length"
+          @select="onSelect"
+          @close="closeTab(t.id)"
+          @ctx="onCtx"
+          @pointerdown="onPointerdown"
+        />
+      </template>
+      <div v-if="ws.split" key="__divider" class="tab-divider" />
+      <template v-for="(t, i) in right" :key="t.id">
+        <TabItem
+          :tab="t"
+          :pos="i"
+          :count="right.length"
+          @select="onSelect"
+          @close="closeTab(t.id)"
+          @ctx="onCtx"
+          @pointerdown="onPointerdown"
+        />
+      </template>
+    </TransitionGroup>
+    <button class="icon-btn icon-btn-sm new-tab-btn" type="button" title="新建标签页 (Ctrl+T)" @click="newTab()">
+      <Icon name="plus" :size="16" />
+    </button>
+  </div>
+</template>
