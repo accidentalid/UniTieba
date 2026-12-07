@@ -109,8 +109,16 @@ function onCtx(e, tab) {
 </script>
 
 <template>
-  <div ref="strip" class="tabstrip" @pointermove="onPointermove" @pointerup="onPointerup" @pointercancel="onPointerup">
-    <TransitionGroup name="tab" tag="div" class="tab-groups">
+  <!-- 标签栏右侧的空白区也是窗口拖拽区（与浏览器一致）；标签页本身是子元素，不受影响 -->
+  <div
+    ref="strip"
+    class="tabstrip"
+    data-tauri-drag-region
+    @pointermove="onPointermove"
+    @pointerup="onPointerup"
+    @pointercancel="onPointerup"
+  >
+    <TransitionGroup name="tab" tag="div" class="tab-groups" data-tauri-drag-region>
       <template v-for="(t, i) in left" :key="t.id">
         <TabItem
           :tab="t"
