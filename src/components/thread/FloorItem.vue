@@ -27,7 +27,7 @@ const props = defineProps({
   narrative: { type: Boolean, default: false },
   expanded: { type: Boolean, default: false }
 })
-const emit = defineEmits<{ like: []; openSubs: [options: SubReplyOptions]; expand: [] }>()
+const emit = defineEmits<{ like: []; openSubs: [options: SubReplyOptions]; expand: []; report: [] }>()
 
 const author = computed(() => props.post.author.nickName || props.post.author.userName)
 const sub = computed(() => {
@@ -182,6 +182,9 @@ function goUserByKey(): void {
         >
           <Icon name="subposts" :size="14" /><span class="num">{{ formatCount(post.replyNum) }}</span>
         </button>
+        <button class="fl-act fl-report" type="button" title="举报这一层" @click="emit('report')">
+          <Icon name="flag" :size="14" />举报
+        </button>
       </footer>
     </div>
   </article>
@@ -192,5 +195,12 @@ function goUserByKey(): void {
   margin-top: 6px;
   font-size: var(--fs-2xs);
   color: var(--text-4);
+}
+.fl-report {
+  margin-left: auto;
+  opacity: 0.7;
+}
+.fl-report:hover {
+  opacity: 1;
 }
 </style>

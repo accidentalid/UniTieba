@@ -6,7 +6,8 @@ import { reactive } from 'vue'
 export type PopoverName = 'tabs' | 'notifications' | 'split'
 
 /** 与 ModalHost.vue 的 META 表保持一致 */
-export type ModalType = 'login' | 'account' | 'barInfo' | 'subReply' | 'hotkeys' | 'lightbox' | 'newThread'
+export type ModalType =
+  'login' | 'account' | 'barInfo' | 'subReply' | 'hotkeys' | 'lightbox' | 'newThread' | 'userList' | 'blackUser'
 
 export type CtxKind = 'thread' | 'forum' | 'tab'
 

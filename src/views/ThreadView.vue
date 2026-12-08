@@ -32,7 +32,7 @@ import {
   type ThreadMeta
 } from '../bindings'
 import { avatarUrl, formatCount, formatTime } from '../lib/format'
-import { copyText, threadUrl } from '../lib/external'
+import { copyText, openExternal, threadUrl } from '../lib/external'
 import type { FloorNavForum, FloorNavItem, SubReplyOptions } from '../lib/models'
 import { usePaged } from '../composables/usePaged'
 import { forumOf, levelOf, recordHistory, rememberForum, rememberThread } from '../stores/library'
@@ -390,6 +390,17 @@ async function toggleLike(post: Post): Promise<void> {
   }
 }
 
+/** 举报某一层：向服务端取举报页地址并在系统浏览器打开。 */
+async function reportPost(post: Post): Promise<void> {
+  if (!needAccount()) return
+  try {
+    const info = await call(commands.getReportUrl(post.id))
+    openExternal(info.url)
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
 /** 收藏 / 取消收藏都要登录态：游客点过去直接弹登录框。 */
 function needAccount(): boolean {
   if (session.user) return true
@@ -551,6 +562,7 @@ async function onSent(postId: number): Promise<void> {
             @like="toggleLike(post)"
             @expand="expanded[post.id] = true"
             @open-subs="openSubs(post, $event)"
+            @report="reportPost(post)"
           />
 
           <LoadMore v-if="posts.length" :state="state" @more="loadMore" @retry="loadMore">

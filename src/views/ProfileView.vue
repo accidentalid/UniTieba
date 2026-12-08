@@ -97,12 +97,26 @@ const portrait = computed(() => home.value?.portrait || session.user?.portrait |
 const stats = computed(() => {
   const h = home.value
   return [
-    { k: '关注', v: h?.followCount ?? 0 },
-    { k: '粉丝', v: h?.fanCount ?? 0 },
-    { k: '主题', v: h?.threadCount ?? 0 },
-    { k: '获赞', v: h?.agreeCount ?? 0 }
+    { k: '关注', v: h?.followCount ?? 0, list: 'follows' as const },
+    { k: '粉丝', v: h?.fanCount ?? 0, list: 'fans' as const },
+    { k: '主题', v: h?.threadCount ?? 0, list: null },
+    { k: '获赞', v: h?.agreeCount ?? 0, list: null }
   ]
 })
+
+function openUserList(kind: 'follows' | 'fans', expectedCount: number): void {
+  if (!uid.value) return
+  openModal('userList', { uid: uid.value, userName: name.value, kind, expectedCount, isSelf: isSelf.value })
+}
+
+function openBlack(): void {
+  if (!session.user) {
+    openModal('login')
+    return
+  }
+  if (!uid.value) return
+  openModal('blackUser', { uid: uid.value, userName: name.value })
+}
 const meta = computed(() => {
   const h = home.value
   if (!h) return ''
@@ -444,10 +458,21 @@ async function onClearHistory() {
               </div>
               <p v-if="home?.intro" class="pf-bio">{{ home.intro }}</p>
               <div class="pf-stats">
-                <span v-for="s in stats" :key="s.k"
-                  ><b class="num">{{ formatCount(s.v) }}</b
-                  >{{ s.k }}</span
-                >
+                <template v-for="s in stats" :key="s.k">
+                  <button
+                    v-if="s.list"
+                    class="pf-stat-btn"
+                    type="button"
+                    :disabled="!home"
+                    @click="openUserList(s.list, s.v)"
+                  >
+                    <b class="num">{{ formatCount(s.v) }}</b>{{ s.k }}
+                  </button>
+                  <span v-else
+                    ><b class="num">{{ formatCount(s.v) }}</b
+                    >{{ s.k }}</span
+                  >
+                </template>
                 <span v-if="meta" class="pf-meta">{{ meta }}</span>
               </div>
               <p v-if="homeError" class="pf-err">{{ homeError }}</p>
@@ -466,6 +491,9 @@ async function onClearHistory() {
                 @click="toggleFollow"
               >
                 <Icon :name="home?.followed ? 'check' : 'plus'" :size="15" />{{ home?.followed ? '已关注' : '关注' }}
+              </button>
+              <button class="btn" type="button" :disabled="!home" title="拉黑管理" @click="openBlack">
+                <Icon name="prohibited" :size="15" />拉黑
               </button>
             </div>
           </header>
@@ -639,6 +667,23 @@ async function onClearHistory() {
   color: var(--text-1);
   font-weight: 700;
   margin-right: 3px;
+}
+.pf-stat-btn {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.pf-stat-btn:hover,
+.pf-stat-btn:hover b {
+  color: var(--accent);
+}
+.pf-stat-btn:disabled {
+  cursor: default;
 }
 .pf-meta {
   margin-left: 6px;

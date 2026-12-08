@@ -5,6 +5,8 @@ import AccountModal from './modals/AccountModal.vue'
 import BarInfoModal from './modals/BarInfoModal.vue'
 import SubReplyModal from './modals/SubReplyModal.vue'
 import NewThreadModal from './modals/NewThreadModal.vue'
+import UserListModal from './modals/UserListModal.vue'
+import BlackUserModal from './modals/BlackUserModal.vue'
 import HotkeysModal from './modals/HotkeysModal.vue'
 import LightboxModal from './modals/LightboxModal.vue'
 import LoginModal from './modals/LoginModal.vue'
@@ -18,7 +20,9 @@ const META: Record<ModalType, { comp: object; title: string; width: number | 'au
   subReply: { comp: SubReplyModal, title: '楼中楼', width: 520 },
   hotkeys: { comp: HotkeysModal, title: '键盘快捷键', width: 560 },
   lightbox: { comp: LightboxModal, title: '', width: 'auto', bare: true },
-  newThread: { comp: NewThreadModal, title: '发新帖', width: 560 }
+  newThread: { comp: NewThreadModal, title: '发新帖', width: 560 },
+  userList: { comp: UserListModal, title: '用户列表', width: 440 },
+  blackUser: { comp: BlackUserModal, title: '拉黑管理', width: 420 }
 }
 
 const meta = computed(() => (ui.modal ? META[ui.modal.type] : null))
