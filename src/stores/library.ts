@@ -6,7 +6,7 @@ import { call, errorMessage } from '../lib/api'
 import { commands, type MSignResult, type SignForumResult } from '../bindings'
 import { session } from './session'
 import { toast } from './ui'
-import { settings } from './settings.js'
+import { settings } from './settings.ts'
 
 const RECENT_KEY = 'unitieba.recentForums.v1'
 const HISTORY_KEY = 'unitieba.history.v1'
@@ -149,6 +149,11 @@ export function touchForum(forum: ForumRef): void {
 /** 侧栏右键「从侧栏移除」：从最近访问里忘掉；下次再进这个吧会重新出现。 */
 export function removeRecentForum(id: number): void {
   library.recent = library.recent.filter((x) => x.id !== id)
+  saveRecent()
+}
+
+export function clearRecentForums(): void {
+  library.recent = []
   saveRecent()
 }
 

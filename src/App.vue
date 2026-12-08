@@ -21,7 +21,7 @@ import {
   tabsIn
 } from './stores/workspace.ts'
 import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
-import { navOpen, toggleNav } from './stores/settings.js'
+import { navOpen, toggleNav } from './stores/settings.ts'
 import { refreshUser } from './stores/session'
 
 const frame = ref<HTMLElement | null>(null)

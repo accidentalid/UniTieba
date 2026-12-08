@@ -12,7 +12,7 @@ import { session } from '../stores/session'
 import { useConfirm } from '../composables/useConfirm'
 import { navigate, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal } from '../stores/ui'
-import { settings } from '../stores/settings.js'
+import { settings } from '../stores/settings.ts'
 
 const props = defineProps({
   tabId: String,

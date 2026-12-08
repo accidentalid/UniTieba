@@ -15,7 +15,7 @@
    吧名 / 帖子标题来自 library 缓存（路由里只有 id），打开列表卡片时先登记再导航。
    ========================================================================== */
 import { computed, reactive, watch } from 'vue'
-import { settings } from './settings.js'
+import { settings } from './settings.ts'
 import { ui, flashRefresh } from './ui'
 import {
   forumName,

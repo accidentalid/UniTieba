@@ -3,22 +3,29 @@ import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, 
 import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import ToggleSwitch from '../components/ui/ToggleSwitch.vue'
-import { settings, resetSettings } from '../stores/settings.js'
+import { ACCENT_PRESETS, isDark, resetSettings, settings, toggleBlockKeyword } from '../stores/settings.ts'
+import {
+  clearHistory,
+  clearRecentForums,
+  clearSearchHistory,
+  history,
+  recentForums,
+  searchHistory
+} from '../stores/library'
 import { openModal, toast } from '../stores/ui'
-import { content, archives, toggleArchive, clearHistory, toggleBlockKeyword } from '../stores/content.js'
-import { ACCENT_PRESETS } from '../lib/data.js'
+import type { Pane, Route } from '../stores/workspace.ts'
 
 const props = defineProps<{
   tabId?: string
-  route: { section?: string; [key: string]: unknown }
-  pane?: string
+  route: Route
+  pane?: Pane
 }>()
 
 const sections = [
   { id: 'appearance', label: '外观', icon: 'palette' },
   { id: 'browse', label: '浏览与互动', icon: 'sliders' },
   { id: 'block', label: '屏蔽规则', icon: 'shieldOff' },
-  { id: 'storage', label: '存储与归档', icon: 'hardDrive' },
+  { id: 'storage', label: '存储与历史', icon: 'hardDrive' },
   { id: 'hotkeys', label: '快捷键', icon: 'keyboard' },
   { id: 'about', label: '关于', icon: 'info' }
 ]
@@ -95,11 +102,23 @@ const gridOpts = [
   { value: 'list', icon: 'list', label: '单列' }
 ]
 
-const dark = computed(() => settings.theme === 'dark')
+const dark = computed(() => isDark())
 const kw = ref('')
 function addKw() {
   toggleBlockKeyword(kw.value)
   kw.value = ''
+}
+function onClearHistory() {
+  clearHistory()
+  toast('浏览历史已清空', { icon: 'delete' })
+}
+function onClearSearchHistory() {
+  clearSearchHistory()
+  toast('搜索历史已清空', { icon: 'delete' })
+}
+function onClearRecentForums() {
+  clearRecentForums()
+  toast('最近逛过的吧已清空', { icon: 'delete' })
 }
 function doReset() {
   resetSettings()
@@ -174,10 +193,6 @@ function doReset() {
               <div class="grow"><b>字号</b><small>影响正文与标题的排版尺度</small></div>
               <SegmentedControl v-model="settings.fontSize" :options="fontOpts" />
             </div>
-            <div class="set-row">
-              <div class="grow"><b>侧栏显示集锦</b><small>在左侧导航栏中显示最近 4 个集锦</small></div>
-              <ToggleSwitch v-model="settings.showNavCollections" />
-            </div>
           </div>
         </section>
 
@@ -193,7 +208,7 @@ function doReset() {
               <ToggleSwitch v-model="settings.defaultOpOnly" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>无图模式</b><small>省流量：不加载任何图片与头像</small></div>
+              <div class="grow"><b>无图模式</b><small>省流量：不加载列表缩略图与悬停预览</small></div>
               <ToggleSwitch v-model="settings.noImageMode" />
             </div>
             <div class="set-row">
@@ -225,10 +240,6 @@ function doReset() {
               <div class="grow"><b>无痕模式</b><small>不记录浏览历史</small></div>
               <ToggleSwitch v-model="settings.incognito" />
             </div>
-            <div class="set-row">
-              <div class="grow"><b>免打扰</b><small>不显示通知红点与横幅</small></div>
-              <ToggleSwitch v-model="settings.dnd" />
-            </div>
           </div>
         </section>
 
@@ -236,9 +247,9 @@ function doReset() {
           <h2>屏蔽规则</h2>
           <div class="set-group">
             <div class="set-row column">
-              <div><b>屏蔽关键词</b><small>标题或正文包含这些词的帖子不会出现在信息流与搜索结果中</small></div>
-              <div class="kw">
-                <span v-for="k in content.blockKeywords" :key="k" class="chip kw-chip">
+              <div><b>屏蔽关键词</b><small>标题或摘要包含这些词的帖子不会出现在首页、吧内列表与搜索结果中</small></div>
+              <div v-if="settings.blockKeywords.length" class="kw">
+                <span v-for="k in settings.blockKeywords" :key="k" class="chip kw-chip">
                   {{ k }}
                   <button class="kw-x" type="button" title="移除" @click="toggleBlockKeyword(k)">
                     <Icon name="closeSm" :size="12" />
@@ -256,25 +267,31 @@ function doReset() {
         </section>
 
         <section id="set-storage" class="set-sec">
-          <h2>存储与归档</h2>
+          <h2>存储与历史</h2>
           <div class="set-group">
             <div class="set-row">
               <div class="grow">
-                <b>离线归档</b><small>归档的帖子会缓存全部楼层与图片，共 {{ archives.length }} 篇</small>
+                <b>浏览历史</b><small>当前共 {{ history.length }} 篇，最多保留 200 篇，仅保存在本机</small>
               </div>
-              <button class="btn btn-sm" type="button" @click="toast('缓存已清理（原型）', { icon: 'delete' })">
-                清理缓存 128 MB
+              <button class="btn btn-sm" type="button" :disabled="!history.length" @click="onClearHistory">
+                清空历史
               </button>
             </div>
-            <div v-for="a in archives" :key="a.thread.id" class="set-row">
+            <div class="set-row">
               <div class="grow">
-                <b class="ellipsis">{{ a.thread.title }}</b><small>{{ a.archivedAt }} · {{ a.size }}</small>
+                <b>搜索历史</b><small>当前共 {{ searchHistory.length }} 条，最多保留 8 条，仅保存在本机</small>
               </div>
-              <button class="btn btn-xs" type="button" @click="toggleArchive(a.thread.id)">删除</button>
+              <button class="btn btn-sm" type="button" :disabled="!searchHistory.length" @click="onClearSearchHistory">
+                清空搜索历史
+              </button>
             </div>
             <div class="set-row">
-              <div class="grow"><b>浏览历史</b><small>记录最近 50 篇看过的帖子，仅保存在本地</small></div>
-              <button class="btn btn-sm" type="button" @click="clearHistory()">清空历史</button>
+              <div class="grow">
+                <b>最近逛过的吧</b><small>当前共 {{ recentForums.length }} 个，显示在左侧栏与贴吧页</small>
+              </div>
+              <button class="btn btn-sm" type="button" :disabled="!recentForums.length" @click="onClearRecentForums">
+                清空最近访问
+              </button>
             </div>
           </div>
         </section>
@@ -307,16 +324,15 @@ function doReset() {
           <h2>关于</h2>
           <div class="set-group">
             <div class="set-row">
-              <div class="grow">
-                <b>贴吧桌面端 · 交互原型</b><small>v2.0.0 · Vue 3 + Vite，正式版计划使用 Tauri 2 封装</small>
-              </div>
-              <span class="badge badge-op">原型</span>
+              <div class="grow"><b>UniTieba</b><small>v0.1.0 · Tauri 2 + Vue 3 · GPL-3.0 开源协议</small></div>
             </div>
             <div class="set-row">
               <div class="grow"><b>图标</b><small>Microsoft Fluent UI System Icons（官方图标集，零手绘）</small></div>
             </div>
             <div class="set-row">
-              <div class="grow"><b>恢复默认设置</b><small>清除所有本地偏好（不包含收藏与归档）</small></div>
+              <div class="grow">
+                <b>恢复默认设置</b><small>清除所有本地偏好与屏蔽词（不影响账号登录态与历史记录）</small>
+              </div>
               <button class="btn btn-sm" type="button" @click="doReset">
                 <Icon name="reset" :size="15" />恢复默认
               </button>
@@ -415,11 +431,6 @@ function doReset() {
 .grow {
   flex: 1;
   min-width: 0;
-}
-.ellipsis {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .swatches {
   display: flex;

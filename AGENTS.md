@@ -26,15 +26,14 @@ src/                      前端（Vue 3，正从 JS 迁往 TS；接真实数据
     session.ts            登录态（当前用户、epoch：登录 / 退出时自增，各处据此重拉）
     library.ts            本地资料库：最近逛的吧、帖子 / 吧 / 用户名字缓存、浏览历史、搜索历史、关注与签到状态
     explore.ts            热议话题、帖子热榜、吧热榜
-    settings.js           设置项 + 主题应用到 <html>（还是 JS，待迁）
-    content.js            原型的 mock 业务状态，只剩「设置」页面在用（待迁后删除）
+    settings.ts           设置项 + 强调色预设 + 屏蔽关键词 + 主题应用到 <html>（已迁 TS，兼容读取旧原型 localStorage 键）
   components/shell/       标题栏（含搜索框）、标签栏、左侧导航、窗格（PaneHost：每个路由一个 KeepAlive 实例）、分屏分隔线
   components/post/        ThreadCard（真实数据的帖子卡片）、RichContent（正文碎片）、MediaGrid、ForumCard
   components/thread/      FloorItem（楼层）、FloorNav（楼层导航）、ReplyComposer（回帖 + 选图上传）、CaptchaChallenge
   components/overlays/    右键菜单、弹窗（登录 / 账号 / 吧信息 / 楼中楼 / 快捷键 / 大图）、通知、toast、悬停预览（集中式 host）
   components/ui/          Icon、IconButton、SegmentedControl、ToggleSwitch、LevelBadge、LoadMore、Avatar
   views/                  首页 / 新标签页 / 贴吧 / 吧页 / 帖子 / 搜索 / 我的 / 设置（+ rails/ 右侧辅助栏）
-                          只有「设置」视图还是原型的 mock 数据，其余都已接真实接口
+                          全部 8 个视图均已接真实数据，原型 mock store `stores/content.js` 已删除（`lib/data.js` 仅留给开发期 `dev/mock-backend.ts` 与单元测试）
   styles/                 tokens.css（设计令牌）、base.css、shell.css、views.css、overlays.css
   dev/                    仅开发期：preview.ts（URL 参数预览）、mock-backend.ts（浏览器里的假后端）、
                          IpcProbe.vue（IPC 探针浮层，?ipc=1 打开）；生产构建会剔除
@@ -112,6 +111,7 @@ codegraph sync          # 代码有较大改动后同步索引
 注意：调试构建在 `src-tauri/target/debug/unitieba.exe`（仓库根下没有 `target/`）；在页面里动态 `import('/src/stores/x.ts')` 拿到的是**另一份模块实例**（页面加载的是带时间戳的 URL），要操作真实状态就用 `performance.getEntriesByType('resource')` 里那个带时间戳的地址。
 真应用界面冒烟 2026-12-08 两轮都通过（游客：热门流 → 帖子翻页 → 楼中楼 → 游客点赞弹登录 → 搜索 → 贴吧页；登录态只读：关注 / 推荐 / 热门流、关注的吧、吧页、只看楼主 / 倒序、深链跳页、通知、吧信息弹窗），零控制台报错、零裂图。
 「我的」/ 用户主页 + 按楼层定位 2026-12-08 第三轮通过（游客 10 项：登录引导、他人主页、楼层作者、主题卡片进帖；登录态只读 26 项：资料头、主题 / 回复 / 收藏 / 浏览历史、回复条目定位、原帖楼主主页、同标签页换用户、搜索用户、Ctrl 开新标签页；定位 6 项：深页落点、往上补页不漏层、页首、无效楼层、普通进帖），同样零报错、零裂图。
+「设置」页去 mock 2026-12-08 第四轮通过（14 项：无原型残留文案、真实应用信息与本地历史计数、主题 / 强调色 / 阅读宽度 / 字号即时生效、屏蔽关键词在真实热门流上添加过滤与移除恢复、恢复默认、快捷键弹窗），零报错。
 **还没在界面上验证的**：回帖框发帖 / 选图上传（需要小号扫码）、扫码登录弹窗走完整流程、浏览器登录真实成功、切到非本人账号后的表现、「清空历史」按钮（会删掉本机的浏览记录，没有点）。
 **已知限制**：「回复」里的楼中楼条目如果是「回复某条楼中楼」的二级评论，进帖后会落在所在楼层并打开楼中楼面板，但面板列表里没有这一条（它属于「查看全部回复」那一层，应用里还没有这个功能），所以高亮不到；楼层直接的楼中楼可以高亮。Oolong 用户主页的第三个页签「关注的吧」和关注 / 粉丝列表（后端已有 `getFollowedUsers` / `getFans`）还没做。
 
@@ -127,7 +127,7 @@ codegraph sync          # 代码有较大改动后同步索引
    - 视图由 `components/shell/PaneHost.vue` 渲染，拿到 props `tabId / route / pane / reload`（`reload` 是标题栏刷新的计数，变了就重拉）；**每个路由一个 KeepAlive 实例**（key 含频道、页码、楼层），所以切换频道 / 深链跳页都是新实例，不用在实例内部监听这些变化。
    - 列表用 `composables/usePaged`（游标任意形状；一页没有新条目就地收尾）。**首次加载要自己触发**（`onMounted` 或 `watch(..., { immediate: true })` 里调 `reload()`），`usePaged` 不会自动拉。
    - 不可撤销的操作（一键签到、退出登录）用 `composables/useConfirm`：点一次进入确认态，再点才执行。
-   - TS 模块之间引用写**显式 `.ts` 后缀**（`from '../stores/workspace.ts'`）：`.vue` 引用方在 Vite 开发服务器下不做 `.js` → `.ts` 映射，写 `workspace.js` 会让应用白屏（类型检查和构建却都能过）。引用还是 JS 的文件（`settings.js`）仍写 `.js`，等它迁完再改。
+   - TS 模块之间引用写**显式 `.ts` 后缀**（`from '../stores/workspace.ts'`）：`.vue` 引用方在 Vite 开发服务器下不做 `.js` → `.ts` 映射，写 `workspace.js` 会让应用白屏（类型检查和构建却都能过）。引用还是 JS 的文件（如 `lib/assets.js`）仍写 `.js`，等它迁完再改。
    - 头像 / 吧头像用 `components/ui/Avatar.vue`（地址为空或加载失败时显示首字，不留裂图）。`index.html` 里的 `<meta name="referrer" content="no-referrer">` 不能删：贴吧图床按 Referer 拦外站，应用页的源是本地地址。
    - 点头像 / 名字进用户主页一律走 `openUser(uid, name, portrait, { ctrl, middle })`（先把名字登记进缓存，标签页标题才有内容），不要手写 `navigate({ view: 'profile' })`。「我的」/ 用户主页的列表照搬 Oolong `UserPostPage`：主题是普通帖子卡片，回复按帖分组（卡片头 = 原帖楼主）。
    - 进帖要落到某一层用 `openThread(tid, { postId })`；要落到某条楼中楼用 `{ postId: 它所在的楼层, commentId }`（进帖后自动打开那层的楼中楼面板并高亮）。定位只在进页面时做一次，之后切换排序、刷新都从页首看。

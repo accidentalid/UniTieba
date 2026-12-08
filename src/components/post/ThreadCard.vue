@@ -8,7 +8,7 @@ import { openThreadCard, openUser, navigate } from '../../stores/workspace.ts'
 import { rememberForum } from '../../stores/library'
 import { avatarUrl, formatCount, timeAgo } from '../../lib/format'
 import type { ThreadCard } from '../../lib/models'
-import { settings } from '../../stores/settings.js'
+import { settings } from '../../stores/settings.ts'
 import { openCtx } from '../../stores/ui'
 
 const props = defineProps({

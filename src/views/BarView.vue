@@ -25,7 +25,7 @@ import {
 import { session } from '../stores/session'
 import type { Pane, Route } from '../stores/workspace.ts'
 import { openCtx, openModal, toast } from '../stores/ui'
-import { settings } from '../stores/settings.js'
+import { isThreadBlocked, settings } from '../stores/settings.ts'
 
 type Sort = 'reply' | 'hot' | 'good'
 const SORTS = [
@@ -89,9 +89,10 @@ const {
   key: (item) => item.id
 })
 
-// 第 1 页里带置顶标志的帖子单独排在最前面
-const pinned = computed(() => items.value.filter((card) => card.isTop))
-const rest = computed(() => items.value.filter((card) => !card.isTop))
+// 第 1 页里带置顶标志的帖子单独排在最前面；同时套用本地屏蔽关键词
+const visible = computed(() => items.value.filter((card) => !isThreadBlocked(card.title, card.summary)))
+const pinned = computed(() => visible.value.filter((card) => card.isTop))
+const rest = computed(() => visible.value.filter((card) => !card.isTop))
 
 let run = 0
 

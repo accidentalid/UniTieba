@@ -3,7 +3,16 @@
    Loaded only under import.meta.env.DEV for browser debugging and screenshots. */
 import { createApp } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
-import { settings } from '../stores/settings.js'
+import {
+  ACCENT_PRESETS,
+  settings,
+  type AccentId,
+  type FeedStyle,
+  type FontSize,
+  type ReadingWidth,
+  type ShellStyle,
+  type ThemeMode
+} from '../stores/settings.ts'
 import { ui } from '../stores/ui'
 import { ws, navigate, enableSplit, createTab, type ViewName } from '../stores/workspace.ts'
 import IpcProbe from './IpcProbe.vue'
@@ -41,17 +50,24 @@ export function applyPreviewParams(): void {
   // ?ipc=1 打开 IPC 探针浮层：用类型化绑定真实调用 get_threads
   if (p.get('ipc') === '1') openIpcProbe()
 
-  const theme = getNonEmpty('theme')
+  const pick = <T extends string>(key: string, valid: readonly T[]): T | null => {
+    const value = getNonEmpty(key)
+    return value && (valid as readonly string[]).includes(value) ? (value as T) : null
+  }
+  const theme = pick<ThemeMode>('theme', ['light', 'dark', 'system'])
   if (theme) settings.theme = theme
-  const shell = getNonEmpty('shell')
+  const shell = pick<ShellStyle>('shell', ['layered', 'flat'])
   if (shell) settings.shell = shell
-  const width = getNonEmpty('width')
+  const width = pick<ReadingWidth>('width', ['compact', 'medium', 'wide'])
   if (width) settings.readingWidth = width
-  const font = getNonEmpty('font')
+  const font = pick<FontSize>('font', ['small', 'medium', 'large'])
   if (font) settings.fontSize = font
-  const feed = getNonEmpty('feed')
+  const feed = pick<FeedStyle>('feed', ['card', 'divider'])
   if (feed) settings.feedStyle = feed
-  const accent = getNonEmpty('accent')
+  const accent = pick<AccentId>(
+    'accent',
+    ACCENT_PRESETS.map((preset) => preset.id)
+  )
   if (accent) settings.accentPreset = accent
 
   // ?login=1 直接弹出登录框

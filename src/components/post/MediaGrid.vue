@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { openModal } from '../../stores/ui'
-import { settings } from '../../stores/settings.js'
+import { settings } from '../../stores/settings.ts'
 
 const props = defineProps({
   images: { type: Array, default: () => [] },

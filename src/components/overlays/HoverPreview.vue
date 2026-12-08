@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { ui } from '../../stores/ui'
-import { settings } from '../../stores/settings.js'
+import { settings } from '../../stores/settings.ts'
 import { ws } from '../../stores/workspace.ts'
 
 const el = ref(null)

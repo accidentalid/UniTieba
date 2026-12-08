@@ -1,0 +1,249 @@
+/* ==========================================================================
+   Settings store — persisted to localStorage, mirrored onto <html> data-attrs
+   ========================================================================== */
+import { reactive, watch, computed } from 'vue'
+import { ui } from './ui'
+
+const KEY = 'unitieba.settings.v1'
+const LEGACY_KEY = 'tieba-desktop-proto.settings.v2'
+
+export type ThemeMode = 'light' | 'dark' | 'system'
+export type AccentId = 'tieba' | 'oolong' | 'amber' | 'violet' | 'rose' | 'ink'
+export type ShellStyle = 'layered' | 'flat'
+export type FeedStyle = 'card' | 'divider'
+export type ReadingWidth = 'compact' | 'medium' | 'wide'
+export type FontSize = 'small' | 'medium' | 'large'
+export type ImageGridMode = 'grid' | 'list'
+export type ForumsViewMode = 'grid' | 'list'
+
+export interface AccentPreset {
+  readonly id: AccentId
+  readonly name: string
+  readonly rgb: string
+  readonly darkRgb: string
+  readonly hex: string
+}
+
+const DEFAULT_ACCENT: AccentPreset = {
+  id: 'tieba',
+  name: '贴吧蓝',
+  rgb: '70, 108, 236',
+  darkRgb: '126, 156, 250',
+  hex: '#466cec'
+}
+
+export const ACCENT_PRESETS: readonly AccentPreset[] = [
+  DEFAULT_ACCENT,
+  { id: 'oolong', name: '乌龙青', rgb: '13, 148, 136', darkRgb: '80, 210, 196', hex: '#0d9488' },
+  { id: 'amber', name: '琥珀', rgb: '190, 108, 10', darkRgb: '240, 164, 62', hex: '#be6c0a' },
+  { id: 'violet', name: '鸢尾紫', rgb: '122, 70, 220', darkRgb: '182, 142, 248', hex: '#7a46dc' },
+  { id: 'rose', name: '绯红', rgb: '216, 56, 84', darkRgb: '248, 122, 144', hex: '#d83854' },
+  { id: 'ink', name: '墨岩', rgb: '55, 58, 66', darkRgb: '214, 216, 224', hex: '#373a42' }
+] as const
+
+export interface Settings {
+  theme: ThemeMode
+  accentPreset: AccentId
+  shell: ShellStyle
+  feedStyle: FeedStyle
+  readingWidth: ReadingWidth
+  fontSize: FontSize
+  showUserId: boolean
+  defaultOpOnly: boolean
+  noImageMode: boolean
+  navExpanded: boolean
+  rightRailCollapsed: boolean
+  hoverImagePreview: boolean
+  imageGridMode: ImageGridMode
+  subpostNarrative: boolean
+  enableReply: boolean
+  showRecentForums: boolean
+  recentForumsCollapsed: boolean
+  forumsViewMode: ForumsViewMode
+  openThreadsInNewTab: boolean
+  incognito: boolean
+  blockKeywords: string[]
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: 'light',
+  accentPreset: 'tieba',
+  shell: 'layered',
+  feedStyle: 'card',
+  readingWidth: 'medium',
+  fontSize: 'medium',
+  showUserId: true,
+  defaultOpOnly: false,
+  noImageMode: false,
+  navExpanded: true, // 左侧导航栏展开（显示名称），点左上角图标或 Ctrl+B 切换
+  rightRailCollapsed: false, // 收起页面右侧辅助栏
+  hoverImagePreview: true,
+  imageGridMode: 'grid',
+  subpostNarrative: true,
+  enableReply: true,
+  showRecentForums: true,
+  recentForumsCollapsed: false,
+  forumsViewMode: 'grid',
+  openThreadsInNewTab: false,
+  incognito: false,
+  blockKeywords: []
+}
+
+function defaults(): Settings {
+  return { ...DEFAULT_SETTINGS, blockKeywords: [...DEFAULT_SETTINGS.blockKeywords] }
+}
+
+function oneOf<T extends string>(value: unknown, valid: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (valid as readonly string[]).includes(value) ? (value as T) : fallback
+}
+
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
+}
+
+function keywords(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const k = item.trim()
+    if (!k || seen.has(k)) continue
+    seen.add(k)
+    out.push(k)
+  }
+  return out
+}
+
+const THEMES: readonly ThemeMode[] = ['light', 'dark', 'system']
+const ACCENTS: readonly AccentId[] = ACCENT_PRESETS.map((p) => p.id)
+const SHELLS: readonly ShellStyle[] = ['layered', 'flat']
+const FEEDS: readonly FeedStyle[] = ['card', 'divider']
+const WIDTHS: readonly ReadingWidth[] = ['compact', 'medium', 'wide']
+const FONTS: readonly FontSize[] = ['small', 'medium', 'large']
+const GRIDS: readonly ImageGridMode[] = ['grid', 'list']
+const FORUM_VIEWS: readonly ForumsViewMode[] = ['grid', 'list']
+
+function load(): Settings {
+  const base = defaults()
+  try {
+    const raw = localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY)
+    if (!raw) return base
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return base
+    const obj = parsed as Record<string, unknown>
+    return {
+      theme: oneOf(obj.theme, THEMES, base.theme),
+      accentPreset: oneOf(obj.accentPreset, ACCENTS, base.accentPreset),
+      shell: oneOf(obj.shell, SHELLS, base.shell),
+      feedStyle: oneOf(obj.feedStyle, FEEDS, base.feedStyle),
+      readingWidth: oneOf(obj.readingWidth, WIDTHS, base.readingWidth),
+      fontSize: oneOf(obj.fontSize, FONTS, base.fontSize),
+      showUserId: bool(obj.showUserId, base.showUserId),
+      defaultOpOnly: bool(obj.defaultOpOnly, base.defaultOpOnly),
+      noImageMode: bool(obj.noImageMode, base.noImageMode),
+      navExpanded: bool(obj.navExpanded, base.navExpanded),
+      rightRailCollapsed: bool(obj.rightRailCollapsed, base.rightRailCollapsed),
+      hoverImagePreview: bool(obj.hoverImagePreview, base.hoverImagePreview),
+      imageGridMode: oneOf(obj.imageGridMode, GRIDS, base.imageGridMode),
+      subpostNarrative: bool(obj.subpostNarrative, base.subpostNarrative),
+      enableReply: bool(obj.enableReply, base.enableReply),
+      showRecentForums: bool(obj.showRecentForums, base.showRecentForums),
+      recentForumsCollapsed: bool(obj.recentForumsCollapsed, base.recentForumsCollapsed),
+      forumsViewMode: oneOf(obj.forumsViewMode, FORUM_VIEWS, base.forumsViewMode),
+      openThreadsInNewTab: bool(obj.openThreadsInNewTab, base.openThreadsInNewTab),
+      incognito: bool(obj.incognito, base.incognito),
+      blockKeywords: keywords(obj.blockKeywords)
+    }
+  } catch {
+    return base
+  }
+}
+
+export const settings = reactive<Settings>(load())
+
+export function resetSettings(): void {
+  Object.assign(settings, defaults())
+}
+
+export function toggleTheme(): void {
+  settings.theme = settings.theme === 'dark' ? 'light' : 'dark'
+}
+
+export function toggleNav(): void {
+  settings.navExpanded = !settings.navExpanded
+}
+
+/** 添加或移除一个屏蔽关键词（自动去空白；不重复添加）。 */
+export function toggleBlockKeyword(kw: string): void {
+  const k = kw.trim()
+  if (!k) return
+  const index = settings.blockKeywords.indexOf(k)
+  if (index >= 0) settings.blockKeywords.splice(index, 1)
+  else settings.blockKeywords.push(k)
+}
+
+/** 判断一条帖子是否命中本地屏蔽关键词（不区分大小写）。 */
+export function isThreadBlocked(title: string, summary = ''): boolean {
+  if (!settings.blockKeywords.length) return false
+  const haystack = `${title}\n${summary}`.toLowerCase()
+  return settings.blockKeywords.some((k) => haystack.includes(k.toLowerCase()))
+}
+
+/** The sidebar only expands while the window is wide enough (kept in sync with the shell). */
+export const NAV_MIN_WIDTH = 1040
+export const navOpen = computed(() => settings.navExpanded && ui.appWidth >= NAV_MIN_WIDTH)
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  settings,
+  () => {
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(settings))
+      } catch {
+        /* ignore */
+      }
+    }, 120)
+  },
+  { deep: true }
+)
+
+const systemDark = (): boolean =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+
+function luminance(r: number, g: number, b: number): number {
+  const f = (c: number): number => {
+    const s = c / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+
+export function isDark(): boolean {
+  return settings.theme === 'dark' || (settings.theme === 'system' && systemDark())
+}
+
+export function applySettings(): void {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  const dark = isDark()
+  root.dataset.theme = dark ? 'dark' : 'light'
+  const preset = ACCENT_PRESETS.find((p) => p.id === settings.accentPreset) ?? DEFAULT_ACCENT
+  const rgb = dark ? preset.darkRgb : preset.rgb
+  root.style.setProperty('--accent-rgb', rgb)
+  const [r = 0, g = 0, b = 0] = rgb.split(',').map(Number)
+  root.style.setProperty('--on-accent', luminance(r, g, b) > 0.42 ? '#0d1016' : '#ffffff')
+  root.dataset.shell = settings.shell
+  root.dataset.width = settings.readingWidth
+  root.dataset.fontSize = settings.fontSize
+}
+
+watch(settings, applySettings, { deep: true, flush: 'sync' })
+if (typeof window !== 'undefined') {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (settings.theme === 'system') applySettings()
+  })
+}
+applySettings()

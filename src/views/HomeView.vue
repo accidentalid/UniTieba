@@ -14,7 +14,7 @@ import { usePaged } from '../composables/usePaged'
 import { session } from '../stores/session'
 import { navigate, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal } from '../stores/ui'
-import { settings } from '../stores/settings.js'
+import { isThreadBlocked, settings } from '../stores/settings.ts'
 
 const props = defineProps({
   tabId: String,
@@ -95,6 +95,8 @@ const {
   key: (item) => item.id
 })
 
+const visibleItems = computed(() => items.value.filter((card) => !isThreadBlocked(card.title, card.summary)))
+
 const state = computed(() => {
   if (loading.value || !loaded.value) return 'loading'
   if (error.value) return 'error'
@@ -133,7 +135,7 @@ const styleOpts = [
           </div>
         </div>
 
-        <ThreadCard v-for="card in items" :key="card.id" :card="card" :layout="settings.feedStyle" />
+        <ThreadCard v-for="card in visibleItems" :key="card.id" :card="card" :layout="settings.feedStyle" />
 
         <div v-if="needLogin" class="empty feed-state">
           <Icon name="user" :size="30" />

@@ -20,7 +20,7 @@ import { usePaged } from '../composables/usePaged'
 import { pushSearchHistory, rememberForum, searchHistory } from '../stores/library'
 import { loadTopics, topics } from '../stores/explore'
 import { navigate, openUser, type Pane, type Route } from '../stores/workspace.ts'
-import { settings } from '../stores/settings.js'
+import { isThreadBlocked, settings } from '../stores/settings.ts'
 
 type Cat = 'all' | 'thread' | 'forum' | 'user'
 const cats = [
@@ -135,6 +135,8 @@ const {
   key: (card) => card.id
 })
 
+const visibleHits = computed(() => hits.value.filter((card) => !isThreadBlocked(card.title, card.summary)))
+
 const state = computed(() => {
   if (loading.value || !loaded.value) return 'loading'
   if (error.value) return 'error'
@@ -244,11 +246,11 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
           </template>
 
           <template v-if="showThreads">
-            <div v-if="hits.length" class="sec-head">
+            <div v-if="visibleHits.length" class="sec-head">
               <h2>帖子</h2>
             </div>
             <ThreadCard
-              v-for="card in hits"
+              v-for="card in visibleHits"
               :key="card.id"
               :card="card"
               :post-id="hitPid.get(card.id)"

@@ -40,7 +40,7 @@ import {
 import { session } from '../stores/session'
 import { navigate, openThread, openUser, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal, toast } from '../stores/ui'
-import { settings } from '../stores/settings.js'
+import { settings } from '../stores/settings.ts'
 
 type Tab = 'threads' | 'posts' | 'favorites' | 'history'
 /** 回复列表每页条数（主题帖列表的条数由服务端定）。 */

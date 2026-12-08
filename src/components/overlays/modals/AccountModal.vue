@@ -6,7 +6,7 @@ import { useConfirm } from '../../../composables/useConfirm'
 import ToggleSwitch from '../../ui/ToggleSwitch.vue'
 import { closeModal, openModal, toast } from '../../../stores/ui'
 import { logout, session } from '../../../stores/session'
-import { settings } from '../../../stores/settings.js'
+import { settings } from '../../../stores/settings.ts'
 import { avatarUrl } from '../../../lib/format'
 import { errorMessage } from '../../../lib/api'
 

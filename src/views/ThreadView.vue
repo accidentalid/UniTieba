@@ -37,7 +37,7 @@ import type { FloorNavForum, FloorNavItem, SubReplyOptions } from '../lib/models
 import { usePaged } from '../composables/usePaged'
 import { forumOf, levelOf, recordHistory, rememberForum, rememberThread } from '../stores/library'
 import { session } from '../stores/session'
-import { settings } from '../stores/settings.js'
+import { settings } from '../stores/settings.ts'
 import { navigate, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal, openCtx, toast } from '../stores/ui'
 

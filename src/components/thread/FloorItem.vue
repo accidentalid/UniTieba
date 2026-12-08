@@ -8,7 +8,7 @@ import type { Comment, Post } from '../../bindings'
 import type { SubReplyOptions } from '../../lib/models'
 import { avatarUrl, formatCount, formatTime } from '../../lib/format'
 import { openUser } from '../../stores/workspace.ts'
-import { settings } from '../../stores/settings.js'
+import { settings } from '../../stores/settings.ts'
 
 interface SubRow {
   comment: Comment

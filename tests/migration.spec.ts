@@ -34,8 +34,6 @@ const ALLOWLIST = [
   'lib/assets.js',
   'lib/brand.js',
   'lib/data.js',
-  'stores/content.js',
-  'stores/settings.js',
   'views/index.js'
 ]
 
