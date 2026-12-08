@@ -1,7 +1,8 @@
-// tbclient.FrsTabInfo
+// tbclient.FrsTabInfo（tab_code 字段取自 Oolong FrsTabInfo.proto，GPL-3.0）
 syntax = "proto3";
 
 message FrsTabInfo {
     int32 tab_id = 1;
     string tab_name = 3;
+    string tab_code = 8;
 }

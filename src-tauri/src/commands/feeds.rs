@@ -6,7 +6,7 @@ use super::call;
 use crate::AppState;
 use crate::api::feeds::FeedPage;
 use crate::api::feeds::bang::{self, BangForum};
-use crate::api::feeds::hot::{self, TAB_ALL};
+use crate::api::feeds::hot::{self, HotFeedPage, TAB_ALL};
 use crate::api::feeds::personalized;
 use crate::api::feeds::topic_list::{self, TopicItem};
 use crate::api::feeds::userlike::{self, UserLikePage};
@@ -34,7 +34,7 @@ pub async fn get_personalized(
 pub async fn get_hot_threads(
     state: State<'_, AppState>,
     tab_code: Option<String>,
-) -> Result<FeedPage, ErrorPayload> {
+) -> Result<HotFeedPage, ErrorPayload> {
     let tab_code = tab_code.unwrap_or_else(|| TAB_ALL.to_owned());
     call(&state, |client, session| {
         Box::pin(async move { hot::get_hot_threads(client, session, &tab_code).await })

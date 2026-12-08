@@ -7,13 +7,33 @@
 //! 协议里没有翻页参数，解析结果的 has_more 恒为 false。
 
 use prost::Message;
+use serde::Serialize;
 
-use super::{FeedPage, FeedPagination, feed_thread_from_pb};
+use super::{FeedPagination, FeedThread, feed_thread_from_pb};
 use crate::consts::LATEST_VERSION;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
 use crate::proto::tb;
 use crate::session::Session;
+
+/// 热门流的频道分类（来自 `hot_thread_tab_info`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HotTab {
+    /// 频道代码（传回 `get_hot_threads` 的 `tabCode`，如 `"all"`、`"game"`）。
+    pub code: String,
+    /// 频道展示名（如 `"全部"`、`"游戏"`）。
+    pub name: String,
+}
+
+/// 首页「热门」流的一页：热帖列表 + 服务端下发的频道分类。
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HotFeedPage {
+    pub page: FeedPagination,
+    pub items: Vec<FeedThread>,
+    pub tabs: Vec<HotTab>,
+}
 
 /// `get_hot_threads` 的命令号。
 const CMD: u32 = 309661;
@@ -44,8 +64,8 @@ fn build_request(
     })
 }
 
-/// 把响应归一化为信息流页（纯函数）。
-fn parse_feed_page(res: tb::HotThreadListResponse) -> Result<FeedPage, TiebaError> {
+/// 把响应归一化为热门流页（纯函数）。
+fn parse_feed_page(res: tb::HotThreadListResponse) -> Result<HotFeedPage, TiebaError> {
     if let Some(error) = &res.error {
         error.ensure_ok()?;
     }
@@ -53,14 +73,24 @@ fn parse_feed_page(res: tb::HotThreadListResponse) -> Result<FeedPage, TiebaErro
         .data
         .ok_or_else(|| TiebaError::Decode("HotThreadListResponse 缺少 data".to_owned()))?;
     let items: Vec<_> = data.thread_info.iter().map(feed_thread_from_pb).collect();
+    let tabs: Vec<_> = data
+        .hot_thread_tab_info
+        .into_iter()
+        .filter(|t| !t.tab_code.trim().is_empty() && !t.tab_name.trim().is_empty())
+        .map(|t| HotTab {
+            code: t.tab_code,
+            name: t.tab_name,
+        })
+        .collect();
     // 单页接口，没有下一页
-    Ok(FeedPage {
+    Ok(HotFeedPage {
         page: FeedPagination {
             has_more: false,
             page_tag: String::new(),
             request_unix: 0,
         },
         items,
+        tabs,
     })
 }
 
@@ -71,7 +101,7 @@ pub async fn get_hot_threads(
     client: &ApiClient,
     session: &Session,
     tab_code: &str,
-) -> Result<FeedPage, TiebaError> {
+) -> Result<HotFeedPage, TiebaError> {
     let req = build_request(session, tab_code)?;
     let res_bytes = client.proto(CMD, PATH, req.encode_to_vec()).await?;
     let res = tb::HotThreadListResponse::decode(&res_bytes[..])
@@ -144,7 +174,23 @@ mod tests {
                     ..tb::ThreadInfo::default()
                 }],
                 topic_list: Vec::new(),
-                hot_thread_tab_info: Vec::new(),
+                hot_thread_tab_info: vec![
+                    tb::FrsTabInfo {
+                        tab_id: 1,
+                        tab_name: "全部".to_owned(),
+                        tab_code: "all".to_owned(),
+                    },
+                    tb::FrsTabInfo {
+                        tab_id: 2,
+                        tab_name: "游戏".to_owned(),
+                        tab_code: "game".to_owned(),
+                    },
+                    tb::FrsTabInfo {
+                        tab_id: 3,
+                        tab_name: String::new(),
+                        tab_code: "empty".to_owned(),
+                    },
+                ],
             }),
         };
         let page = parse_feed_page(res).unwrap();
@@ -152,5 +198,18 @@ mod tests {
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].id, 910_003);
         assert_eq!(page.items[0].reply_num, 88);
+        assert_eq!(
+            page.tabs,
+            vec![
+                HotTab {
+                    code: "all".to_owned(),
+                    name: "全部".to_owned(),
+                },
+                HotTab {
+                    code: "game".to_owned(),
+                    name: "游戏".to_owned(),
+                },
+            ]
+        );
     }
 }

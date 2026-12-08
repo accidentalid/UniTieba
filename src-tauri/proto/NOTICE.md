@@ -95,3 +95,7 @@
   1. 请求的 `common` 复用本项目的 `CommonReq`，业务字段嵌进 `data`（本项目其他 ReqIdl 的写法）；
   2. 只保留本项目会填 / 会解析的字段，未用字段省略（proto3 里未知字段不影响解析）；
   3. `AddPostReqIdl.proto` 补 `is_twzhibo_thread = 47`（Oolong 回帖请求里带的字段，值为 `"0"`）。
+
+## 2026-12-08 补字段：FrsTabInfo（取自 Oolong，GPL-3.0）
+
+- `FrsTabInfo.proto` 补 `tab_code = 8`，供首页热门流 `hot_thread_tab_info` 返回频道分类代码。

@@ -18,6 +18,7 @@ src/                      前端（Vue 3，正从 JS 迁往 TS；接真实数据
     api.ts                命令统一入口 call(commands.x())：成功给数据，失败（error 位或 reject）一律抛 ApiError
     format.ts             计数 / 时间 / 头像地址
     models.ts             卡片模型 ThreadCard（FeedThread 直接当卡片用）、搜索结果 / 用户主题到卡片的映射、楼层导航项
+    emoticons.ts          贴吧表情表与解析（对照 Oolong EmoticonManager / EmoticonUtil，HTTPS CDN tb2.bdstatic.com）
     external.ts           外链打开、站内链接识别 tiebaLinkRoute、复制、帖子链接
   composables/            usePaged（游标分页 + 去重 + 过期响应丢弃）、usePost（发帖 + 验证码）、useImages（选图压缩上传）、useConfirm（二次确认）
   stores/                 状态（普通 reactive 模块，不用 Pinia）
@@ -25,10 +26,10 @@ src/                      前端（Vue 3，正从 JS 迁往 TS；接真实数据
     workspace.ts          多标签 / 分屏 / 每个标签的前进后退历史、路由 Route、openThread / openThreadCard / openUser
     session.ts            登录态（当前用户、epoch：登录 / 退出时自增，各处据此重拉）
     library.ts            本地资料库：最近逛的吧、帖子 / 吧 / 用户名字缓存、浏览历史、搜索历史、关注与签到状态
-    explore.ts            热议话题、帖子热榜、吧热榜
+    explore.ts            热议话题、帖子热榜、吧热榜、热门流频道分类
     settings.ts           设置项 + 强调色预设 + 屏蔽关键词 + 主题应用到 <html>（已迁 TS，兼容读取旧原型 localStorage 键）
   components/shell/       标题栏（含搜索框）、标签栏、左侧导航、窗格（PaneHost：每个路由一个 KeepAlive 实例）、分屏分隔线
-  components/post/        ThreadCard（真实数据的帖子卡片）、RichContent（正文碎片）、MediaGrid、ForumCard
+  components/post/        ThreadCard（真实数据的帖子卡片）、RichContent（正文碎片 + 表情图片）、VideoPlayer（内置视频播放器）、MediaGrid、ForumCard
   components/thread/      FloorItem（楼层）、FloorNav（楼层导航）、ReplyComposer（回帖 + 选图上传）、ImagePicker（选图缩略图）、CaptchaChallenge（网页滑块验证 + 字符验证码）
   components/overlays/    右键菜单、弹窗（登录 / 账号 / 吧信息 / 楼中楼 / 发新帖 / 用户列表 / 拉黑管理 / 快捷键 / 大图）、通知、toast、悬停预览（集中式 host）
   components/ui/          Icon、IconButton、SegmentedControl、ToggleSwitch、LevelBadge、LoadMore、Avatar
@@ -113,6 +114,7 @@ codegraph sync          # 代码有较大改动后同步索引
 「我的」/ 用户主页 + 按楼层定位 2026-12-08 第三轮通过（游客 10 项：登录引导、他人主页、楼层作者、主题卡片进帖；登录态只读 26 项：资料头、主题 / 回复 / 收藏 / 浏览历史、回复条目定位、原帖楼主主页、同标签页换用户、搜索用户、Ctrl 开新标签页；定位 6 项：深页落点、往上补页不漏层、页首、无效楼层、普通进帖），同样零报错、零裂图。
 「设置」页去 mock 2026-12-08 第四轮通过（14 项：无原型残留文案、真实应用信息与本地历史计数、主题 / 强调色 / 阅读宽度 / 字号即时生效、屏蔽关键词在真实热门流上添加过滤与移除恢复、恢复默认、快捷键弹窗），零报错。
 发新帖入口与网页安全验证窗口 2026-12-08 第五轮通过（小号界面实测纯文字发帖成功 `tid 11270758059`、发布后跳新帖且后退回吧页自动刷新列表；游客 7 项 + 登录态只读 11 项 + 安全验证窗口 6 项：打开百度 `aiCode` 滑块拼图验证页、注入拦截脚本生效、拒绝非百度域名、正常关窗）。
+表情渲染 + 内置视频播放器 + 热门流频道分类 2026-12-08 第六轮通过（热门流切出服务端下发的「全部 / 视频 / 长更 / 游戏 / 数码」频道并正常加载 15 条视频热帖；内置视频播放器封面 + 播放按钮 + 播放数 / 时长、无图模式降级为点击卡片、点击挂载 `<video>`；热帖正文内 13 个真实贴吧表情 PNG 正常渲染且零裂图；右栏热门榜单不再显示 `0 浏览`；零控制台报错）。
 **还没在界面上验证的**：网页滑块验证窗口实际滑过触发 `captcha-passed` 自动重发、回帖框带图回复、浏览器登录真实成功、切到非本人账号后的表现、「清空历史」按钮（会删掉本机的浏览记录，没有点）。
 **已知限制**：「回复」里的楼中楼条目如果是「回复某条楼中楼」的二级评论，进帖后会落在所在楼层并打开楼中楼面板，但面板列表里没有这一条（它属于「查看全部回复」那一层，应用里还没有这个功能），所以高亮不到；楼层直接的楼中楼可以高亮。Oolong 用户主页的第三个页签「关注的吧」还没做（关注 / 粉丝列表与拉黑管理已接入弹窗）。
 
@@ -172,7 +174,7 @@ codegraph sync          # 代码有较大改动后同步索引
 - 用户内容接口（`getUserThreads` / `getUserPosts`）对一部分吧只给占位名 `?`（同一个吧在帖子详情接口里是正常吧名）：不要把它写进吧名缓存，否则会把已知的好名字覆盖掉。回复条目里的吧名不可靠，所以回复分组卡片不显示吧。
 - 收藏列表没有 `has_more`：本页条数少于 `page_size` 即是最后一页。
 - **楼层的 `desc` 排序只是把每一页倒过来排，页码仍是正序的页码**（`pn=1&desc` = 第 1 页倒排，不是末页）。帖子页的「倒序」要先问出 `totalPage`，从末页起往更早的页（`pn-1`）翻。站内链接的页码超出末页时，服务端回**末页的内容**但 `current_page` 仍回请求的页码，要按 `min(current_page, total_page)` 算。`has_prev` / `has_more` 在 desc 下也是按正序页码说的。（2026-12-08 实测）
-- 首页「热门」（`getHotThreads`）是**单页接口**：`all` 频道只回 4 条左右、`has_more` 恒为 false；响应里的分类页签 `hotThreadTabInfo` 后端还没透出。游客只有这一条流能看（推荐 / 关注都要登录）。
+- 首页「热门」（`getHotThreads`）是**单页接口**：`all` 频道只回 4 条左右、具体频道（服务端在 `hotThreadTabInfo` 里返回，已作为 `HotFeedPage.tabs` 透出）约 15–22 条、`has_more` 恒为 false。注意服务端下发的 `tab_code` 拼音本身与频道名错位（如「视频」对应 `changgeng`），前端必须原样传回服务端给的 `code` 而不要自造拼音。游客只有这一条流能看（推荐 / 关注都要登录）。
 - 「我在该吧的等级」取关注列表（`getFollowForums` 的 `level` / `exp`）；签到状态列表（`getTodaySignList`）的 `levelId` 是另一个含义的字段，不要拿它当等级。
 - 拉黑状态（`getBlackInfo`）各项**等于 1 才算禁止**（设置侧的取值是 1 = 禁止 / 2 = 允许），不要按非 0 判断。设置拉黑、关注 / 取关用户、举报提交：只实现了，未实测（不对真实用户做这类操作）。
 - 扫码登录：`qrLoginPoll` 是长轮询，无人扫码时约 30 秒才返回一次 `waiting`；前端拿到结果后等 `pollIntervalMs` 再发下一次，同一时间只发一个，并忽略已作废的旧二维码的轮询结果（重新取码 / 取消之后）。`qrLoginFinish` 只能成功调用一次。2026-12-08 用第二个账号完整走通过一次：取码 → 3 秒已扫码 → 8 秒已确认 → 换凭据 → 校验 → 写入会话；凭据里带 STOKEN。

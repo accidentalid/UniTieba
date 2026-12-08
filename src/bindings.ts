@@ -58,7 +58,7 @@ export const commands = {
 	/**  取首页「推荐」流。`page` 从 1 起；下拉刷新时 `refresh` 传 true。需要登录态才有内容。 */
 	getPersonalized: (page: number, refresh: boolean, options?: InvokeOptions) => typedError<FeedPage, ErrorPayload>(__TAURI_INVOKE("get_personalized", { page, refresh }, options)),
 	/**  取首页「热门」流。`tab_code` 为频道代码，传 null 表示全部（`all`）。 */
-	getHotThreads: (tabCode: string | null, options?: InvokeOptions) => typedError<FeedPage, ErrorPayload>(__TAURI_INVOKE("get_hot_threads", { tabCode }, options)),
+	getHotThreads: (tabCode: string | null, options?: InvokeOptions) => typedError<HotFeedPage, ErrorPayload>(__TAURI_INVOKE("get_hot_threads", { tabCode }, options)),
 	/**
 	 *  取关注流（关注的人发的帖 / 回复的帖）。需要登录态。
 	 * 
@@ -724,6 +724,21 @@ export type ForumSearchResult = {
 	exact: ForumSearchItem | null,
 	/**  模糊匹配列表。 */
 	fuzzy: ForumSearchItem[],
+};
+
+/**  首页「热门」流的一页：热帖列表 + 服务端下发的频道分类。 */
+export type HotFeedPage = {
+	page: FeedPagination,
+	items: FeedThread[],
+	tabs: HotTab[],
+};
+
+/**  热门流的频道分类（来自 `hot_thread_tab_info`）。 */
+export type HotTab = {
+	/**  频道代码（传回 `get_hot_threads` 的 `tabCode`，如 `"all"`、`"game"`）。 */
+	code: string,
+	/**  频道展示名（如 `"全部"`、`"游戏"`）。 */
+	name: string,
 };
 
 /**  一次图片上传的输入：原始字节 + 尺寸 + 水印选项。 */
@@ -1703,7 +1718,7 @@ export type MockCommandHandlers = {
     searchUsers: (args: { word: string }) => UserSearchResult | Promise<UserSearchResult>,
     searchSuggest: (args: { word: string }) => string[] | Promise<string[]>,
     getPersonalized: (args: { page: number; refresh: boolean }) => FeedPage | Promise<FeedPage>,
-    getHotThreads: (args: { tabCode: string | null }) => FeedPage | Promise<FeedPage>,
+    getHotThreads: (args: { tabCode: string | null }) => HotFeedPage | Promise<HotFeedPage>,
     getUserlike: (args: { pageTag: string; lastRequestUnix: number }) => UserLikePage | Promise<UserLikePage>,
     getTopicList: () => TopicItem[] | Promise<TopicItem[]>,
     getThreadBang: (args: { tabCode: string }) => FeedPage | Promise<FeedPage>,

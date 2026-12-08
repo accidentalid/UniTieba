@@ -12,6 +12,7 @@ import { call } from '../lib/api'
 import { commands, type FeedThread } from '../bindings'
 import { usePaged } from '../composables/usePaged'
 import { session } from '../stores/session'
+import { hotTabs, rememberHotTabs } from '../stores/explore'
 import { navigate, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal } from '../stores/ui'
 import { isThreadBlocked, settings } from '../stores/settings.ts'
@@ -35,8 +36,22 @@ const channel = computed(() => {
 })
 const channelModel = computed({
   get: () => channel.value,
-  set: (value: string) => navigate({ ...props.route, channel: value }, { tabId: props.tabId, replace: true })
+  set: (value: string) =>
+    navigate(
+      { ...props.route, channel: value, tab: value === 'hot' ? props.route.tab : undefined },
+      { tabId: props.tabId, replace: true }
+    )
 })
+
+const hotTab = computed(() => props.route.tab || 'all')
+const hotTabList = computed(() => [{ code: 'all', name: '全部' }, ...hotTabs.value])
+
+function selectHotTab(code: string) {
+  navigate(
+    { ...props.route, channel: 'hot', tab: code === 'all' ? undefined : code },
+    { tabId: props.tabId, replace: true }
+  )
+}
 
 /** 翻页游标：推荐流用页码；关注流用上一页带回的 pageTag 和请求时间戳。 */
 interface Cursor {
@@ -71,10 +86,14 @@ async function fetchPage(cursor: Cursor): Promise<Page> {
       requestUnix: data.page.requestUnix
     }
   }
-  const refresh = channel.value === 'recommended' && cursor.page === 1 && fresh
-  const data = await call(
-    channel.value === 'hot' ? commands.getHotThreads(null) : commands.getPersonalized(cursor.page, refresh)
-  )
+  if (channel.value === 'hot') {
+    const code = hotTab.value === 'all' ? null : hotTab.value
+    const data = await call(commands.getHotThreads(code))
+    rememberHotTabs(data.tabs)
+    return { ...empty, items: data.items, hasMore: data.page.hasMore }
+  }
+  const refresh = cursor.page === 1 && fresh
+  const data = await call(commands.getPersonalized(cursor.page, refresh))
   if (cursor.page === 1) fresh = false
   return { ...empty, items: data.items, hasMore: data.page.hasMore }
 }
@@ -135,6 +154,21 @@ const styleOpts = [
           </div>
         </div>
 
+        <div v-if="channel === 'hot' && hotTabs.length" class="hot-tabs" role="tablist" aria-label="热门频道">
+          <button
+            v-for="tab in hotTabList"
+            :key="tab.code"
+            class="chip hot-chip"
+            :class="{ 'is-on': hotTab === tab.code }"
+            type="button"
+            role="tab"
+            :aria-selected="hotTab === tab.code"
+            @click="selectHotTab(tab.code)"
+          >
+            {{ tab.name }}
+          </button>
+        </div>
+
         <ThreadCard v-for="card in visibleItems" :key="card.id" :card="card" :layout="settings.feedStyle" />
 
         <div v-if="needLogin" class="empty feed-state">
@@ -171,6 +205,27 @@ const styleOpts = [
 .home-head {
   align-items: center;
   padding-bottom: 14px;
+}
+.hot-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.hot-chip {
+  height: 28px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--stroke-strong);
+  font-size: var(--fs-xs);
+}
+.hot-chip:hover {
+  background: var(--bg-subtle);
+  color: var(--text-1);
+}
+.hot-chip.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
 }
 .feed-state {
   min-height: 320px;

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /* 帖子 / 楼中楼的正文：按内容碎片渲染。图片、视频单独成块排在文字后面，其余内联。 */
-import { computed, type PropType } from 'vue'
+import { computed, reactive, type PropType } from 'vue'
 import type { ContentFragment } from '../../bindings'
+import { emoticonUrl, registerEmoticon, splitTextEmoticons } from '../../lib/emoticons'
 import { openExternal, tiebaLinkRoute, type TiebaLink } from '../../lib/external'
 import MediaGrid from './MediaGrid.vue'
+import VideoPlayer from './VideoPlayer.vue'
 import { createTab, navigate, ws } from '../../stores/workspace.ts'
 
 type Block = Extract<ContentFragment, { type: 'image' } | { type: 'video' }>
@@ -16,6 +18,9 @@ const props = defineProps({
   noImage: { type: Boolean, default: false }
 })
 
+/** 本组件实例内加载失败的表情 URL，失败后退回 `[描述]` 文字。 */
+const failedEmojis = reactive(new Set<string>())
+
 const inline = computed(() =>
   props.contents.filter((item): item is Inline => item.type !== 'image' && item.type !== 'video')
 )
@@ -23,6 +28,12 @@ const images = computed(() =>
   props.contents.flatMap((item) => (item.type === 'image' ? [item.url960 || item.url720 || item.urlOrigin] : []))
 )
 const videos = computed(() => props.contents.filter((item): item is Video => item.type === 'video'))
+
+function emojiSrc(id: string, desc: string): string | null {
+  registerEmoticon(id, desc)
+  const url = emoticonUrl(id, desc)
+  return url && !failedEmojis.has(url) ? url : null
+}
 
 function openLink(item: Link, event: MouseEvent): void {
   const route: TiebaLink | null = tiebaLinkRoute(item.url)
@@ -39,9 +50,35 @@ function openLink(item: Link, event: MouseEvent): void {
   <div class="rich">
     <p v-if="inline.length" class="rich-text selectable">
       <template v-for="(item, i) in inline" :key="i">
-        <template v-if="item.type === 'text'">{{ item.text }}</template>
-        <!-- 表情图片表还没移植，先用 [描述] 占位 -->
-        <span v-else-if="item.type === 'emoji'" class="rich-emoji">[{{ item.desc || item.id }}]</span>
+        <template v-if="item.type === 'text'">
+          <template v-for="(piece, j) in splitTextEmoticons(item.text)" :key="j">
+            <template v-if="piece.type === 'text'">{{ piece.text }}</template>
+            <img
+              v-else-if="!failedEmojis.has(piece.url)"
+              class="rich-emoji"
+              :src="piece.url"
+              :alt="`[${piece.desc}]`"
+              :title="piece.desc"
+              loading="lazy"
+              draggable="false"
+              @error="failedEmojis.add(piece.url)"
+            />
+            <span v-else class="rich-emoji-fallback">[{{ piece.desc }}]</span>
+          </template>
+        </template>
+        <template v-else-if="item.type === 'emoji'">
+          <img
+            v-if="emojiSrc(item.id, item.desc)"
+            class="rich-emoji"
+            :src="emojiSrc(item.id, item.desc)!"
+            :alt="`[${item.desc || item.id}]`"
+            :title="item.desc || item.id"
+            loading="lazy"
+            draggable="false"
+            @error="failedEmojis.add(emojiSrc(item.id, item.desc)!)"
+          />
+          <span v-else class="rich-emoji-fallback">[{{ item.desc || item.id }}]</span>
+        </template>
         <span v-else-if="item.type === 'at'" class="rich-at">{{ item.text }}</span>
         <a
           v-else-if="item.type === 'link'"
@@ -58,15 +95,7 @@ function openLink(item: Link, event: MouseEvent): void {
       </template>
     </p>
     <MediaGrid v-if="!noImage && images.length" class="rich-media" :images="images" />
-    <video
-      v-for="video in videos"
-      :key="video.src"
-      class="rich-video"
-      :src="video.src"
-      :poster="video.coverSrc"
-      controls
-      preload="metadata"
-    ></video>
+    <VideoPlayer v-for="video in videos" :key="video.src" :video="video" :no-image="noImage" />
   </div>
 </template>
 
@@ -75,7 +104,7 @@ function openLink(item: Link, event: MouseEvent): void {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.rich-emoji,
+.rich-emoji-fallback,
 .rich-voice {
   color: var(--text-3);
 }
@@ -91,13 +120,5 @@ function openLink(item: Link, event: MouseEvent): void {
 }
 .rich-media {
   margin-top: 8px;
-}
-.rich-video {
-  display: block;
-  max-width: 100%;
-  max-height: 420px;
-  margin-top: 8px;
-  border-radius: var(--radius-md);
-  background: #000;
 }
 </style>

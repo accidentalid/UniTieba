@@ -51,7 +51,24 @@ async fn main() {
         Some("hot") => {
             let tab = args.get(1).map(String::as_str).unwrap_or("all");
             println!("== 热门流 hotThreadList tab_code={tab} ==");
-            print_feed_page(get_hot_threads(&client, &session, tab).await);
+            match get_hot_threads(&client, &session, tab).await {
+                Ok(hot) => {
+                    println!(
+                        "分类 ({}): {}",
+                        hot.tabs.len(),
+                        hot.tabs
+                            .iter()
+                            .map(|t| format!("{}({})", t.name, t.code))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                    print_feed_page(Ok(FeedPage {
+                        page: hot.page,
+                        items: hot.items,
+                    }));
+                }
+                Err(err) => println!("失败: {err}"),
+            }
         }
         Some("userlike") => {
             let page_tag = args.get(1).cloned().unwrap_or_default();

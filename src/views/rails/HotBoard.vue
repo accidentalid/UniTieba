@@ -34,7 +34,14 @@ watch(tab, (code) => loadThreadBang(code).catch(() => undefined))
       />
       <span class="grow">
         <span class="tag">{{ card.title || card.summary }}</span>
-        <span class="stat num">{{ card.forum.name }} · {{ formatCount(card.viewNum) }} 浏览</span>
+        <span class="stat num">
+          {{ card.forum.name }} ·
+          {{
+            card.viewNum > 0
+              ? `${formatCount(card.viewNum)} 浏览`
+              : `${formatCount(card.agreeNum)} 赞 · ${formatCount(card.replyNum)} 回复`
+          }}
+        </span>
       </span>
     </button>
   </section>

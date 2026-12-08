@@ -1,7 +1,15 @@
-/* 发现页数据：热议话题、帖子热榜。都是游客可读的单页接口，拉到一次就留着。 */
+/* 发现页数据：热议话题、帖子热榜、热门流频道分类。都是游客可读的单页接口，拉到一次就留着。 */
 import { reactive, shallowRef } from 'vue'
 import { call } from '../lib/api'
-import { commands, type BangForum, type FeedThread, type TopicItem } from '../bindings'
+import { commands, type BangForum, type FeedThread, type HotTab, type TopicItem } from '../bindings'
+
+/** 热门流服务端下发的频道分类（全部始终放第一位，由页面拼上）。 */
+export const hotTabs = shallowRef<HotTab[]>([])
+
+export function rememberHotTabs(tabs: HotTab[]): void {
+  if (!tabs.length) return
+  hotTabs.value = tabs.filter((t) => t.code && t.code !== 'all')
+}
 
 /** 帖子热榜的榜单代码（对照 Oolong `ThreadMeasure`：最多浏览 / 最多点赞）。 */
 export const BANG_TABS = [
