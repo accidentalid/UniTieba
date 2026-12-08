@@ -2,7 +2,7 @@
 
 use tauri::State;
 
-use super::call;
+use super::{call, call_as_user};
 use crate::AppState;
 use crate::api::discovery::fid;
 use crate::api::discovery::follow_forums::{self, FollowedForumsPage};
@@ -10,7 +10,7 @@ use crate::api::discovery::forum::{self, ForumDetail, ForumRef};
 use crate::api::discovery::search::{
     self, ForumSearchResult, SearchPage, SearchSort, ThreadSearchItem, UserSearchResult,
 };
-use crate::api::discovery::user::{self, UserContentPage, UserProfile};
+use crate::api::discovery::user::{self, UserContentPage, UserHome, UserListPage, UserProfile};
 use crate::error::{ErrorPayload, TiebaError};
 
 /// 查吧 id（fid）。公开接口，不带凭据。
@@ -36,6 +36,20 @@ pub async fn get_user_info(
     .await
 }
 
+/// 取用户主页资料：粉丝数 / 关注数 / 发帖数、等级、吧龄、简介、是否已关注等。
+/// 游客也可查（登录态会多出「我是否已关注对方」）。
+#[tauri::command]
+#[specta::specta]
+pub async fn get_user_profile(
+    state: State<'_, AppState>,
+    uid: i64,
+) -> Result<UserHome, ErrorPayload> {
+    call(&state, |client, session| {
+        Box::pin(user::get_user_profile(client, session, uid))
+    })
+    .await
+}
+
 /// 取用户发的主题帖列表（用户主页的「帖子」页签）。
 #[tauri::command]
 #[specta::specta]
@@ -51,6 +65,8 @@ pub async fn get_user_threads(
 }
 
 /// 取用户的回复列表（用户主页的「回复」页签）。
+///
+/// 只带 BDUSS 的会话下只有本人可见，查别人是空列表（见 `api::discovery::user`）。
 #[tauri::command]
 #[specta::specta]
 pub async fn get_user_posts(
@@ -61,6 +77,34 @@ pub async fn get_user_posts(
 ) -> Result<UserContentPage, ErrorPayload> {
     call(&state, |client, session| {
         Box::pin(user::get_user_posts(client, session, uid, page, page_size))
+    })
+    .await
+}
+
+/// 取某用户关注的人一页（`page` 从 1 起）。
+#[tauri::command]
+#[specta::specta]
+pub async fn get_followed_users(
+    state: State<'_, AppState>,
+    uid: i64,
+    page: u32,
+) -> Result<UserListPage, ErrorPayload> {
+    call(&state, |client, session| {
+        Box::pin(user::get_followed_users(client, session, uid, page))
+    })
+    .await
+}
+
+/// 取某用户的粉丝一页（`page` 从 1 起）。
+#[tauri::command]
+#[specta::specta]
+pub async fn get_fans(
+    state: State<'_, AppState>,
+    uid: i64,
+    page: u32,
+) -> Result<UserListPage, ErrorPayload> {
+    call(&state, |client, session| {
+        Box::pin(user::get_fans(client, session, uid, page))
     })
     .await
 }
@@ -97,7 +141,7 @@ pub async fn get_follow_forums(
     page: u32,
     page_size: u32,
 ) -> Result<FollowedForumsPage, ErrorPayload> {
-    call(&state, |client, session| {
+    call_as_user(&state, |client, session| {
         Box::pin(async move {
             let uid = session
                 .user

@@ -53,3 +53,29 @@
   `rich_abstract = 112`、`agree_num = 124`、`forum_info = 155`、`tab_name = 176`、
   `hot_num = 182`（并新增 `import "SimpleForum.proto"`）。
 - `SimpleForum.proto` 新增：`avatar = 4`。
+
+## 2026-12-08 新增：消息中心 proto（取自 Oolong，GPL-3.0）
+
+- 来源：[HuanCheng65/Oolong](https://github.com/HuanCheng65/Oolong) `core/network/src/main/proto/`，
+  为配合消息中心的「收到的赞」接口（`src/api/messages/agrees.rs`）而拷入。
+- 复制日期：2026-12-08。
+- 新增文件：
+  - `AgreeMeReqIdl.proto`（原 `AgreeMe/AgreeMeRequest.proto`）
+  - `AgreeMeResIdl.proto`（原 `AgreeMe/AgreeMeResponse.proto`）
+- 改动：去掉 `package` 行；`import "CommonRequest.proto"` 改为 `import "CommonReq.proto"`，
+  字段类型相应改为 `CommonReq`；`ThreadInfo` / `User` / `Post` / `Error` 用仓库已有的同名消息。
+  请求里只保留首版用得到的字段，响应原样誊写。
+- 新增消息名已核对，与既有 proto 的消息无重名。
+
+## 2026-12-08 补字段：ProfileReqIdl / User（取自 Oolong，GPL-3.0）
+
+- 来源：Oolong `core/network/src/main/proto/Profile/ProfileRequestData.proto` 与 `User.proto`，
+  按字段号誊写进 aiotieba 来源的同名文件（同一服务器消息，字段号一致）。
+- 用途：用户主页资料与「关注的人 / 粉丝」列表（`src/api/discovery/user.rs`）。
+- `ProfileReqIdl.proto` 新增：`friend_uid = 3`、`is_guest = 4`、`st_type = 5`、`rn = 7`、
+  `has_plist = 8`、`scr_w = 10`、`scr_h = 11`、`q_type = 12`、`scr_dip = 13`、
+  `is_from_usercenter = 14`、`history_forum_ids = 17`、`history_forum_names = 18`、
+  `need_usergrowth_task = 19`。
+- `User.proto` 新增：`has_concerned = 35`、`birthday_info = 96`、`new_god_data = 101`、
+  `bazhu_grade = 105`、`total_agree_num = 118`、`level_name = 125`
+  （及内嵌消息 `BirthdayInfo`、`NewGodInfo`、`BazhuSign`）。

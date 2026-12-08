@@ -3,8 +3,10 @@
 //! 用法（cargo run --example probe_thread_detail -- <子命令>）：
 //! - `smoke [吧名]`  默认子命令：threads 拿第一页第一个非置顶帖 → get_posts →
 //!   挑一个 reply_num > 0 的楼层调 get_comments
-//! - `posts <tid> [页码]`      直接拉帖子详情
+//! - `posts <tid> [页码]`      直接拉帖子详情（只打印前 5 楼）
 //! - `comments <tid> <pid> [页码]`  直接拉楼中楼
+//! - `find <tid> <pid>`        在帖子里定位一个 pid 是楼层还是楼中楼
+//!   （逐页扫楼层与楼中楼，用来核对消息类接口给的「对象类型」；大帖请求较多）
 //!
 //! 默认游客态；设了 `UNITIEBA_BDUSS_FILE`（仅调试构建生效）时先登录、以登录态运行。
 
@@ -18,7 +20,8 @@ use unitieba_lib::session::Session;
 
 fn usage() -> ! {
     eprintln!(
-        "用法: probe_thread_detail [smoke [吧名]] | posts <tid> [页码] | comments <tid> <pid> [页码]"
+        "用法: probe_thread_detail [smoke [吧名]] | posts <tid> [页码] | comments <tid> <pid> [页码] | \
+         find <tid> <pid>"
     );
     std::process::exit(2);
 }
@@ -101,6 +104,15 @@ async fn main() {
             };
             let page: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
             run_comments(&client, &session, tid, pid, page).await;
+        }
+        Some("find") => {
+            let (Ok(tid), Ok(pid)) = (
+                args.get(1).and_then(|s| s.parse::<i64>().ok()).ok_or(()),
+                args.get(2).and_then(|s| s.parse::<i64>().ok()).ok_or(()),
+            ) else {
+                usage()
+            };
+            run_find(&client, &session, tid, pid).await;
         }
         _ => {
             // `smoke [吧名]` 或默认冒烟；显式写了 "smoke" 时吧名取第 2 个参数
@@ -306,4 +318,68 @@ async fn run_comments(client: &ApiClient, session: &Session, tid: i64, pid: i64,
             std::process::exit(1);
         }
     }
+}
+
+/// 在帖子里定位一个 pid：是楼层，还是某个楼层下的楼中楼。
+async fn run_find(client: &ApiClient, session: &Session, tid: i64, pid: i64) {
+    let mut scanned_floors = 0usize;
+    for page in 1..=100u32 {
+        let detail =
+            match get_posts(client, session, tid, page, 30, PostSort::Asc, false, true).await {
+                Ok(detail) => detail,
+                Err(err) => {
+                    eprintln!("get_posts 第 {page} 页失败: {err}");
+                    std::process::exit(1);
+                }
+            };
+        if let Some(post) = detail.posts.iter().find(|post| post.id == pid) {
+            println!(
+                "pid {pid} 是楼层：第 {page} 页 {} 楼，楼中楼数 {}",
+                post.floor, post.reply_num
+            );
+            return;
+        }
+        scanned_floors += detail.posts.len();
+        for post in detail.posts.iter().filter(|post| post.reply_num > 0) {
+            for comment_page in 1..=100u32 {
+                let result = match get_comments(
+                    client,
+                    session,
+                    tid,
+                    post.id,
+                    comment_page,
+                    false,
+                    CommentSort::Asc,
+                )
+                .await
+                {
+                    Ok(result) => result,
+                    Err(err) => {
+                        eprintln!(
+                            "get_comments（楼层 {}）第 {comment_page} 页失败: {err}",
+                            post.id
+                        );
+                        break;
+                    }
+                };
+                if result.comments.iter().any(|comment| comment.id == pid) {
+                    println!(
+                        "pid {pid} 是楼中楼：父楼层 pid={}（{} 楼），楼中楼第 {comment_page} 页",
+                        post.id, post.floor
+                    );
+                    return;
+                }
+                if !result.page.has_more {
+                    break;
+                }
+            }
+        }
+        if !detail.page.has_more {
+            break;
+        }
+    }
+    println!(
+        "pid {pid} 不在 tid {tid} 的 {scanned_floors} 个楼层及其楼中楼里\
+         （可能已删除，或不在当前账号的可见范围）"
+    );
 }

@@ -5,14 +5,19 @@
 //! （仅调试构建、应用启动时生成）。命令统一返回 `Result<T, ErrorPayload>`，
 //! 前端拿到的是 `{ status: "ok", data } | { status: "error", error }`。
 //!
-//! 命令按接口分组放在同名子模块里（`thread_detail` / `discovery` / `feeds`），
-//! 命令体一律经 [`call`]：只做参数透传，不含业务逻辑。
+//! 命令按接口分组放在同名子模块里（`thread_detail` / `discovery` / `feeds` / `interact` / `messages` /
+//! `auth`），命令体一律经 [`call`]（游客也可调用）或 [`call_as_user`]（需要登录态），
+//! 只做参数透传，不含业务逻辑；例外是 `auth`：登录 / 登出要读写会话与凭据存储，
+//! 逻辑写在它自己的模块里。
 //!
 //! 新增命令的步骤：在对应子模块写一个带双重标注的异步函数 → 在 [`builder`] 登记 →
 //! 跑一次调试版应用重新生成 `src/bindings.ts`。
 
+mod auth;
 mod discovery;
 mod feeds;
+mod interact;
+mod messages;
 mod thread_detail;
 
 use std::future::Future;
@@ -42,8 +47,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             thread_detail::get_comments,
             discovery::get_fid,
             discovery::get_user_info,
+            discovery::get_user_profile,
             discovery::get_user_threads,
             discovery::get_user_posts,
+            discovery::get_followed_users,
+            discovery::get_fans,
             discovery::get_forum_detail,
             discovery::get_follow_forums,
             discovery::search_threads,
@@ -56,6 +64,31 @@ pub fn builder() -> Builder<tauri::Wry> {
             feeds::get_topic_list,
             feeds::get_thread_bang,
             feeds::get_forum_bang,
+            messages::get_agrees,
+            messages::get_ats,
+            messages::get_replys,
+            interact::agree,
+            interact::store_thread,
+            interact::unstore_thread,
+            interact::get_stored_threads,
+            interact::follow_forum,
+            interact::unfollow_forum,
+            interact::follow_user,
+            interact::unfollow_user,
+            interact::sign_forum,
+            interact::sign_forums,
+            interact::get_msign_quota,
+            interact::get_today_sign_list,
+            interact::set_blacklist,
+            interact::get_black_info,
+            interact::get_report_url,
+            auth::get_current_user,
+            auth::login_with_bduss,
+            auth::qr_login_start,
+            auth::qr_login_poll,
+            auth::qr_login_finish,
+            auth::qr_login_cancel,
+            auth::logout,
         ]);
     // 调试构建额外导出类型化的 mock 助手，供浏览器联调与前端测试使用
     #[cfg(debug_assertions)]
@@ -73,6 +106,24 @@ pub(crate) async fn call<T>(
     ) -> Pin<Box<dyn Future<Output = Result<T, TiebaError>> + Send + 'a>>,
 ) -> Result<T, ErrorPayload> {
     let session = state.session.read().await.clone();
+    run(&state.client, &session)
+        .await
+        .map_err(TiebaError::into_payload)
+}
+
+/// 需要登录态的命令的公共部分：游客直接返回 `unauthorized`，不白发一次请求，
+/// 前端也拿到比服务端的「用户未登录或登录失败」更稳定的错误类别；其余同 [`call`]。
+pub(crate) async fn call_as_user<T>(
+    state: &AppState,
+    run: impl for<'a> FnOnce(
+        &'a ApiClient,
+        &'a Session,
+    ) -> Pin<Box<dyn Future<Output = Result<T, TiebaError>> + Send + 'a>>,
+) -> Result<T, ErrorPayload> {
+    let session = state.session.read().await.clone();
+    if !session.is_logged_in() {
+        return Err(TiebaError::Unauthorized.into_payload());
+    }
     run(&state.client, &session)
         .await
         .map_err(TiebaError::into_payload)

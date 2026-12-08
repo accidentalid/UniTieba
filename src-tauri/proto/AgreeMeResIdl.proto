@@ -1,0 +1,33 @@
+// tbclient.AgreeMe.AgreeMeResIdl
+// 来源：Oolong core/network/src/main/proto/AgreeMe/AgreeMeResponse.proto（GPL-3.0），
+// 字段号照搬；ThreadInfo / User / Post / Error 复用本项目已有的 proto。
+syntax = "proto3";
+
+import "Error.proto";
+import "Post.proto";
+import "ThreadInfo.proto";
+import "User.proto";
+
+message AgreeMeResIdl {
+    Error error = 1;
+    message DataRes {
+        int32 has_more = 1;
+        // 一条点赞记录：某人赞了用户的某个主题帖的首楼或其中一层
+        message AgreeItem {
+            ThreadInfo thread_info = 1;
+            uint32 time = 4;
+            int32 is_del = 5;
+            // 1 主题帖里的楼层，2 楼中楼回复，3 主题帖
+            // （Oolong 注释：1 a post in the thread, 2 a reply inside a post；
+            //   aiotieba get_agrees 的映射：1 POST / 2 COMMENT / 3 THREAD）
+            int32 type = 6;
+            // 点赞记录 id，用于向前翻页
+            uint64 id = 7;
+            User agreeer = 8;
+            Post post_info = 9;
+            string target_scheme = 12;
+        }
+        repeated AgreeItem agree_list = 2;
+    }
+    DataRes data = 2;
+}

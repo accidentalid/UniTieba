@@ -30,26 +30,32 @@ src/                      前端（Vue 3，正从 JS 迁往 TS）
                          IpcProbe.vue（IPC 探针浮层，?ipc=1 打开）；生产构建会剔除
 tests/                    vitest 单元测试
 scripts/screenshot.mjs    多宽度截图联调台（Vite + playwright-core 驱动系统 Edge）
-src-tauri/                Rust 后端：所有贴吧 HTTP、protobuf 编解码、凭据存储
+  src-tauri/                Rust 后端：所有贴吧 HTTP、protobuf 编解码、凭据存储
   proto/                  贴吧协议 proto（取自 aiotieba，部分文件与字段取自 Oolong；来源见 proto/NOTICE.md）
   build.rs                用 protox + prost-build 把 proto 编译成 Rust（无需 protoc；proto/*.proto 自动收录）
-  src/http.rs             HTTP 客户端：五条通道（protobuf / App 表单 / App 主机网页签名表单 / hybrid-pc / web）
+  src/http.rs             HTTP 客户端：五条业务通道（protobuf / App 表单 / App 主机网页签名表单 / hybrid-pc / web）
+                          + 两条辅助通道（get_bytes 任意 URL 下载、passport 扫码登录）
   src/net.rs              非常量 URL 的安全校验 validate_url
   src/sign.rs             客户端签名
   src/const.rs            协议常量（主机名、客户端版本号、签名盐、UA）
-  src/session.rs          会话（凭据 / 本人信息 / tbs）与 CommonReq 构造
+  src/session.rs          会话（凭据 / 本人信息 / tbs）、CommonReq 构造、凭据进请求的几个助手（见「Rust 约定」）
   src/store.rs            凭据持久化（Windows 凭据管理器；联调可用只读 BDUSS 文件）
   src/error.rs            TiebaError 与发给前端的 ErrorPayload
   src/api/                接口层，按链路分组；每组的 mod.rs 放该组的 DTO
-    threads.rs login.rs   帖子列表、登录
+    threads.rs login.rs   帖子列表、BDUSS 登录（/c/s/login）
+    login_qr.rs           扫码登录（passport 通道；移植自 NeoTieba）
     thread_detail/        阅读链路：posts（楼层）、comments（楼中楼）、content（内容碎片）
-    discovery/            发现：fid、user、forum、follow_forums、search
+    discovery/            发现：fid、user（资料 / 关注 / 粉丝）、forum、follow_forums、search
     feeds/                首页信息流：personalized、hot、userlike（关注流）、topic_list、bang
-  src/commands.rs         Tauri 命令层：模块根 + 公共 call 助手 + collect_commands! 登记
-    commands/             命令按接口组分子模块（thread_detail / discovery / feeds），只做参数透传
+    interact/             写操作：agree、store、follow、sign、blacklist、report
+    messages/             消息中心：agrees、ats、replys、notify（仅编解码）
+    posting/              发帖（骨架，未实现）
+  src/commands.rs         Tauri 命令层：模块根 + 公共 call / call_as_user 助手 + collect_commands! 登记
+    commands/             命令按接口组分子模块（thread_detail / discovery / feeds / interact / messages / auth），只做参数透传
   src/probe_support.rs    探针共用：设了 UNITIEBA_BDUSS_FILE（仅调试构建）时返回登录态会话
   src/bin/probe.rs        通用探针（threads / fid / hybrid-search / url-check / login）
-  examples/probe_*.rs     分组冒烟探针：probe_thread_detail、probe_discovery、probe_feeds
+  examples/probe_*.rs     分组冒烟探针：probe_thread_detail、probe_discovery、probe_feeds、
+                          probe_interact、probe_messages、probe_login_qr
 ```
 
 ## 常用命令
@@ -68,10 +74,14 @@ cargo run --bin probe -- threads <吧名> [页码]                              
                           … | fid <吧名> | hybrid-search <词> | url-check <url>
                           … | login <BDUSS 文件路径>   （唯一带凭据的探针，不打印凭据）
 cargo run --example probe_thread_detail -- smoke [吧名] | posts <tid> [页] | comments <tid> <pid> [页]
+                          | find <tid> <pid>   在帖子里定位一个 pid 是楼层还是楼中楼（大帖请求较多）
 cargo run --example probe_discovery -- fid <吧名> | user <uid> | user-posts <uid> [页] | user-threads <uid> [页]
                           | forum <吧名或fid> | follow-forums | search <词> [页] | search-forum <词> | search-user <词> | sug <词>
 cargo run --example probe_feeds -- personalized [页] [refresh] | hot [tab] | userlike [pageTag] [lastRequestUnix]
                           | topiclist | bang thread|forum <tab>
+cargo run --example probe_messages -- agrees [lastAgreeId] [rn] | ats [页] | replys [页] | profile <uid> | follows <uid> [页] | fans <uid> [页]
+cargo run --example probe_interact -- <子命令>   写接口探针，每个子命令见文件头；动作 / 开关参数必填
+cargo run --example probe_login_qr -- start | poll   扫码登录取码与一次轮询（游客即可；poll 约 30 秒；走不完登录）
 # 以上探针设了 UNITIEBA_BDUSS_FILE（仅调试构建生效）后都会先登录、以登录态运行（推荐流、关注流、关注的吧需要登录）；
 # 应用启动也改读这个只读文件，否则默认从 Windows 凭据管理器读：
 UNITIEBA_BDUSS_FILE=%USERPROFILE%\.unitieba\bduss.txt pnpm tauri dev
@@ -85,7 +95,7 @@ codegraph sync          # 代码有较大改动后同步索引
 
 ## 硬性规则
 
-1. **凭据**：BDUSS / STOKEN / tbs 等同于登录态。不得写进代码、日志、测试夹具、文档或提交。联调用的 BDUSS 放在仓库外的 `%USERPROFILE%\.unitieba\bduss.txt`（或已 gitignore 的 `.secrets/`），代码只从该路径读取。日志必须脱敏；`reqwest::Error` 带完整 URL，转成 `TiebaError` 时会自动去掉 URL，不要绕过。凭据在 Rust 里只经 `session::Credentials` 流转：它的 `Debug` 是手写的脱敏实现（只显示长度），不要改回派生；新凭据必须过 `validate_bduss` / `Credentials::new` 的格式校验；单测只用假值和 `MemoryStore`，不碰真实凭据存储。子代理不得读取上述凭据路径。
+1. **凭据**：BDUSS / STOKEN / tbs 等同于登录态，扫码登录过程中的一次性凭据与二维码 `sign` 同理。不得写进代码、日志、测试夹具、文档或提交。联调用的 BDUSS 放在仓库外的 `%USERPROFILE%\.unitieba\bduss.txt`（或已 gitignore 的 `.secrets/`），代码只从该路径读取。日志必须脱敏；`reqwest::Error` 带完整 URL，转成 `TiebaError` 时会自动去掉 URL，不要绕过。凭据在 Rust 里只经 `session::Credentials` 流转：它的 `Debug` 是手写的脱敏实现（只显示长度），不要改回派生；新凭据必须过 `validate_bduss` / `Credentials::new` 的格式校验；单测只用假值和 `MemoryStore`，不碰真实凭据存储。子代理不得读取上述凭据路径。passport 通道（`http.rs::passport_get`）的查询串里有凭据，日志只记 label，绝不记路径与查询串。
 2. **URL 校验**：Rust 侧发起的任何**非常量** URL 请求（下载图片/视频、二维码图、`checkurl` 解包等）必须先过 `net::validate_url`：只允许 http/https，拒绝 localhost、环回、私有、保留地址。客户端只跟随“同协议 + 同主机”的重定向；唯一的例外是 web 通道里服务端把游客请求从 https 引到 http（带凭据的请求一律拒绝降级）。前端打开外链只放行 http/https（及 mailto）。
 3. **所有贴吧 HTTP 在 Rust**：webview 不直接调贴吧接口，只直连图片/视频 CDN。
 4. **许可证与移植**：可以从 aiotieba（Unlicense）、Oolong（GPL-3.0）、NeoTieba（GPL-3.0，且仅非商业）、TiebaDesktop（MIT）移植或借鉴，并在文件头注明来源；**不得**从 tbclient.protobuf、eazy-tieba（均无许可证）拷贝文件——缺口按字段号等“事实”自行誊写。**接口优先直接移植参考库的现成实现**（请求字段、解析逻辑照搬，只做语言适配），不要自己从协议一点点推导：每个移植的接口在探针里调通一次即可，只有本项目独有的功能才需要自行探索和测试。多个代理并行移植时，每个代理只写自己那一组目录（`api/<组>/`、对应的 `examples/probe_<组>.rs` 和新增的 proto 文件）；`api/mod.rs`、`lib.rs`、`commands.rs` 与 `commands/`、`proto/NOTICE.md` 这类共享文件由主代理改。
@@ -103,7 +113,10 @@ codegraph sync          # 代码有较大改动后同步索引
 - 所有 protobuf 接口的公共参数都用 `Session::common_req(version)` 构造（游客 BDUSS 为空串），不要手写 `CommonReq`。
 - App 表单通道的 `error_code` 可能是数字也可能是数字字符串，用 `check_app_error` 判断，不要自己 `as_i64`；hybrid / web 通道的 JSON 用 `check_json_error`（同时认 `error_code` 与 `no` 两种形态）。
 - Cookie 不走 cookie jar：hybrid / web 通道按主机用 `cookie_header` 构造，BDUSS 只发给 `baidu.com` 子域，STOKEN 只发给 `tieba.baidu.com`。不需要登录态的公开接口（如查 fid）传 `None`，不要顺手带上凭据。
-- 命令层（`src/commands.rs` 与 `src/commands/`）：每个命令同时标 `#[tauri::command]` 与 `#[specta::specta]`，登记进 `collect_commands!`，返回 `Result<T, ErrorPayload>`；给前端的 DTO 派生 `specta::Type` 并保持 `serde(rename_all = "camelCase")`。命令体一律经 `commands::call` 调接口，闭包里用到 `String` 参数时必须写成 `Box::pin(async move { … })` 把参数移进 future（借用命令参数会报 E0597）。`src/bindings.ts` 是调试版应用启动时导出的生成文件，不要手改，也不要让 prettier / ESLint 检查它；增删命令或改 DTO 后要启动一次调试版应用重新导出。
+- 命令层（`src/commands.rs` 与 `src/commands/`）：每个命令同时标 `#[tauri::command]` 与 `#[specta::specta]`，登记进 `collect_commands!`，返回 `Result<T, ErrorPayload>`；给前端的 DTO 派生 `specta::Type` 并保持 `serde(rename_all = "camelCase")`（入参枚举的**变体内字段**不继承外层的 `rename_all`，要给变体单独加）。命令体一律经 `commands::call`（游客可调）或 `commands::call_as_user`（需要登录态，游客直接得到 `unauthorized`）调接口，闭包里用到 `String` 参数时必须写成 `Box::pin(async move { … })` 把参数移进 future（借用命令参数会报 E0597）。`src/bindings.ts` 是调试版应用启动时导出的生成文件，不要手改，也不要让 prettier / ESLint 检查它；增删命令或改 DTO 后要启动一次调试版应用重新导出。
+- 凭据进请求只经 `Session` 的助手，接口里不要自己拼 `BDUSS`：protobuf 用 `common_req(version)` / `common_req_with_stoken(version)`，App 表单用 `cred_form()` 与 `tbs_form()`。STOKEN 只发给 `tieba.baidu.com`，所以 `tiebac.baidu.com` 上的接口只有把凭据放进表单（`cred_form`）时才会带上 STOKEN，走 Cookie 的（`app_web_form`）只带 BDUSS。登录态下查「我是否已关注」这类字段的接口必须带凭据，否则恒为未关注。
+- 列表类接口：列表为空串是正常的空页；但列表键与分页键**都不存在**的响应按 `TiebaError::Decode` 报错，不要当成空页（登录过期、风控页会被显示成「没有内容」）。
+- 对象类型这类枚举值原值透传（DTO 的 `kind`），含义写在字段注释里，不要想当然：「收到的赞」是 1 楼层 / 2 楼中楼 / 3 主题帖，「@ 我的」是 1 主题帖 / 2 楼层 / 3 楼中楼（两者 2026-12-08 都用真实数据核对过，`probe_thread_detail find` 可以定位一个 pid 是楼层还是楼中楼）。
 - 前端处理命令结果必须经 `lib/ipc.ts` 的 `toErrorPayload`：真实运行时里没走到命令体的失败（参数反序列化失败、命令不存在）是以**字符串**落在 error 位的，生成的绑定不会把它们抛成 `Error`（浏览器里的 mock 后端抛的是 `Error`，测不出来）。
 - 客户端版本号是接口协议的一部分：`get_threads` 用 `LEGACY_VERSION`，其余接口用 `LATEST_VERSION`。接口返回「错误码 0 + 空列表」时先怀疑版本号和可见范围，再怀疑解析——照搬的参考库也可能过时（`/c/u/feed/userpost` 带 aiotieba 配的旧版本号 `"8"` 现在一律返回空）。
 
@@ -114,6 +127,12 @@ codegraph sync          # 代码有较大改动后同步索引
 - 关注流（`get_userlike`）的条目有两种：「关注的人发了新帖」（`post` 为 null）和「在某帖回了一层」（`post` 有值）。翻页带上一页的 `pageTag` / `requestUnix`。
 - 推荐 / 热门流里的缩略图是带时效的地址，不要持久化。
 - 用户回复列表（`getUserPosts`）在只带 BDUSS 的会话下只有本人可见，查别人是空列表：非本人账号不要展示「回复」页签。
+- 关注 / 粉丝列表（`getFollowedUsers` / `getFans`）：每页条数由服务端定（关注 20 条、粉丝 100 条），按 `hasMore` 翻页。**部分账号的列表对他人不可见**：主页的关注 / 粉丝计数非零，列表却是正常空页（游客、登录态一致；2026-12-08 实测 8 人里 3 人如此），查自己正常。前端遇到「计数大于 0 但列表为空」按「无法查看」提示，不要显示成「还没有关注任何人」。
+- **一键签到（`signForums`）不限制范围**：`forumIds` 传什么都不影响结果，服务端会给该账号**全部关注的吧**签到，且不可撤销。前端必须在用户明确确认「将给所有关注的吧签到」后才能调用；只签一个吧用 `signForum`。`refusal` 只在一个吧都没签成时才有值，有吧签成就按成功处理。
+- **点赞（`agree`）尚未实测通过**：只带 BDUSS 的会话下服务端一律回 `3280004 您操作的太频繁了`，原因未定位（见 `api/interact/agree.rs` 模块注释列出的差异），拿到 STOKEN 后复测。另外 aiotieba 的文档警告这个接口「高频调用会导致发帖秒删」：前端要对点赞 / 取消点赞节流，不要连点连发，也不要拿真实账号反复实测。
+- 收藏列表没有 `has_more`：本页条数少于 `page_size` 即是最后一页。
+- 拉黑状态（`getBlackInfo`）各项**等于 1 才算禁止**（设置侧的取值是 1 = 禁止 / 2 = 允许），不要按非 0 判断。设置拉黑、关注 / 取关用户、举报提交：只实现了，未实测（不对真实用户做这类操作）。
+- 扫码登录：`qrLoginPoll` 是长轮询，无人扫码时约 30 秒才返回一次 `waiting`；前端拿到结果后等 `pollIntervalMs` 再发下一次，同一时间只发一个，并忽略已作废的旧二维码的轮询结果（重新取码 / 取消之后）。`qrLoginFinish` 只能成功调用一次。完整登录需要用户拿手机扫码，只验证到「等待扫码」。
 
 ## codegraph
 

@@ -25,10 +25,23 @@ export const commands = {
 	getFid: (fname: string, options?: InvokeOptions) => typedError<number, ErrorPayload>(__TAURI_INVOKE("get_fid", { fname }, options)),
 	/**  取用户基本信息。 */
 	getUserInfo: (uid: number, options?: InvokeOptions) => typedError<UserProfile, ErrorPayload>(__TAURI_INVOKE("get_user_info", { uid }, options)),
+	/**
+	 *  取用户主页资料：粉丝数 / 关注数 / 发帖数、等级、吧龄、简介、是否已关注等。
+	 *  游客也可查（登录态会多出「我是否已关注对方」）。
+	 */
+	getUserProfile: (uid: number, options?: InvokeOptions) => typedError<UserHome, ErrorPayload>(__TAURI_INVOKE("get_user_profile", { uid }, options)),
 	/**  取用户发的主题帖列表（用户主页的「帖子」页签）。 */
 	getUserThreads: (uid: number, page: number, options?: InvokeOptions) => typedError<UserContentPage, ErrorPayload>(__TAURI_INVOKE("get_user_threads", { uid, page }, options)),
-	/**  取用户的回复列表（用户主页的「回复」页签）。 */
+	/**
+	 *  取用户的回复列表（用户主页的「回复」页签）。
+	 * 
+	 *  只带 BDUSS 的会话下只有本人可见，查别人是空列表（见 `api::discovery::user`）。
+	 */
 	getUserPosts: (uid: number, page: number, pageSize: number, options?: InvokeOptions) => typedError<UserContentPage, ErrorPayload>(__TAURI_INVOKE("get_user_posts", { uid, page, pageSize }, options)),
+	/**  取某用户关注的人一页（`page` 从 1 起）。 */
+	getFollowedUsers: (uid: number, page: number, options?: InvokeOptions) => typedError<UserListPage, ErrorPayload>(__TAURI_INVOKE("get_followed_users", { uid, page }, options)),
+	/**  取某用户的粉丝一页（`page` 从 1 起）。 */
+	getFans: (uid: number, page: number, options?: InvokeOptions) => typedError<UserListPage, ErrorPayload>(__TAURI_INVOKE("get_fans", { uid, page }, options)),
 	/**  取吧详情（吧页头部）。`fid` 与 `fname` 至少给一个，`fid` 优先。 */
 	getForumDetail: (fname: string | null, fid: number | null, options?: InvokeOptions) => typedError<ForumDetail, ErrorPayload>(__TAURI_INVOKE("get_forum_detail", { fname, fid }, options)),
 	/**  取当前登录账号关注的吧。游客态返回 `unauthorized`。 */
@@ -58,9 +71,197 @@ export const commands = {
 	getThreadBang: (tabCode: string, options?: InvokeOptions) => typedError<FeedPage, ErrorPayload>(__TAURI_INVOKE("get_thread_bang", { tabCode }, options)),
 	/**  取吧热榜。`tab_code` 为榜单代码（如 `forum_like_num`）。 */
 	getForumBang: (tabCode: string, options?: InvokeOptions) => typedError<BangForum[], ErrorPayload>(__TAURI_INVOKE("get_forum_bang", { tabCode }, options)),
+	/**  收到的赞一页。游标翻页：`last_agree_id` 传上一页末条的 id，首次传 0。 */
+	getAgrees: (lastAgreeId: number, rn: number, options?: InvokeOptions) => typedError<AgreesPage, ErrorPayload>(__TAURI_INVOKE("get_agrees", { lastAgreeId, rn }, options)),
+	/**  @ 我的一页（`page` 从 1 起）。 */
+	getAts: (page: number, options?: InvokeOptions) => typedError<AtsPage, ErrorPayload>(__TAURI_INVOKE("get_ats", { page }, options)),
+	/**  回复我的一页（`page` 从 1 起）。 */
+	getReplys: (page: number, options?: InvokeOptions) => typedError<RepliesPage, ErrorPayload>(__TAURI_INVOKE("get_replys", { page }, options)),
+	/**  点赞 / 踩 / 撤销。`target` 指明主题帖（用首楼 pid）、楼层或楼中楼。 */
+	agree: (target: AgreeTarget, action: AgreeAction, options?: InvokeOptions) => typedError<AgreeResult, ErrorPayload>(__TAURI_INVOKE("agree", { target, action }, options)),
+	/**  收藏帖子（主题帖传首楼 pid）。 */
+	storeThread: (threadId: number, postId: number, options?: InvokeOptions) => typedError<WriteResult, ErrorPayload>(__TAURI_INVOKE("store_thread", { threadId, postId }, options)),
+	/**  取消收藏帖子。`forum_id` 为帖子所属吧 id，不知道时传 null。 */
+	unstoreThread: (threadId: number, forumId: number | null, options?: InvokeOptions) => typedError<WriteResult, ErrorPayload>(__TAURI_INVOKE("unstore_thread", { threadId, forumId }, options)),
+	/**  收藏列表一页。`offset` 从 0 起。 */
+	getStoredThreads: (offset: number, pageSize: number, options?: InvokeOptions) => typedError<StoredThreadsPage, ErrorPayload>(__TAURI_INVOKE("get_stored_threads", { offset, pageSize }, options)),
+	/**  关注吧。 */
+	followForum: (fid: number, options?: InvokeOptions) => typedError<WriteResult, ErrorPayload>(__TAURI_INVOKE("follow_forum", { fid }, options)),
+	/**  取消关注吧。 */
+	unfollowForum: (fid: number, options?: InvokeOptions) => typedError<WriteResult, ErrorPayload>(__TAURI_INVOKE("unfollow_forum", { fid }, options)),
+	/**  关注用户（按 portrait 标识）。 */
+	followUser: (portrait: string, options?: InvokeOptions) => typedError<WriteResult, ErrorPayload>(__TAURI_INVOKE("follow_user", { portrait }, options)),
+	/**  取消关注用户（按 portrait 标识）。 */
+	unfollowUser: (portrait: string, options?: InvokeOptions) => typedError<WriteResult, ErrorPayload>(__TAURI_INVOKE("unfollow_user", { portrait }, options)),
+	/**  单个吧签到。 */
+	signForum: (fid: number, fname: string, options?: InvokeOptions) => typedError<SignForumResult, ErrorPayload>(__TAURI_INVOKE("sign_forum", { fid, fname }, options)),
+	/**
+	 *  一键签到。
+	 * 
+	 *  注意：`forum_ids` **不限制范围**——服务端会给该账号全部关注的吧签到
+	 *  （见 `api::interact::sign::sign_forums` 的注释）。前端必须在用户明确确认后才能调用。
+	 */
+	signForums: (forumIds: number[], options?: InvokeOptions) => typedError<MSignResult, ErrorPayload>(__TAURI_INVOKE("sign_forums", { forumIds }, options)),
+	/**  一键签到的配额（覆盖的最低等级与最多吧数）。 */
+	getMsignQuota: (options?: InvokeOptions) => typedError<MSignQuota, ErrorPayload>(__TAURI_INVOKE("get_msign_quota", undefined, options)),
+	/**  关注的吧今天的签到状态一页（`page` 从 1 起）。 */
+	getTodaySignList: (page: number, pageSize: number, options?: InvokeOptions) => typedError<SignStatusPage, ErrorPayload>(__TAURI_INVOKE("get_today_sign_list", { page, pageSize }, options)),
+	/**  拉黑 / 取消拉黑用户：三项权限全为 false 即取消拉黑。 */
+	setBlacklist: (uid: number, permissions: BlacklistPermissions, options?: InvokeOptions) => typedError<WriteResult, ErrorPayload>(__TAURI_INVOKE("set_blacklist", { uid, permissions }, options)),
+	/**  查询对某位用户的拉黑设置。 */
+	getBlackInfo: (uid: number, options?: InvokeOptions) => typedError<BlacklistPermissions, ErrorPayload>(__TAURI_INVOKE("get_black_info", { uid }, options)),
+	/**  举报入口：服务端为举报某一层（`pid`）准备的网页地址。 */
+	getReportUrl: (pid: number, options?: InvokeOptions) => typedError<ReportInfo, ErrorPayload>(__TAURI_INVOKE("get_report_url", { pid }, options)),
+	/**  当前登录的账号；游客为 null。 */
+	getCurrentUser: (options?: InvokeOptions) => typedError<SelfInfo | null, ErrorPayload>(__TAURI_INVOKE("get_current_user", undefined, options)),
+	/**  用 BDUSS 登录：校验凭据并取回本人信息与 tbs。错误信息不回显 BDUSS。 */
+	loginWithBduss: (bduss: string, options?: InvokeOptions) => typedError<LoginOutcome, ErrorPayload>(__TAURI_INVOKE("login_with_bduss", { bduss }, options)),
+	/**
+	 *  开始扫码登录：返回二维码图片与建议的轮询间隔。轮询状态留在 Rust 侧；
+	 *  重新调用会作废上一次的二维码。
+	 */
+	qrLoginStart: (options?: InvokeOptions) => typedError<QrLoginView, ErrorPayload>(__TAURI_INVOKE("qr_login_start", undefined, options)),
+	/**
+	 *  轮询一次扫码状态。无人扫码时这次调用会挂到服务端的长轮询窗口结束（约 30 秒）才返回，
+	 *  前端拿到结果后等 `pollIntervalMs` 再发起下一次；同一时间只发一个轮询。
+	 */
+	qrLoginPoll: (options?: InvokeOptions) => typedError<QrStatus, ErrorPayload>(__TAURI_INVOKE("qr_login_poll", undefined, options)),
+	/**
+	 *  用户在手机上确认后，用一次性凭据换取正式凭据并登录。
+	 *  一次性凭据用后即弃：这条命令只能成功调用一次，之后再调会报「没有进行中的扫码登录」。
+	 */
+	qrLoginFinish: (options?: InvokeOptions) => typedError<LoginOutcome, ErrorPayload>(__TAURI_INVOKE("qr_login_finish", undefined, options)),
+	/**  取消进行中的扫码登录（关闭登录框时调用）：作废轮询状态。 */
+	qrLoginCancel: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("qr_login_cancel", undefined, options)),
+	/**
+	 *  退出登录：清空会话，并清除凭据存储里的凭据。
+	 * 
+	 *  返回是否已从凭据存储清除：false 表示会话已退出，但存储里的凭据没删掉
+	 *  （开发期的只读 BDUSS 文件，或系统凭据管理器出错），重启后可能仍是登录态。
+	 */
+	logout: (options?: InvokeOptions) => typedError<boolean, ErrorPayload>(__TAURI_INVOKE("logout", undefined, options)),
 };
 
 /* Types */
+/**
+ *  点赞动作。语义对照 aiotieba `agree` 与 Oolong `opAgree`：`agree_type` 2 赞 / 5 踩，
+ *  `op_type` "0" 执行 / "1" 撤销，撤销沿用被撤销那个动作的类型（见 `agree.rs` 模块注释）。
+ */
+export type AgreeAction = 
+/**  赞。 */
+"like" | 
+/**  踩。 */
+"dislike" | 
+/**  撤销已点的赞。 */
+"undo" | 
+/**  撤销已点的踩。 */
+"undoDislike";
+
+/**  一条收到的赞。 */
+export type AgreeItem = {
+	/**  点赞记录 id（向前翻页的游标）。 */
+	id: number,
+	/**  点赞的人。 */
+	user: UserBrief,
+	/**  被赞内容所在的主题帖（吧、帖子、标题）。 */
+	thread: MessageThreadRef,
+	/**  被赞的楼层 / 楼中楼（点赞对象是主题帖首楼时为 null）。 */
+	post: MessageQuotePost | null,
+	/**
+	 *  被赞对象类型：1 主题帖里的楼层 / 2 楼中楼回复 / 3 主题帖（首楼）；未知为 0
+	 *  （Oolong：1 a post in the thread, 2 a reply inside a post；aiotieba：1 POST / 2 COMMENT / 3 THREAD）。
+	 */
+	kind: number,
+	/**  点赞时间（Unix 秒）。 */
+	createTime: number,
+	/**  被赞内容是否已被删除。 */
+	isDel: boolean,
+	/**  跳转 scheme（服务端给的落地页地址，可能为空）。 */
+	targetScheme: string,
+};
+
+/**  点赞响应中有用字段（对照 Oolong `AgreeService.kt::AgreeResponse`，不猜其他字段）。 */
+export type AgreeResult = {
+	/**  操作后该内容的累计赞成数（服务端以字符串下发，这里转成数字）。 */
+	score: number,
+	/**  是否本次是该用户对此内容第一次点赞（`is_first_agree == "1"`）。 */
+	isFirstAgree: boolean,
+};
+
+/**
+ *  点赞 / 踩的目标内容。
+ * 
+ *  `obj_type` 取值对照 TiebaDesktop `OpAgreeObjectType`：1 楼层 / 2 楼中楼 / 3 主题帖；
+ *  主题帖的 `post_id` 按参考库要求传首楼 pid。
+ *  线上形态是外部标签：`{ "thread": { "threadId": …, "firstFloorPid": … } }` 等。
+ */
+export type AgreeTarget = 
+/**  主题帖（`obj_type=3`，`post_id` 用首楼 pid）。 */
+({ thread: {
+	/**  主题帖 id。 */
+	threadId: number,
+	/**  首楼 pid。 */
+	firstFloorPid: number,
+} }) & { comment?: never; floor?: never } | 
+/**  主题下的楼层回复（`obj_type=1`）。 */
+({ floor: {
+	/**  主题帖 id。 */
+	threadId: number,
+	/**  楼层 pid。 */
+	postId: number,
+} }) & { comment?: never; thread?: never } | 
+/**  楼中楼回复（`obj_type=2`）。 */
+({ comment: {
+	/**  主题帖 id。 */
+	threadId: number,
+	/**  楼中楼 pid。 */
+	postId: number,
+} }) & { floor?: never; thread?: never };
+
+/**  收到的赞页。 */
+export type AgreesPage = {
+	/**  是否还有更早的记录（只能向前翻页）。 */
+	hasMore: boolean,
+	/**  本页条目（按时间从新到旧）。 */
+	items: AgreeItem[],
+};
+
+/**  一条 @ 我的消息。 */
+export type AtItem = {
+	/**  @ 消息的预览文本（服务端拼好的 `content`）。 */
+	text: string,
+	/**  @ 所在的主题帖（吧、帖子、标题）。 */
+	thread: MessageThreadRef,
+	/**  包含这条 @ 的那一层的 id。 */
+	postId: number,
+	/**  @ 你的人。 */
+	user: UserBrief,
+	/**  被回复的父级楼层（你在其中被 @；无父级楼层时为 null）。 */
+	quotePost: MessageQuotePost | null,
+	/**  所在主题帖的首楼（被引用的帖子正文）。 */
+	quoteThread: MessageQuoteThread | null,
+	/**
+	 *  帖子对象类型，aiotieba `ContentType` 的原值：1 主题帖 / 2 楼层 / 3 楼中楼；未知为 0。
+	 *  注意与「收到的赞」的 `kind` 取值含义不同。
+	 *  2026-12-08 实测：取 2 的条目都定位为帖内楼层；取 3 的条目都带父楼层（帖子已删，未能逐条定位）。
+	 */
+	kind: number,
+	/**  时间（Unix 秒）。 */
+	createTime: number,
+};
+
+/**  @ 我的页。 */
+export type AtsPage = {
+	/**  当前页码。 */
+	currentPage: number,
+	/**  是否有后继页。 */
+	hasMore: boolean,
+	/**  是否有前驱页。 */
+	hasPrev: boolean,
+	/**  本页条目。 */
+	items: AtItem[],
+};
+
 /**  吧热榜的一条。 */
 export type BangForum = {
 	/**  吧 id（fid）。 */
@@ -73,6 +274,20 @@ export type BangForum = {
 	members: number,
 	/**  上榜理由（如「昨日新增关注 xxx」）。 */
 	score: string,
+};
+
+/**
+ *  拉黑范围：对被拉黑用户分别禁止关注 / 互动 / 私信
+ *  （对照 aiotieba `enums.BlacklistType` 的 FOLLOW / INTERACT / CHAT 三个位）。
+ *  全部为 `false` 即取消拉黑。
+ */
+export type BlacklistPermissions = {
+	/**  禁止对方关注我。 */
+	follow: boolean,
+	/**  禁止对方与我互动（回复 / 点赞等）。 */
+	interact: boolean,
+	/**  禁止对方给我发私信。 */
+	chat: boolean,
 };
 
 /**  楼中楼（一条回复楼层的回复）。 */
@@ -409,6 +624,16 @@ export type ForumInfo = {
 	name: string,
 };
 
+/**  单吧内的等级信息（对照 Oolong `SignResponse.LevelInfo`）。 */
+export type ForumLevelInfo = {
+	/**  等级 id。 */
+	id: number,
+	/**  等级名称（头衔）。 */
+	name: string,
+	/**  该等级所需经验。 */
+	score: number,
+};
+
 /**  吧搜索结果条目。 */
 export type ForumSearchItem = {
 	/**  吧 id。 */
@@ -437,6 +662,121 @@ export type ForumSearchResult = {
 	exact: ForumSearchItem | null,
 	/**  模糊匹配列表。 */
 	fuzzy: ForumSearchItem[],
+};
+
+/**  关注 / 粉丝列表里的一个用户（对应 Oolong `ListedUser`）。 */
+export type ListedUser = {
+	/**  用户 id。 */
+	id: number,
+	/**  用户名。 */
+	name: string,
+	/**  昵称（与用户名相同时置空，对照 Oolong 的映射）。 */
+	nickName: string,
+	/**  头像 portrait 标识。 */
+	portrait: string,
+	/**  简介（服务端默认占位句会置空，对照 Oolong 的映射）。 */
+	intro: string,
+	/**  查看者是否已关注该用户（has_concerned）。 */
+	followed: boolean,
+};
+
+/**  登录结果：本人信息 + 凭据是否已持久化。 */
+export type LoginOutcome = {
+	/**  本人用户信息。 */
+	user: SelfInfo,
+	/**
+	 *  凭据是否已写进凭据存储。开发期用只读 BDUSS 文件（`UNITIEBA_BDUSS_FILE`）时恒为 false：
+	 *  会话已生效，但重启后读回的仍是文件里的那个账号；正式版走 Windows 凭据管理器。
+	 */
+	persisted: boolean,
+};
+
+/**  一键签到里单个吧的结果（对照 Oolong `MSignResponse.ForumResult`）。 */
+export type MSignForumResult = {
+	/**  吧 id。 */
+	forumId: number,
+	/**  吧名。 */
+	forumName: string,
+	/**  本次是否签到成功。 */
+	signed: boolean,
+	/**  连续签到天数。 */
+	signDayCount: number,
+	/**  签到后当前经验。 */
+	curScore: number,
+	/**  该吧签到失败的服务端错误码（成功时为空）。 */
+	errorNo: number | null,
+	/**  该吧签到失败的用户可读信息（usermsg / errmsg 取第一个非空者）。 */
+	errorMessage: string | null,
+};
+
+/**
+ *  一键签到的用户配额（对照 Oolong `SignService.kt::ForumListResponse`，
+ *  接口 `c/f/forum/getforumlist` 只返回这两个覆盖范围字段）。
+ */
+export type MSignQuota = {
+	/**  一键签到覆盖的最低吧内等级。 */
+	level: number,
+	/**  一键签到最多覆盖多少个吧。 */
+	maxForums: number,
+};
+
+/**
+ *  一键签到整体结果（对照 Oolong `MSignResponse`）。
+ * 
+ *  整体被拒（超时、资格不足等）时不作为错误抛出，而是把服务端给的用户可读
+ *  文案放进 [`MSignResult::refusal`]（Oolong 的处理方式，便于前端直接展示）。
+ *  注意：只有服务端用 `error_code == 0` 表达拒绝时才会走到这里；非 0 的 `error_code`
+ *  会先被通道抛成业务错误。
+ */
+export type MSignResult = {
+	/**  服务端是否要求弹确认框（"1" 为是）。 */
+	showDialog: boolean,
+	/**  签到公告文案。 */
+	signNotice: string | null,
+	/**  错过签到时段的提示文案。 */
+	timeoutNotice: string | null,
+	/**  每个吧的签到结果。 */
+	results: MSignForumResult[],
+	/**
+	 *  一个吧都没签成时服务端给出的原因（error.usermsg / sign_notice / error.errmsg
+	 *  取第一个非空者）；只要有吧签成就为空。
+	 */
+	refusal: string | null,
+};
+
+/**  消息条目里「被回复 / 被 @ 的那一层」：楼层 id + 被引用内容 + 其作者。 */
+export type MessageQuotePost = {
+	/**  被引用楼层 id。 */
+	postId: number,
+	/**  被引用楼层的文本（已去掉「回复 @xx：」引用头）。 */
+	text: string,
+	/**
+	 *  被引用楼层作者。「收到的赞」里恒为 null：被赞的是本人自己的楼层，
+	 *  接口下发的楼层信息里没有作者资料，前端不需要展示。
+	 */
+	user: UserBrief | null,
+};
+
+/**  消息条目里「所在主题帖正文」：帖子 id + 首楼文本 + 帖子作者。 */
+export type MessageQuoteThread = {
+	/**  主题帖 id。 */
+	threadId: number,
+	/**  首楼文本（已去掉「回复 @xx：」引用头）。 */
+	text: string,
+	/**  主题帖作者。 */
+	author: UserBrief | null,
+};
+
+/**  消息条目里「所在主题帖」的定位信息（哪个吧的哪个帖子）。 */
+export type MessageThreadRef = {
+	/**  所在吧 id。 */
+	forumId: number,
+	/**  所在吧名。 */
+	forumName: string,
+	/**  所在主题帖 id。 */
+	threadId: number,
+	/**  所在主题帖标题（服务端没给时为空）。 */
+	title: string,
 };
 
 /**  分页信息。 */
@@ -513,6 +853,73 @@ export type PostsPageInfo = {
 	hasPrev: boolean,
 };
 
+/**  前端展示用的二维码视图。轮询所需的 `sign` / token / Cookie 留在 Rust 侧，不下发。 */
+export type QrLoginView = {
+	/**  二维码图片的 PNG 字节（前端转 Blob 或 data URL 展示）。 */
+	imagePng: number[],
+	/**  二维码预计有效秒数，超时后应重新调用 `qr_start` 换新码。 */
+	validSecs: number,
+	/**  建议的轮询间隔毫秒。 */
+	pollIntervalMs: number,
+};
+
+/**  轮询一次 unicast 的结果。 */
+export type QrStatus = 
+/**  尚无人扫码。 */
+"waiting" | 
+/**  已扫码，等待用户在手机上确认。 */
+"scanned" | 
+/**  用户已确认；一次性凭据已存入轮询状态，可调用 `qr_finish` 换取正式凭据。 */
+"confirmed" | 
+/**
+ *  服务端报告二维码已失效（channel 无效，实测 `errno -1` 立即返回），需要重新 `qr_start`。
+ *  整体有效时长仍以 `valid_secs` 为准，超时由调用方刷新。
+ */
+"expired";
+
+/**  回复我的页。 */
+export type RepliesPage = {
+	/**  当前页码。 */
+	currentPage: number,
+	/**  是否有后继页。 */
+	hasMore: boolean,
+	/**  是否有前驱页。 */
+	hasPrev: boolean,
+	/**  本页条目。 */
+	items: ReplyItem[],
+};
+
+/**  一条回复我的消息。 */
+export type ReplyItem = {
+	/**  回复内容的文本（取 new_floor_info 最后一层的文本碎片，保留「@某人： 」头）。 */
+	text: string,
+	/**  所在吧名。 */
+	forumName: string,
+	/**  所在主题帖 id。 */
+	threadId: number,
+	/**  回复你的那一层 id。 */
+	postId: number,
+	/**  回复你的人。 */
+	user: UserBrief,
+	/**  被回复的父级楼层（直接回复主题帖楼层时为 null）。 */
+	quotePost: MessageQuotePost | null,
+	/**  所在主题帖的首楼（被回复的帖子正文）。 */
+	quoteThread: MessageQuoteThread | null,
+	/**  是否楼中楼（is_floor：1 楼中楼回复 / 0 直接回在帖内楼层）。 */
+	isFloor: boolean,
+	/**  回复时间（Unix 秒）。 */
+	createTime: number,
+};
+
+/**
+ *  举报入口信息（对照 Oolong `ThreadService.kt::CheckReportResponse`：
+ *  服务端为这次举报准备的网页地址）。
+ */
+export type ReportInfo = {
+	/**  举报页地址（需在应用内 / 外部浏览器打开）。 */
+	url: string,
+};
+
 /**  搜索作者信息。 */
 export type SearchAuthor = {
 	/**  用户 id（按最早排序时服务端可能不给，为 0）。 */
@@ -555,6 +962,107 @@ export type SearchSort =
 "newest" | 
 /**  最早。 */
 "oldest";
+
+/**  登录后拿到的本人用户信息。 */
+export type SelfInfo = {
+	/**  用户 id。 */
+	uid: number,
+	/**  用户名。 */
+	name: string,
+	/**  头像 portrait 标识（拼接 `https://himg.bdimg.com/sys/portrait/item/{portrait}.jpg` 使用）。 */
+	portrait: string,
+};
+
+/**  单吧签到结果（对照 Oolong `SignService.kt::SignResponse.user_info`）。 */
+export type SignForumResult = {
+	/**  用户 id。 */
+	userId: number,
+	/**  今天是否已签到（签到成功后服务端回 "1"）。 */
+	isSignIn: boolean,
+	/**  连续签到天数。 */
+	contSignNum: number,
+	/**  本吧签到排名。 */
+	userSignRank: number,
+	/**  签到时间（Unix 秒）。 */
+	signTime: number,
+	/**  本次签到获得的经验值（0 表示没有获得，如重复签到）。 */
+	signBonusPoint: number,
+	/**  当前头衔名称。 */
+	levelName: string,
+	/**  升到下一级所需经验。 */
+	levelupScore: number,
+	/**  吧内各等级的经验对照表。 */
+	levelList: ForumLevelInfo[],
+};
+
+/**
+ *  关注列表里单个吧今天的签到状态（对照 Oolong `ForumGuideResponse.LikeForum`，
+ *  接口 `c/f/forum/forumGuide`）。
+ */
+export type SignStatusForum = {
+	/**  吧 id。 */
+	forumId: number,
+	/**  吧名。 */
+	forumName: string,
+	/**  用户在该吧的等级。 */
+	levelId: number,
+	/**  今天是否已签到。 */
+	signedToday: boolean,
+	/**  吧头像地址。 */
+	avatar: string,
+};
+
+/**  今天各吧签到状态列表的一页（`page_no` / `res_num` 分页）。 */
+export type SignStatusPage = {
+	/**  本页的关注吧及签到状态。 */
+	forums: SignStatusForum[],
+	/**  是否还有下一页。 */
+	hasMore: boolean,
+};
+
+/**  收藏列表里的单个帖子卡片（对照 Oolong `ThreadStoreResponse.StoredThread`）。 */
+export type StoredThread = {
+	/**  主题帖 id。 */
+	threadId: number,
+	/**  标题。 */
+	title: string,
+	/**  所属吧名。 */
+	forumName: string,
+	/**  楼主信息。 */
+	author: StoredThreadAuthor,
+	/**  原帖是否已被删除（"1" 为已删）。 */
+	isDeleted: boolean,
+	/**  最新回复的 pid。 */
+	maxPid: number,
+	/**  上次读到位置对应的 pid（未读起点）。 */
+	markPid: number,
+	/**  最新回复所在楼层号。 */
+	postNo: number,
+	/**  mark 之后的新回复数。 */
+	newPostCount: number,
+};
+
+/**  收藏列表里的作者信息（对照 Oolong `ThreadStoreResponse.Author`）。 */
+export type StoredThreadAuthor = {
+	/**  楼主 uid。 */
+	uid: number,
+	/**  用户名。 */
+	name: string,
+	/**  展示名（吧友昵称，可为空）。 */
+	nameShow: string,
+	/**  portrait 标识（拼接头像 URL 用）。 */
+	portrait: string,
+};
+
+/**
+ *  收藏列表一页（offset / rn 分页，下一页 offset = 当前 offset + rn）。
+ * 
+ *  响应没有 `has_more`（Oolong 也没有）：本页条数少于 `page_size` 即是最后一页。
+ */
+export type StoredThreadsPage = {
+	/**  本页收藏的帖子。 */
+	items: StoredThread[],
+};
 
 /**  主题帖摘要（最小归一化结构，完整 DTO 以后再设计）。 */
 export type ThreadBrief = {
@@ -769,6 +1277,61 @@ export type UserContentPage = {
 	items: UserContentItem[],
 };
 
+/**
+ *  用户主页资料（`get_user_profile`）。
+ * 
+ *  统计与生日、大神、吧主等字段一一对应 Oolong `toUserProfile` 的映射；
+ *  等级取 `level_id` / `level_name`（参考库的映射没带等级名，这里一并给出）。
+ */
+export type UserHome = {
+	/**  用户 id。 */
+	id: number,
+	/**  用户名（可能为空）。 */
+	name: string,
+	/**  昵称（与服务端一致，未区分时为空串）。 */
+	nickName: string,
+	/**  头像 portrait 标识。 */
+	portrait: string,
+	/**  简介。 */
+	intro: string,
+	/**  性别：0 未知 / 1 男 / 2 女。 */
+	sex: number,
+	/**  贴吧 uid 字符串（可能为空）。 */
+	tiebaUid: string,
+	/**  ip 归属地（可能为空）。 */
+	ipLocation: string,
+	/**  吧龄展示文本。 */
+	tbAge: string,
+	/**  用户等级。 */
+	levelId: number,
+	/**  等级名（可能为空）。 */
+	levelName: string,
+	/**  关注数（concern_num）。 */
+	followCount: number,
+	/**  粉丝数（fans_num）。 */
+	fanCount: number,
+	/**  获赞总数（total_agree_num）。 */
+	agreeCount: number,
+	/**  主题帖数（thread_num）。 */
+	threadCount: number,
+	/**  回复数（post_num）。 */
+	postCount: number,
+	/**  关注的吧数（my_like_num）。 */
+	forumCount: number,
+	/**  查看者是否已关注该用户（has_concerned）。 */
+	followed: boolean,
+	/**  吧主头衔描述（bazhu_grade.desc，无则为空）。 */
+	bazhuTitle: string,
+	/**  大神领域（new_god_data.field_name，仅 status 非 0 时有效）。 */
+	godField: string,
+	/**  生日（Unix 秒；未公开为 0）。 */
+	birthdayTime: number,
+	/**  是否公开生日。 */
+	birthdayShown: boolean,
+	/**  同响应里带出的「最近发帖」列表（协议的 post_list）。 */
+	recentPosts: UserContentItem[],
+};
+
 /**  关注流的一条：所在帖子 + 关注的人在这一帖里的那一层（如有）。 */
 export type UserLikeItem = {
 	/**  所在帖子。 */
@@ -802,6 +1365,14 @@ export type UserLikePost = {
 	authorAvatar: string,
 	/**  回复时间（Unix 秒）。 */
 	time: number,
+};
+
+/**  关注 / 粉丝列表页。 */
+export type UserListPage = {
+	/**  是否还有下一页。 */
+	hasMore: boolean,
+	/**  本页条目。 */
+	items: ListedUser[],
 };
 
 /**
@@ -849,6 +1420,12 @@ export type UserSearchResult = {
 	fuzzy: UserSearchItem[],
 };
 
+/**
+ *  写操作通用结果：参考库（aiotieba `BoolResponse`、Oolong 的 `JsonObject` 响应）
+ *  均不解析这类接口响应体里的业务字段，成功与否由错误码判定。
+ */
+export type WriteResult = Record<string, never>;
+
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {
     try {
@@ -868,8 +1445,11 @@ export type MockCommandHandlers = {
     getComments: (args: { tid: number; pid: number; page: number; isComment: boolean; sort: CommentSort }) => CommentPage | Promise<CommentPage>,
     getFid: (args: { fname: string }) => number | Promise<number>,
     getUserInfo: (args: { uid: number }) => UserProfile | Promise<UserProfile>,
+    getUserProfile: (args: { uid: number }) => UserHome | Promise<UserHome>,
     getUserThreads: (args: { uid: number; page: number }) => UserContentPage | Promise<UserContentPage>,
     getUserPosts: (args: { uid: number; page: number; pageSize: number }) => UserContentPage | Promise<UserContentPage>,
+    getFollowedUsers: (args: { uid: number; page: number }) => UserListPage | Promise<UserListPage>,
+    getFans: (args: { uid: number; page: number }) => UserListPage | Promise<UserListPage>,
     getForumDetail: (args: { fname: string | null; fid: number | null }) => ForumDetail | Promise<ForumDetail>,
     getFollowForums: (args: { page: number; pageSize: number }) => FollowedForumsPage | Promise<FollowedForumsPage>,
     searchThreads: (args: { word: string; page: number; pageSize: number; sort: SearchSort }) => SearchPage<ThreadSearchItem> | Promise<SearchPage<ThreadSearchItem>>,
@@ -882,6 +1462,31 @@ export type MockCommandHandlers = {
     getTopicList: () => TopicItem[] | Promise<TopicItem[]>,
     getThreadBang: (args: { tabCode: string }) => FeedPage | Promise<FeedPage>,
     getForumBang: (args: { tabCode: string }) => BangForum[] | Promise<BangForum[]>,
+    getAgrees: (args: { lastAgreeId: number; rn: number }) => AgreesPage | Promise<AgreesPage>,
+    getAts: (args: { page: number }) => AtsPage | Promise<AtsPage>,
+    getReplys: (args: { page: number }) => RepliesPage | Promise<RepliesPage>,
+    agree: (args: { target: AgreeTarget; action: AgreeAction }) => AgreeResult | Promise<AgreeResult>,
+    storeThread: (args: { threadId: number; postId: number }) => WriteResult | Promise<WriteResult>,
+    unstoreThread: (args: { threadId: number; forumId: number | null }) => WriteResult | Promise<WriteResult>,
+    getStoredThreads: (args: { offset: number; pageSize: number }) => StoredThreadsPage | Promise<StoredThreadsPage>,
+    followForum: (args: { fid: number }) => WriteResult | Promise<WriteResult>,
+    unfollowForum: (args: { fid: number }) => WriteResult | Promise<WriteResult>,
+    followUser: (args: { portrait: string }) => WriteResult | Promise<WriteResult>,
+    unfollowUser: (args: { portrait: string }) => WriteResult | Promise<WriteResult>,
+    signForum: (args: { fid: number; fname: string }) => SignForumResult | Promise<SignForumResult>,
+    signForums: (args: { forumIds: number[] }) => MSignResult | Promise<MSignResult>,
+    getMsignQuota: () => MSignQuota | Promise<MSignQuota>,
+    getTodaySignList: (args: { page: number; pageSize: number }) => SignStatusPage | Promise<SignStatusPage>,
+    setBlacklist: (args: { uid: number; permissions: BlacklistPermissions }) => WriteResult | Promise<WriteResult>,
+    getBlackInfo: (args: { uid: number }) => BlacklistPermissions | Promise<BlacklistPermissions>,
+    getReportUrl: (args: { pid: number }) => ReportInfo | Promise<ReportInfo>,
+    getCurrentUser: () => SelfInfo | null | Promise<SelfInfo | null>,
+    loginWithBduss: (args: { bduss: string }) => LoginOutcome | Promise<LoginOutcome>,
+    qrLoginStart: () => QrLoginView | Promise<QrLoginView>,
+    qrLoginPoll: () => QrStatus | Promise<QrStatus>,
+    qrLoginFinish: () => LoginOutcome | Promise<LoginOutcome>,
+    qrLoginCancel: () => null | Promise<null>,
+    logout: () => boolean | Promise<boolean>,
 };
 
 /**
@@ -913,8 +1518,11 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_comments": return mockCommandHandler(mockHandlers.getComments, "get_comments", args);
             case "get_fid": return mockCommandHandler(mockHandlers.getFid, "get_fid", args);
             case "get_user_info": return mockCommandHandler(mockHandlers.getUserInfo, "get_user_info", args);
+            case "get_user_profile": return mockCommandHandler(mockHandlers.getUserProfile, "get_user_profile", args);
             case "get_user_threads": return mockCommandHandler(mockHandlers.getUserThreads, "get_user_threads", args);
             case "get_user_posts": return mockCommandHandler(mockHandlers.getUserPosts, "get_user_posts", args);
+            case "get_followed_users": return mockCommandHandler(mockHandlers.getFollowedUsers, "get_followed_users", args);
+            case "get_fans": return mockCommandHandler(mockHandlers.getFans, "get_fans", args);
             case "get_forum_detail": return mockCommandHandler(mockHandlers.getForumDetail, "get_forum_detail", args);
             case "get_follow_forums": return mockCommandHandler(mockHandlers.getFollowForums, "get_follow_forums", args);
             case "search_threads": return mockCommandHandler(mockHandlers.searchThreads, "search_threads", args);
@@ -927,6 +1535,31 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_topic_list": return mockCommandHandler(mockHandlers.getTopicList, "get_topic_list", args);
             case "get_thread_bang": return mockCommandHandler(mockHandlers.getThreadBang, "get_thread_bang", args);
             case "get_forum_bang": return mockCommandHandler(mockHandlers.getForumBang, "get_forum_bang", args);
+            case "get_agrees": return mockCommandHandler(mockHandlers.getAgrees, "get_agrees", args);
+            case "get_ats": return mockCommandHandler(mockHandlers.getAts, "get_ats", args);
+            case "get_replys": return mockCommandHandler(mockHandlers.getReplys, "get_replys", args);
+            case "agree": return mockCommandHandler(mockHandlers.agree, "agree", args);
+            case "store_thread": return mockCommandHandler(mockHandlers.storeThread, "store_thread", args);
+            case "unstore_thread": return mockCommandHandler(mockHandlers.unstoreThread, "unstore_thread", args);
+            case "get_stored_threads": return mockCommandHandler(mockHandlers.getStoredThreads, "get_stored_threads", args);
+            case "follow_forum": return mockCommandHandler(mockHandlers.followForum, "follow_forum", args);
+            case "unfollow_forum": return mockCommandHandler(mockHandlers.unfollowForum, "unfollow_forum", args);
+            case "follow_user": return mockCommandHandler(mockHandlers.followUser, "follow_user", args);
+            case "unfollow_user": return mockCommandHandler(mockHandlers.unfollowUser, "unfollow_user", args);
+            case "sign_forum": return mockCommandHandler(mockHandlers.signForum, "sign_forum", args);
+            case "sign_forums": return mockCommandHandler(mockHandlers.signForums, "sign_forums", args);
+            case "get_msign_quota": return mockCommandHandler(mockHandlers.getMsignQuota, "get_msign_quota", args);
+            case "get_today_sign_list": return mockCommandHandler(mockHandlers.getTodaySignList, "get_today_sign_list", args);
+            case "set_blacklist": return mockCommandHandler(mockHandlers.setBlacklist, "set_blacklist", args);
+            case "get_black_info": return mockCommandHandler(mockHandlers.getBlackInfo, "get_black_info", args);
+            case "get_report_url": return mockCommandHandler(mockHandlers.getReportUrl, "get_report_url", args);
+            case "get_current_user": return mockCommandHandler(mockHandlers.getCurrentUser, "get_current_user", args);
+            case "login_with_bduss": return mockCommandHandler(mockHandlers.loginWithBduss, "login_with_bduss", args);
+            case "qr_login_start": return mockCommandHandler(mockHandlers.qrLoginStart, "qr_login_start", args);
+            case "qr_login_poll": return mockCommandHandler(mockHandlers.qrLoginPoll, "qr_login_poll", args);
+            case "qr_login_finish": return mockCommandHandler(mockHandlers.qrLoginFinish, "qr_login_finish", args);
+            case "qr_login_cancel": return mockCommandHandler(mockHandlers.qrLoginCancel, "qr_login_cancel", args);
+            case "logout": return mockCommandHandler(mockHandlers.logout, "logout", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

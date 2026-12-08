@@ -1,4 +1,6 @@
-//! 贴吧 HTTP 客户端：protobuf、App 表单、App 主机网页签名表单、hybrid/pc、web 五条通道。
+//! 贴吧 HTTP 客户端：protobuf、App 表单、App 主机网页签名表单、hybrid/pc、web 五条业务通道，
+//! 外加两条辅助通道：任意 URL 的字节下载（[`ApiClient::get_bytes`]）与 passport 通道
+//! （[`ApiClient::passport_get`]，只供扫码登录使用）。
 //!
 //! 请求构造与响应解析拆成纯函数便于单测；发送函数只管发出去并解析 JSON。
 //! 日志只记录路径、cmd、字节数，绝不输出 BDUSS / STOKEN / tbs 等凭据。
@@ -17,15 +19,17 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use reqwest::Response;
-use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION, REFERER};
+use reqwest::header::{
+    ACCEPT, CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION, REFERER, SET_COOKIE,
+};
 use reqwest::redirect::Policy;
 use serde_json::Value;
 use url::Url;
 use url::form_urlencoded::Serializer;
 
 use crate::consts::{
-    APP_BASE_HOST, CLIENT_TYPE_ANDROID, CLIENT_TYPE_PC, LATEST_VERSION, PC_SALT, USER_AGENT,
-    WEB_BASE_HOST,
+    APP_BASE_HOST, CLIENT_TYPE_ANDROID, CLIENT_TYPE_PC, LATEST_VERSION, PASSPORT_HOST, PC_SALT,
+    USER_AGENT, WEB_BASE_HOST,
 };
 use crate::error::TiebaError;
 use crate::net;
@@ -241,6 +245,44 @@ impl ApiClient {
         Ok(bytes)
     }
 
+    /// passport 通道：`passport.baidu.com` 常量主机上的 GET，只供扫码登录使用。
+    ///
+    /// `path_and_query` 以单个 `/` 开头，主机固定；`label` 只用于日志——**绝不记录路径与查询串**，
+    /// 因为换取凭据那一步的查询串里有 BDUSS。原样返回响应文本与全部 `Set-Cookie`，不做业务判断。
+    /// `timeout` 为 `Some` 时覆盖客户端的默认总超时（长轮询需要等得更久）。
+    pub async fn passport_get(
+        &self,
+        path_and_query: &str,
+        cookie: &[(String, String)],
+        label: &str,
+        timeout: Option<Duration>,
+    ) -> Result<PassportResponse, TiebaError> {
+        let url = passport_url(path_and_query)?;
+        log::debug!("passport 请求 {label}");
+        let mut request = self
+            .client
+            .get(url)
+            .header(REFERER, "https://tieba.baidu.com/")
+            .header(ACCEPT, "*/*");
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
+        if let Some(cookie) = passport_cookie(cookie)? {
+            request = request.header(COOKIE, cookie);
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        let set_cookies = response
+            .headers()
+            .get_all(SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok().map(str::to_owned))
+            .collect();
+        let text = String::from_utf8_lossy(&read_body(response).await?).into_owned();
+        log::debug!("passport 响应 {label} {status} {} 字符", text.len());
+        Ok(PassportResponse { text, set_cookies })
+    }
+
     /// POST urlencoded 表单并解析 JSON 响应，只管发送与解析，不管签名与补参。
     async fn post_form(
         &self,
@@ -352,6 +394,42 @@ fn app_url(path: &str) -> Result<Url, TiebaError> {
 /// hybrid / web 通道主机 + 路径（`tieba.baidu.com`）。
 fn web_url(path: &str) -> Result<Url, TiebaError> {
     api_url(WEB_BASE_HOST, path)
+}
+
+/// passport 通道主机 + 路径（`passport.baidu.com`，含查询串）。
+fn passport_url(path_and_query: &str) -> Result<Url, TiebaError> {
+    api_url(PASSPORT_HOST, path_and_query)
+}
+
+/// passport 通道的响应：正文文本与全部 `Set-Cookie`（原样，未解析）。
+pub struct PassportResponse {
+    /// 响应正文。
+    pub text: String,
+    /// 每个响应的 `Set-Cookie` 头各一项。
+    pub set_cookies: Vec<String>,
+}
+
+/// 把 Cookie 名值对拼成 passport 通道的请求头：每一段都必须是「可见 ASCII 且不含
+/// `;` `"` `\\` `,`」的 token，防止分隔符与控制字符混进头部。空列表返回 `None`（不带 Cookie 头）。
+pub fn passport_cookie(pairs: &[(String, String)]) -> Result<Option<String>, TiebaError> {
+    if pairs.is_empty() {
+        return Ok(None);
+    }
+    let mut parts = Vec::with_capacity(pairs.len());
+    for (name, value) in pairs {
+        if !is_cookie_token(name) || !is_cookie_token(value) {
+            return Err(TiebaError::InvalidInput("Cookie 名值不合法".to_owned()));
+        }
+        parts.push(format!("{name}={value}"));
+    }
+    Ok(Some(parts.join("; ")))
+}
+
+/// 是否是可以原样放进 Cookie 头的 token（非空、可见 ASCII、不含 Cookie 分隔符）。
+fn is_cookie_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b';' | b'"' | b'\\' | b','))
 }
 
 /// 检查 App 表单通道 JSON 响应里的业务错误码。
@@ -849,6 +927,49 @@ mod tests {
         assert_eq!(url.host_str(), Some("tiebac.baidu.com"));
         let url = web_url("/f/commit/share/fnameShareApi").expect("url");
         assert_eq!(url.host_str(), Some("tieba.baidu.com"));
+    }
+
+    /// passport 通道：主机固定为 passport.baidu.com，路径与查询串原样保留，换主机被拒。
+    #[test]
+    fn passport通道主机固定且允许查询串() {
+        let url = passport_url("/v2/api/getqrcode?lp=pc&qrloginfrom=p").expect("url");
+        assert_eq!(url.host_str(), Some("passport.baidu.com"));
+        assert_eq!(url.query(), Some("lp=pc&qrloginfrom=p"));
+        assert!(passport_url("https://evil.example/x").is_err());
+        assert!(passport_url("//evil.example/x").is_err());
+    }
+
+    /// Cookie 头由成对的合法 token 拼出；分隔符、控制字符、非 ASCII、空值一律拒绝。
+    #[test]
+    fn passport_cookie只接受合法token() {
+        let pairs = vec![
+            ("BAIDUID".to_owned(), "ABCDEF12:FG=1".to_owned()),
+            ("token".to_owned(), "abc-123".to_owned()),
+        ];
+        assert_eq!(
+            passport_cookie(&pairs).unwrap().as_deref(),
+            Some("BAIDUID=ABCDEF12:FG=1; token=abc-123")
+        );
+        assert_eq!(passport_cookie(&[]).unwrap(), None);
+        for bad in [
+            "a;b".to_owned(),
+            "a\"b".to_owned(),
+            "a\\b".to_owned(),
+            "a,b".to_owned(),
+            "a b".to_owned(),
+            "a\nb".to_owned(),
+            "中文".to_owned(),
+            String::new(),
+        ] {
+            assert!(
+                passport_cookie(&[("k".to_owned(), bad.clone())]).is_err(),
+                "{bad:?}"
+            );
+            assert!(
+                passport_cookie(&[(bad.clone(), "v".to_owned())]).is_err(),
+                "{bad:?}"
+            );
+        }
     }
 
     /// 带凭据请求的任何错误路径，错误文本都不得含 BDUSS / STOKEN 值。

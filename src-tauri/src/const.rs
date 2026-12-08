@@ -8,6 +8,9 @@ pub const APP_BASE_HOST: &str = "tiebac.baidu.com";
 /// 网页端主机名。
 pub const WEB_BASE_HOST: &str = "tieba.baidu.com";
 
+/// 百度账号登录域主机名（扫码登录）。
+pub const PASSPORT_HOST: &str = "passport.baidu.com";
+
 /// 最新客户端版本号，大部分接口使用。
 pub const LATEST_VERSION: &str = "22.15.1.0";
 

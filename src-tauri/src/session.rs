@@ -62,7 +62,8 @@ impl fmt::Debug for Credentials {
 }
 
 /// 登录后拿到的本人用户信息。
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct SelfInfo {
     /// 用户 id。
     pub uid: i64,
@@ -116,6 +117,45 @@ impl Session {
         self.creds = None;
         self.user = None;
         self.tbs = None;
+    }
+
+    /// App 表单通道的凭据表单字段：登录态带 `BDUSS`（有 `STOKEN` 也带），游客返回空
+    /// （对照 Oolong `CommonParams.form` 的会话段与 TiebaDesktop 的凭据字段）。
+    /// 凭据进表单只走这一处，各接口不要自己拼。
+    pub(crate) fn cred_form(&self) -> Vec<(String, String)> {
+        let Some(creds) = self.creds.as_ref() else {
+            return Vec::new();
+        };
+        let mut pairs = vec![("BDUSS".to_owned(), creds.bduss().to_owned())];
+        if let Some(stoken) = creds.stoken() {
+            pairs.push(("stoken".to_owned(), stoken.to_owned()));
+        }
+        pairs
+    }
+
+    /// 登录态的 `tbs` 表单字段（写操作需要）；游客或尚未拿到 tbs 时为空。
+    pub(crate) fn tbs_form(&self) -> Vec<(String, String)> {
+        self.tbs
+            .as_ref()
+            .map(|tbs| vec![("tbs".to_owned(), tbs.clone())])
+            .unwrap_or_default()
+    }
+
+    /// 登录态已校验出的 uid 的字符串形式；游客或尚未校验时为 `None`。
+    pub(crate) fn uid_str(&self) -> Option<String> {
+        self.user.as_ref().map(|user| user.uid.to_string())
+    }
+
+    /// 带 `stoken` 的公共参数（有 STOKEN 时才带）。
+    ///
+    /// 对照 Oolong `CommonParams.stokenField`：它把 stoken 作为独立部件发送，
+    /// 本项目的 protobuf 通道只有一个部件，所以放进 `common.stoken`（与 TiebaDesktop 一致）。
+    pub(crate) fn common_req_with_stoken(&self, version: &str) -> tb::CommonReq {
+        let mut common = self.common_req(version);
+        if let Some(stoken) = self.creds.as_ref().and_then(Credentials::stoken) {
+            common.stoken = stoken.to_owned();
+        }
+        common
     }
 }
 
@@ -230,6 +270,56 @@ mod tests {
         assert!(session.creds.is_none() && session.user.is_none() && session.tbs.is_none());
         assert!(!session.is_logged_in());
         assert!(session.common_req("1.0").bduss.is_empty());
+    }
+
+    /// 表单凭据 / tbs / uid 三个助手：登录态齐全，游客全空。
+    #[test]
+    fn 表单助手按会话取值() {
+        let session = Session {
+            creds: Some(super::test_support::fake_creds()),
+            user: Some(SelfInfo {
+                uid: 42,
+                name: "tester".to_owned(),
+                portrait: "p".to_owned(),
+            }),
+            tbs: Some("FAKE_TBS_FOR_TEST".to_owned()),
+        };
+        assert_eq!(
+            session.cred_form(),
+            vec![
+                ("BDUSS".to_owned(), "FAKE_BDUSS_FOR_TEST".to_owned()),
+                ("stoken".to_owned(), "FAKE_STOKEN_FOR_TEST".to_owned()),
+            ]
+        );
+        assert_eq!(
+            session.tbs_form(),
+            vec![("tbs".to_owned(), "FAKE_TBS_FOR_TEST".to_owned())]
+        );
+        assert_eq!(session.uid_str().as_deref(), Some("42"));
+
+        let guest = Session::default();
+        assert!(guest.cred_form().is_empty());
+        assert!(guest.tbs_form().is_empty());
+        assert!(guest.uid_str().is_none());
+    }
+
+    /// 只带 BDUSS 的凭据：表单与公共参数都不带 stoken。
+    #[test]
+    fn 没有stoken时不带该字段() {
+        let session = Session {
+            creds: Some(
+                Credentials::new("FAKE_BDUSS_ONLY_FOR_TEST".to_owned(), None)
+                    .expect("假凭据应通过格式校验"),
+            ),
+            ..Session::default()
+        };
+        assert_eq!(
+            session.cred_form(),
+            vec![("BDUSS".to_owned(), "FAKE_BDUSS_ONLY_FOR_TEST".to_owned())]
+        );
+        let common = session.common_req_with_stoken("1.0");
+        assert_eq!(common.bduss, "FAKE_BDUSS_ONLY_FOR_TEST");
+        assert!(common.stoken.is_empty());
     }
 
     /// 任何 `Debug` 输出都不得出现凭据或 tbs 的内容。

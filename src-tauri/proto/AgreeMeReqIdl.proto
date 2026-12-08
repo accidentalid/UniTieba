@@ -1,0 +1,20 @@
+// tbclient.AgreeMe.AgreeMeReqIdl
+// 来源：Oolong core/network/src/main/proto/AgreeMe/AgreeMeRequest.proto（GPL-3.0），
+// 字段号照搬；import 复用本项目已有的 proto（扁平命名空间）。
+syntax = "proto3";
+
+import "CommonReq.proto";
+
+message AgreeMeReqIdl {
+    message DataReq {
+        CommonReq common = 1;
+        // 上一页最后一条点赞记录的 id；0 表示取最新一页
+        uint64 id = 2;
+        int32 rn = 3;
+        int32 scr_w = 4;
+        int32 scr_h = 5;
+        int32 scr_dip = 6;
+        int32 q_type = 7;
+    }
+    DataReq data = 1;
+}

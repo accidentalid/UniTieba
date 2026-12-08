@@ -15,8 +15,9 @@ pub mod sign;
 pub mod store;
 
 use tauri::Manager;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
+use crate::api::login_qr::QrPollState;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
 use crate::session::Session;
@@ -30,6 +31,9 @@ pub struct AppState {
     pub session: RwLock<Session>,
     /// 凭据持久化（Windows 凭据管理器，或开发期的只读 BDUSS 文件）。
     pub store: Box<dyn CredentialStore>,
+    /// 进行中的扫码登录的轮询状态（sign / token / Cookie / 一次性凭据）。
+    /// 只留在 Rust 侧，不序列化、不下发前端；取码时写入，完成 / 取消时清空。
+    pub qr_login: Mutex<Option<QrPollState>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -86,6 +90,7 @@ pub fn run() {
                 client: ApiClient::new()?,
                 session: RwLock::new(session),
                 store,
+                qr_login: Mutex::new(None),
             });
 
             // 有凭据时后台调用 login 校验登录态并填充 user / tbs。

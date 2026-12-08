@@ -1,4 +1,7 @@
 // tbclient.User
+// 来源：aiotieba（The Unlicense）。2026-12-08 补自 Oolong（GPL-3.0）proto/User.proto 的字段：
+// has_concerned=35、birthday_info=96、new_god_data=101、bazhu_grade=105、
+// total_agree_num=118、level_name=125，字段号照搬；见 NOTICE.md。
 syntax = "proto3";
 
 message User {
@@ -39,9 +42,31 @@ message User {
     repeated LikeForumInfo likeForum = 47;
     int32 is_guanfang = 52;
     int32 thread_num = 87;
+    // 查看者是否已关注该用户（has_concerned）
+    int32 has_concerned = 35;
     int32 is_fans = 91;
+    // 生日（birthday_time Unix 秒；birthday_show_status 是否公开）
+    message BirthdayInfo {
+        int64 birthday_time = 1;
+        uint32 birthday_show_status = 2;
+    }
+    BirthdayInfo birthday_info = 96;
+    // 新版大神信息（status 非 0 时 field_name 有效）
+    message NewGodInfo {
+        int32 status = 1;
+        string field_name = 3;
+    }
+    NewGodInfo new_god_data = 101;
+    // 吧主头衔（desc 描述、level 等级）
+    message BazhuSign {
+        string desc = 1;
+        string level = 2;
+    }
+    BazhuSign bazhu_grade = 105;
     int32 is_default_avatar = 106;
+    uint32 total_agree_num = 118;
     string tieba_uid = 120;
+    string level_name = 125;
     string ip_address = 127;
     message UserGrowth {
         uint32 level_id = 1;
