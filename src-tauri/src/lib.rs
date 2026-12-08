@@ -5,6 +5,7 @@ pub mod api;
 pub mod commands;
 #[path = "const.rs"]
 pub mod consts;
+pub mod device;
 pub mod error;
 pub mod http;
 pub mod net;
@@ -17,11 +18,15 @@ pub mod store;
 use tauri::Manager;
 use tokio::sync::{Mutex, RwLock};
 
+use crate::api::login_browser::BrowserLogin;
 use crate::api::login_qr::QrPollState;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
 use crate::session::Session;
 use crate::store::CredentialStore;
+
+/// 主窗口的标签（定义在 `tauri.conf.json`）。
+pub const MAIN_WINDOW_LABEL: &str = "main";
 
 /// 应用全局状态，在 `setup` 里 `manage`。
 pub struct AppState {
@@ -29,11 +34,17 @@ pub struct AppState {
     pub client: ApiClient,
     /// 当前会话（凭据 + 登录校验结果），写操作集中在这里。
     pub session: RwLock<Session>,
+    /// 本机的设备标识（`cuid_galaxy2`），点赞等照 TiebaDesktop 发送的接口要带；
+    /// 每次启动生成一次，与登录态无关（见 [`device`]）。
+    pub cuid: String,
     /// 凭据持久化（Windows 凭据管理器，或开发期的只读 BDUSS 文件）。
     pub store: Box<dyn CredentialStore>,
     /// 进行中的扫码登录的轮询状态（sign / token / Cookie / 一次性凭据）。
     /// 只留在 Rust 侧，不序列化、不下发前端；取码时写入，完成 / 取消时清空。
     pub qr_login: Mutex<Option<QrPollState>>,
+    /// 浏览器登录的流程状态（打开登录窗口时的 cookie 基线、是否已结算）。
+    /// 同样只留在 Rust 侧，不序列化、不下发前端。
+    pub browser_login: Mutex<BrowserLogin>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -52,7 +63,12 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // 浏览器登录的窗口不恢复上次的位置和大小：它每次都该居中弹出
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .skip_initial_state(api::login_browser::WINDOW_LABEL)
+                .build(),
+        )
         .invoke_handler(builder.invoke_handler())
         .setup(|app| {
             if cfg!(debug_assertions) {
@@ -67,7 +83,7 @@ pub fn run() {
             // 第二个参数不是"是否启用"：Some(true) / Some(false) 是强制暗色 / 亮色，
             // None 才是跟随系统明暗。等界面真正用到半透明背景时，再改成跟随应用主题。
             #[cfg(target_os = "windows")]
-            if let Some(window) = app.webview_windows().get("main")
+            if let Some(window) = app.webview_windows().get(MAIN_WINDOW_LABEL)
                 && window_vibrancy::apply_mica(window, None).is_err()
             {
                 let _ = window_vibrancy::apply_acrylic(window, None);
@@ -89,8 +105,10 @@ pub fn run() {
             app.manage(AppState {
                 client: ApiClient::new()?,
                 session: RwLock::new(session),
+                cuid: device::random_cuid(),
                 store,
                 qr_login: Mutex::new(None),
+                browser_login: Mutex::new(BrowserLogin::default()),
             });
 
             // 有凭据时后台调用 login 校验登录态并填充 user / tbs。

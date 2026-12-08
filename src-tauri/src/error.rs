@@ -34,6 +34,10 @@ pub enum TiebaError {
     #[error("凭据存储错误: {0}")]
     Storage(String),
 
+    /// 内嵌网页窗口操作失败（创建窗口、导航、读写 cookie）。目前只有浏览器登录用到。
+    #[error("登录窗口操作失败: {0}")]
+    Window(String),
+
     /// 未登录或登录态失效。
     #[error("未登录或登录态失效")]
     Unauthorized,
@@ -57,6 +61,7 @@ impl TiebaError {
             TiebaError::InvalidInput(_) => "invalid_input",
             TiebaError::InvalidUrl(_) => "invalid_url",
             TiebaError::Storage(_) => "storage",
+            TiebaError::Window(_) => "window",
             TiebaError::Unauthorized => "unauthorized",
         }
     }
@@ -82,7 +87,7 @@ impl TiebaError {
 /// 发送给前端的可序列化错误结构（也是前端 `ErrorPayload` 类型的来源）。
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct ErrorPayload {
-    /// 错误类别（network / api / decode / invalid_input / invalid_url / storage / unauthorized）。
+    /// 错误类别（network / api / decode / invalid_input / invalid_url / storage / window / unauthorized）。
     /// 前端会为没走到命令体的失败（参数反序列化失败等）补充 `framework`，见 `src/lib/ipc.ts`。
     pub kind: &'static str,
     /// 业务错误码，非接口错误时为 null。

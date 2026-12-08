@@ -1,0 +1,12 @@
+// 验证码 / 人机验证的附加配置（滑块、拼图类验证的图片与端点）。
+// 来源：Oolong core/network/src/main/proto/VcodeExtra.proto（GPL-3.0），字段号照搬；
+// 适配：去 package / java_package。
+syntax = "proto3";
+
+message VcodeExtra {
+    string textimg = 1;
+    string slideimg = 2;
+    string endpoint = 3;
+    string successimg = 4;
+    string slideendpoint = 5;
+}

@@ -1,0 +1,30 @@
+// 发新帖（发布主题）响应，接口 /c/c/thread/add?cmd=309730。
+// 来源：TiebaDesktop src/resf/protobuf/proto/AddThread/AddThreadResIdl.proto（MIT）
+// 与 AddPostResIdl 同构（字段号一致）；适配：去 package，Error 复用本项目，
+// PostAntiInfo / Anti / VcodeInfo 为本项目新增的同名 message，业务字段嵌进 data；
+// 只保留本项目解析的字段。
+syntax = "proto3";
+
+import "Anti.proto";
+import "Error.proto";
+import "PostAntiInfo.proto";
+import "VcodeInfo.proto";
+
+message AddThreadResIdl {
+    message DataRes {
+        string opgroup = 1;
+        // 新主题帖 id（字符串形态的 i64）
+        string tid = 2;
+        // 首楼 pid（字符串形态的 i64）
+        string pid = 3;
+        // 风控 / 审核提示文案
+        string msg = 5;
+        string pre_msg = 6;
+        string ext_msg = 18;
+        PostAntiInfo info = 14;
+        Anti anti_stat = 15;
+        VcodeInfo anti = 17;
+    }
+    Error error = 1;
+    DataRes data = 2;
+}

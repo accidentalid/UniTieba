@@ -16,6 +16,8 @@ pub mod feeds;
 /// 互动：点赞、收藏、关注、签到、拉黑、举报（写操作）。
 pub mod interact;
 pub mod login;
+/// 浏览器登录（内嵌网页窗口 + 从 cookie 取凭据；窗口操作在命令层）。
+pub mod login_browser;
 /// 扫码登录（百度账号的网页二维码登录流程）。
 pub mod login_qr;
 /// 消息中心（收到的赞 / @ / 回复 / 通知）。

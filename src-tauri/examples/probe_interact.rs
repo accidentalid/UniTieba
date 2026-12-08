@@ -157,7 +157,9 @@ async fn agree_probe(
         Some("undo-dislike") => AgreeAction::UndoDislike,
         _ => usage(),
     };
-    let result = agree(client, session, target, action).await?;
+    // 设备标识：应用里每次启动生成一次（AppState.cuid），探针同样临时生成一个
+    let cuid = unitieba_lib::device::random_cuid();
+    let result = agree(client, session, &cuid, target, action).await?;
     println!(
         "点赞成功：score={} 首次点赞={}",
         result.score, result.is_first_agree

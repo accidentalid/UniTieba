@@ -1,0 +1,52 @@
+// 发新帖（发布主题）请求，接口 /c/c/thread/add?cmd=309730。
+// 来源：TiebaDesktop src/resf/protobuf/proto/AddThread/AddThreadReqIdl.proto（MIT），
+// 字段号照搬；适配：去 package，common 复用本项目的 CommonReq，业务字段嵌进 data。
+// 只保留本项目会填的字段（正文 / 标题 / 吧、求助贴开关、吧内分区、验证码、
+// 与 TiebaDesktop 发送的业务常量字段），其余未发送的字段省略。
+syntax = "proto3";
+
+import "CommonReq.proto";
+
+message AddThreadReqIdl {
+    message DataReq {
+        CommonReq common = 1;
+        string anonymous = 6;
+        string can_no_forum = 7;
+        string is_feedback = 8;
+        string takephoto_num = 9;
+        string entrance_type = 10;
+        string vcode = 13;
+        string vcode_md5 = 14;
+        string vcode_type = 15;
+        string vcode_tag = 16;
+        string new_vcode = 18;
+        // 正文（图片以 "#(pic,picId,w,h)" 富文本片段内嵌）
+        string content = 19;
+        string fid = 26;
+        string kw = 27;
+        // 是否在个人主页隐藏（1 是；同时写进 ext.is_hide）
+        string is_hide = 29;
+        string is_repost_to_dynamic = 30;
+        string pro_zone = 36;
+        // "2"（TiebaDesktop 发新帖固定值）
+        string call_from = 37;
+        string title = 38;
+        // "1" 表示无标题模式（标题为空时）
+        string is_ntitle = 41;
+        string is_link_thread = 55;
+        string tab_name = 60;
+        string tab_id = 61;
+        string is_general_tab = 62;
+        string is_forum_business_account = 63;
+        string name_show = 75;
+        string is_pictxt = 77;
+        string is_article = 79;
+        // 1 求助贴
+        int32 is_question = 83;
+        int32 is_xiuxiu_thread = 86;
+        int32 is_show_bless = 87;
+        // 附加信息 JSON（need_image / is_hide / need_follow_forum / content_statement）
+        string ext = 96;
+    }
+    DataReq data = 1;
+}

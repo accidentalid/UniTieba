@@ -5102,6 +5102,7 @@ dependencies = [
  "prost",
  "prost-build",
  "protox",
+ "rand",
  "reqwest",
  "serde",
  "serde_json",
@@ -5117,6 +5118,7 @@ dependencies = [
  "tokio",
  "url",
  "window-vibrancy 0.5.3",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -5900,6 +5902,12 @@ dependencies = [
  "once_cell",
  "pkg-config",
 ]
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yoke"

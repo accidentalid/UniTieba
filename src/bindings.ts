@@ -134,12 +134,35 @@ export const commands = {
 	/**  取消进行中的扫码登录（关闭登录框时调用）：作废轮询状态。 */
 	qrLoginCancel: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("qr_login_cancel", undefined, options)),
 	/**
+	 *  打开浏览器登录窗口并加载百度登录页（已经开着时只置前）。之后 Rust 侧每秒看一次
+	 *  登录窗口的 cookie：页面回到贴吧、且凭据与打开时不同，就自动完成登录并关窗。
+	 *  结果通过三个事件通知前端：`browser-login-cookies`（登录成功）、`browser-login-error`
+	 *  （读到凭据但没通过登录校验）、`browser-login-window-closed`（登录窗口被关闭）。
+	 */
+	browserLoginOpen: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("browser_login_open", undefined, options)),
+	/**
+	 *  用户确认已在登录窗口完成登录后调用（参考库 `finish_browser_login`）：读取 cookie，
+	 *  有凭据就收。不看基线也不看页面位置——同一账号重新登录时凭据不变，自动判定不会触发。
+	 */
+	browserLoginFinish: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("browser_login_finish", undefined, options)),
+	/**  取消进行中的浏览器登录（关闭登录框时调用）：作废本次登录并关窗。 */
+	browserLoginCancel: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("browser_login_cancel", undefined, options)),
+	/**
 	 *  退出登录：清空会话，并清除凭据存储里的凭据。
 	 * 
 	 *  返回是否已从凭据存储清除：false 表示会话已退出，但存储里的凭据没删掉
 	 *  （开发期的只读 BDUSS 文件，或系统凭据管理器出错），重启后可能仍是登录态。
 	 */
 	logout: (options?: InvokeOptions) => typedError<boolean, ErrorPayload>(__TAURI_INVOKE("logout", undefined, options)),
+	/**
+	 *  回复（新增一层楼层，或在楼中楼里回复）。首次提交 `captcha` 传 null；
+	 *  返回 `verificationRequired` 时，用户完成验证后带上 `captcha` 再提交一次。
+	 */
+	addPost: (input: ReplyInput, captcha: CaptchaAnswer | null, options?: InvokeOptions) => typedError<PostOutcome, ErrorPayload>(__TAURI_INVOKE("add_post", { input, captcha }, options)),
+	/**  发新帖。验证码的处理同 [`add_post`]。 */
+	createThread: (input: NewThreadInput, captcha: CaptchaAnswer | null, options?: InvokeOptions) => typedError<PostOutcome, ErrorPayload>(__TAURI_INVOKE("create_thread", { input, captcha }, options)),
+	/**  上传一张图片，返回可直接拼进正文的片段 `#(pic,picId,宽,高)`。 */
+	uploadImage: (image: ImageUpload, options?: InvokeOptions) => typedError<UploadedImage, ErrorPayload>(__TAURI_INVOKE("upload_image", { image }, options)),
 };
 
 /* Types */
@@ -288,6 +311,31 @@ export type BlacklistPermissions = {
 	interact: boolean,
 	/**  禁止对方给我发私信。 */
 	chat: boolean,
+};
+
+/**
+ *  用户完成的验证答案：调用方拿到 [`CaptchaChallenge`]、用户通过验证后，
+ *  带上它重发同一个请求（对照 Oolong `CaptchaAnswer`）。
+ */
+export type CaptchaAnswer = {
+	/**  验证结果文本：字符验证码的用户输入，或滑块验证回调产生的 JSON 串。 */
+	vcode: string,
+	/**  服务端下发的验证码 md5（[`CaptchaChallenge::vcode_md5`] 原样回传）。 */
+	vcodeMd5: string,
+	/**  服务端下发的验证码类型（[`CaptchaChallenge::vcode_type`] 原样回传）。 */
+	vcodeType: string,
+};
+
+/**  要求验证时服务端下发的验证参数，重发时经 [`CaptchaAnswer`] 回传。 */
+export type CaptchaChallenge = {
+	/**  验证码 md5（重发时回填请求的 `vcode_md5`）。 */
+	vcodeMd5: string,
+	/**  验证码类型（重发时回填请求的 `vcode_type`）。 */
+	vcodeType: string,
+	/**  旧式字符验证码的图片地址（新版滑块验证为空，配置在 [`CaptchaChallenge::extra`]）。 */
+	picUrl: string,
+	/**  滑块 / 拼图类验证的配置（图片与校验端点）。 */
+	extra: VcodeExtraInfo | null,
 };
 
 /**  楼中楼（一条回复楼层的回复）。 */
@@ -479,7 +527,7 @@ url: string };
 /**  发送给前端的可序列化错误结构（也是前端 `ErrorPayload` 类型的来源）。 */
 export type ErrorPayload = {
 	/**
-	 *  错误类别（network / api / decode / invalid_input / invalid_url / storage / unauthorized）。
+	 *  错误类别（network / api / decode / invalid_input / invalid_url / storage / window / unauthorized）。
 	 *  前端会为没走到命令体的失败（参数反序列化失败等）补充 `framework`，见 `src/lib/ipc.ts`。
 	 */
 	kind: string,
@@ -664,6 +712,22 @@ export type ForumSearchResult = {
 	fuzzy: ForumSearchItem[],
 };
 
+/**  一次图片上传的输入：原始字节 + 尺寸 + 水印选项。 */
+export type ImageUpload = {
+	/**  图片原始字节（PNG / JPG / GIF / WebP，参考库支持这些格式）。 */
+	bytes: number[],
+	/**  图片宽度（像素，须为正数）。 */
+	width: number,
+	/**  图片高度（像素，须为正数）。 */
+	height: number,
+	/**  目标吧名（`small_flow_fname` 字段；可空）。 */
+	forumName: string,
+	/**  水印类型。 */
+	watermark: PictureWatermark,
+	/**  是否保留原图（`saveOrigin`）。 */
+	saveOrigin: boolean,
+};
+
 /**  关注 / 粉丝列表里的一个用户（对应 Oolong `ListedUser`）。 */
 export type ListedUser = {
 	/**  用户 id。 */
@@ -779,6 +843,26 @@ export type MessageThreadRef = {
 	title: string,
 };
 
+/**  发新帖输入。 */
+export type NewThreadInput = {
+	/**  目标吧 id。 */
+	forumId: number,
+	/**  目标吧名（请求的 `kw`）。 */
+	forumName: string,
+	/**  标题（可空；为空时按参考库发无标题模式 `is_ntitle="1"`）。 */
+	title: string,
+	/**  正文（图片以 `#(pic,picId,w,h)` 富文本片段内嵌）。 */
+	content: string,
+	/**  是否作为求助贴发布。 */
+	isQuestion: boolean,
+	/**  是否在个人主页隐藏。 */
+	hideInHomepage: boolean,
+	/**  内容声明（如原创声明；空串不带，写进 ext）。 */
+	contentStatement: string,
+	/**  吧内分区（可选）。 */
+	tab: ThreadTab | null,
+};
+
 /**  分页信息。 */
 export type PageInfo = {
 	/**  当前页码（从 1 起）。 */
@@ -792,6 +876,15 @@ export type PageInfo = {
 	/**  是否有上一页。 */
 	hasPrev: boolean,
 };
+
+/**  图片水印类型（对照 Oolong `PictureWatermark`）。 */
+export type PictureWatermark = 
+/**  不加水印。 */
+"none" | 
+/**  加用户名水印（`pic_water_type=1`，表单带 `user_name`）。 */
+"userName" | 
+/**  加吧名水印（`pic_water_type=2`，表单带 `forum_name`）。 */
+"forumName";
 
 /**  楼层信息（对照 aiotieba `Post` 的常用字段）。 */
 export type Post = {
@@ -822,6 +915,31 @@ export type Post = {
 	/**  楼中楼预览（仅 `with_comments = true` 时非空）。 */
 	comments: Comment[],
 };
+
+/**  发帖 / 回帖结果：成功，或服务端要求先完成人机验证。 */
+export type PostOutcome = 
+/**  发布成功。 */
+{ kind: "posted"; 
+/**  主题帖 id（回复时服务端回显，取不到时用入参的 thread_id）。 */
+threadId: number; 
+/**  新楼层 / 楼中楼 / 新主题首楼的 pid。 */
+postId: number; 
+/**  风控 / 审核提示文案（如「发送成功，待审核」；可为空）。 */
+notice: string; 
+/**  服务端随响应刷新的 tbs（重发验证码时应换用；主代理的命令层可拿去更新会话）。 */
+freshTbs: string | null } | 
+/**  服务端要求先完成验证，带码重发（不是失败，不要走错误提示分支）。 */
+{ kind: "verificationRequired"; 
+/**  服务端的错误码（5 / 6 / 227001 / 220009 / 3250017 / 3250020-3250024 等）。 */
+code: number; 
+/**  服务端给的用户可读文案（为空时前端按 kind 给通用提示）。 */
+message: string; 
+/**  需要完成的验证类型。 */
+verification: VerificationKind; 
+/**  验证参数（`verification` 为 captcha 时有值；其余类型为 null）。 */
+captcha: CaptchaChallenge | null; 
+/**  服务端随响应刷新的 tbs，带码重发前应换用（同 [`PostOutcome::Posted::fresh_tbs`]）。 */
+freshTbs: string | null };
 
 /**
  *  楼层排序方式（取值对照 aiotieba `enums.PostSortType`）。
@@ -889,6 +1007,20 @@ export type RepliesPage = {
 	items: ReplyItem[],
 };
 
+/**  回复输入（楼层与楼中楼共用）。 */
+export type ReplyInput = {
+	/**  所在吧 id。 */
+	forumId: number,
+	/**  所在吧名（请求的 `kw`）。 */
+	forumName: string,
+	/**  主题帖 id。 */
+	threadId: number,
+	/**  回复目标（主题 / 楼层 / 楼中楼）。 */
+	target: ReplyTarget,
+	/**  回复正文（图片以 `#(pic,picId,w,h)` 富文本片段内嵌）。 */
+	content: string,
+};
+
 /**  一条回复我的消息。 */
 export type ReplyItem = {
 	/**  回复内容的文本（取 new_floor_info 最后一层的文本碎片，保留「@某人： 」头）。 */
@@ -910,6 +1042,37 @@ export type ReplyItem = {
 	/**  回复时间（Unix 秒）。 */
 	createTime: number,
 };
+
+/**
+ *  回复目标：回复主题本身、回复某楼层、楼中楼内回复。
+ * 
+ *  三者共用 [`reply::add_post`] 一个接口（Oolong `ReplyTarget` 的形态）：
+ *  - `Thread`：`post_from="13"`，不带引用字段；
+ *  - `Floor`：`post_from="0"`，`quote_id` / `repostid` = 楼层 pid；
+ *  - `SubPost`：不带 `post_from`，`quote_id` / `repostid` = 楼层 pid，
+ *    `sub_post_id` = 楼中楼子回复 pid。
+ * 
+ *  `reply_user_id` 是被定向回复的用户 uid（`reply_uid` 字段，可省略）。
+ */
+export type ReplyTarget = 
+/**  回复主题本身（在末楼之后新增一层）。 */
+"thread" | 
+/**  回复主题下的某个楼层（引用该楼层新增一层）。 */
+({ floor: {
+	/**  被回复楼层的 pid。 */
+	postId: number,
+	/**  被定向回复的用户 uid（不 @ 具体的人时省略）。 */
+	replyUserId: number | null,
+} }) & { subPost?: never } | 
+/**  楼中楼内回复（回复某楼层里的某条子回复）。 */
+({ subPost: {
+	/**  子回复所在楼层的 pid。 */
+	postId: number,
+	/**  被回复的子回复 pid。 */
+	subPostId: number,
+	/**  被定向回复的用户 uid（不 @ 具体的人时省略）。 */
+	replyUserId: number | null,
+} }) & { floor?: never };
 
 /**
  *  举报入口信息（对照 Oolong `ThreadService.kt::CheckReportResponse`：
@@ -1187,6 +1350,14 @@ export type ThreadSort =
 /**  热门排序。 */
 "hot";
 
+/**  吧内分区（发新帖可选）。 */
+export type ThreadTab = {
+	/**  分区名称。 */
+	tabName: string,
+	/**  分区 id。 */
+	tabId: number,
+};
+
 /**  热门话题。 */
 export type TopicItem = {
 	/**  话题 id。 */
@@ -1201,6 +1372,20 @@ export type TopicItem = {
 	topicDesc: string,
 	/**  话题封面图 URL。 */
 	topicPic: string,
+};
+
+/**  上传成功的图片：直接可用于发帖内容。 */
+export type UploadedImage = {
+	/**  服务端分配的图片 id（`picId`）。 */
+	picId: string,
+	/**  原图宽度（响应 `picInfo.originPic.width`，取不到时回退入参）。 */
+	width: number,
+	/**  原图高度。 */
+	height: number,
+	/**  原图地址（`originPic.picUrl`，带时效，参考库建议不要持久化）。 */
+	url: string,
+	/**  可直接插入正文的内容片段 `#(pic,picId,w,h)`（Oolong 客户端的拼法）。 */
+	contentTag: string,
 };
 
 /**  用户简要信息（发帖列表条目内携带）。 */
@@ -1420,6 +1605,29 @@ export type UserSearchResult = {
 	fuzzy: UserSearchItem[],
 };
 
+/**  滑块 / 拼图类验证的配置（响应 `vcode_extra`）。 */
+export type VcodeExtraInfo = {
+	/**  文字验证码图片。 */
+	textImg: string,
+	/**  滑块验证背景图。 */
+	slideImg: string,
+	/**  验证结果校验端点。 */
+	endpoint: string,
+	/**  滑块验证成功图。 */
+	successImg: string,
+	/**  滑块验证的校验端点。 */
+	slideEndpoint: string,
+};
+
+/**  需要完成的验证类型（对照 Oolong `VerificationChallenge` 的三个分支）。 */
+export type VerificationKind = 
+/**  验证码（错误码 5 / 6，或响应 `need_vcode == "1"`）。 */
+"captcha" | 
+/**  账号安全验证（错误码 227001）。 */
+"accountAccess" | 
+/**  其他安全检查：绑定手机、人脸识别等（错误码 220009 / 3250017 / 3250020-3250024）。 */
+"security";
+
 /**
  *  写操作通用结果：参考库（aiotieba `BoolResponse`、Oolong 的 `JsonObject` 响应）
  *  均不解析这类接口响应体里的业务字段，成功与否由错误码判定。
@@ -1486,7 +1694,13 @@ export type MockCommandHandlers = {
     qrLoginPoll: () => QrStatus | Promise<QrStatus>,
     qrLoginFinish: () => LoginOutcome | Promise<LoginOutcome>,
     qrLoginCancel: () => null | Promise<null>,
+    browserLoginOpen: () => null | Promise<null>,
+    browserLoginFinish: () => null | Promise<null>,
+    browserLoginCancel: () => null | Promise<null>,
     logout: () => boolean | Promise<boolean>,
+    addPost: (args: { input: ReplyInput; captcha: CaptchaAnswer | null }) => PostOutcome | Promise<PostOutcome>,
+    createThread: (args: { input: NewThreadInput; captcha: CaptchaAnswer | null }) => PostOutcome | Promise<PostOutcome>,
+    uploadImage: (args: { image: ImageUpload }) => UploadedImage | Promise<UploadedImage>,
 };
 
 /**
@@ -1559,7 +1773,13 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "qr_login_poll": return mockCommandHandler(mockHandlers.qrLoginPoll, "qr_login_poll", args);
             case "qr_login_finish": return mockCommandHandler(mockHandlers.qrLoginFinish, "qr_login_finish", args);
             case "qr_login_cancel": return mockCommandHandler(mockHandlers.qrLoginCancel, "qr_login_cancel", args);
+            case "browser_login_open": return mockCommandHandler(mockHandlers.browserLoginOpen, "browser_login_open", args);
+            case "browser_login_finish": return mockCommandHandler(mockHandlers.browserLoginFinish, "browser_login_finish", args);
+            case "browser_login_cancel": return mockCommandHandler(mockHandlers.browserLoginCancel, "browser_login_cancel", args);
             case "logout": return mockCommandHandler(mockHandlers.logout, "logout", args);
+            case "add_post": return mockCommandHandler(mockHandlers.addPost, "add_post", args);
+            case "create_thread": return mockCommandHandler(mockHandlers.createThread, "create_thread", args);
+            case "upload_image": return mockCommandHandler(mockHandlers.uploadImage, "upload_image", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

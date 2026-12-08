@@ -1,0 +1,34 @@
+// 回复（楼层 / 楼中楼）响应，接口 /c/c/post/add?cmd=309731。
+// 来源：TiebaDesktop src/resf/protobuf/proto/AddPost/AddPostResIdl.proto（MIT）
+// 与 Oolong AddPost/AddPostResponse(Data).proto（GPL-3.0）字段号一致，取前者；适配：
+// 去 package，Error 复用本项目，PostAntiInfo / Anti / VcodeInfo 为本项目新增的同名
+// message，业务字段嵌进 data；只保留本项目解析的字段（新 tid / pid、风控提示文案
+// 与验证码信息）。
+syntax = "proto3";
+
+import "Anti.proto";
+import "Error.proto";
+import "PostAntiInfo.proto";
+import "VcodeInfo.proto";
+
+message AddPostResIdl {
+    message DataRes {
+        string opgroup = 1;
+        // 主题帖 id（字符串形态的 i64）
+        string tid = 2;
+        // 新楼层 / 楼中楼的 pid（字符串形态的 i64）
+        string pid = 3;
+        // 风控 / 审核提示文案
+        string msg = 5;
+        string pre_msg = 6;
+        string ext_msg = 18;
+        // 风控信息（need_vcode / 验证码字段在这里）
+        PostAntiInfo info = 14;
+        // 账号风控状态（带刷新后的 tbs；验证码字段的兜底位置）
+        Anti anti_stat = 15;
+        // 验证码信息（info 里没有时的兜底位置，Oolong 的取法）
+        VcodeInfo anti = 17;
+    }
+    Error error = 1;
+    DataRes data = 2;
+}

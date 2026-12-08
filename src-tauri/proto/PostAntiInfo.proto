@@ -1,0 +1,16 @@
+// 发帖 / 回帖响应里的风控信息（验证码要求、敏感词命中等）。
+// 来源：TiebaDesktop src/resf/protobuf/proto/PostAntiInfo.proto（MIT），字段号照搬；
+// 适配：去 package；access_state / confilter_hitwords / pass_token / block_* 等本项目
+// 不解析的字段省略（proto3 里未知字段不影响解析）。
+syntax = "proto3";
+
+import "VcodeExtra.proto";
+
+message PostAntiInfo {
+    // "1" 表示本次提交需要验证码
+    string need_vcode = 3;
+    string vcode_md5 = 4;
+    string vcode_type = 6;
+    string vcode_pic_url = 12;
+    VcodeExtra vcode_extra = 13;
+}

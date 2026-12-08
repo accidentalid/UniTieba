@@ -79,3 +79,19 @@
 - `User.proto` 新增：`has_concerned = 35`、`birthday_info = 96`、`new_god_data = 101`、
   `bazhu_grade = 105`、`total_agree_num = 118`、`level_name = 125`
   （及内嵌消息 `BirthdayInfo`、`NewGodInfo`、`BazhuSign`）。
+
+## 2026-12-08 新增：发帖类 proto（TiebaDesktop MIT / Oolong GPL-3.0）
+
+- 用途：发帖类接口 `src/api/posting/`（回帖、发新帖、图片上传的验证码信号），
+  各文件头部注释写明来源与适配。
+- 取自 TiebaDesktop `src/resf/protobuf/proto/`（MIT），字段号照搬，去掉 `package`：
+  - `AddPostReqIdl.proto`、`AddPostResIdl.proto`（回帖；与 Oolong 的 AddPost 请求 / 响应字段号一致）
+  - `AddThreadReqIdl.proto`、`AddThreadResIdl.proto`（发新帖）
+  - `PostAntiInfo.proto`（发帖响应里的风控信息）
+  - `Anti.proto`（发帖响应的 `anti_stat`：换发的 tbs 与验证码要求）
+- 取自 Oolong `core/network/src/main/proto/`（GPL-3.0），字段号照搬，去掉 `package` / `java_package`：
+  - `VcodeInfo.proto`、`VcodeExtra.proto`（验证码信息与滑块验证配置）
+- 适配与改动：
+  1. 请求的 `common` 复用本项目的 `CommonReq`，业务字段嵌进 `data`（本项目其他 ReqIdl 的写法）；
+  2. 只保留本项目会填 / 会解析的字段，未用字段省略（proto3 里未知字段不影响解析）；
+  3. `AddPostReqIdl.proto` 补 `is_twzhibo_thread = 47`（Oolong 回帖请求里带的字段，值为 `"0"`）。

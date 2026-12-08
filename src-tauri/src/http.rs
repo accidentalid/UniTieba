@@ -1,12 +1,17 @@
 //! 贴吧 HTTP 客户端：protobuf、App 表单、App 主机网页签名表单、hybrid/pc、web 五条业务通道，
-//! 外加两条辅助通道：任意 URL 的字节下载（[`ApiClient::get_bytes`]）与 passport 通道
-//! （[`ApiClient::passport_get`]，只供扫码登录使用）。
+//! 外加 App 表单主机的 multipart 通道（[`ApiClient::app_multipart`]，图片上传用）
+//! 与两条辅助通道：任意 URL 的字节下载（[`ApiClient::get_bytes`]）与 passport 通道
+//! （[`ApiClient::passport_get`，只供扫码登录使用）。
 //!
 //! 请求构造与响应解析拆成纯函数便于单测；发送函数只管发出去并解析 JSON。
 //! 日志只记录路径、cmd、字节数，绝不输出 BDUSS / STOKEN / tbs 等凭据。
 //! 请求格式移植自 aiotieba `core/http.py`（The Unlicense）：
 //! - protobuf 通道：multipart 单文件部件；
 //! - App 表单通道：APP 盐签名 + urlencoded；
+//! - App 表单通道的移动端请求头形态：同上，但换贴吧 App 内嵌 WebView 的 UA 与 hybrid 页面头，
+//!   BDUSS 与 STOKEN 同时进 Cookie（对照 TiebaDesktop `run_post_api(use_mobile_header=True)`，点赞用）；
+//! - App multipart 通道：`tiebac.baidu.com` + APP 盐签名的文本字段 + 文件部件
+//!   （对照 Oolong `MultipartFormBody`，图片上传用）；
 //! - App 主机网页签名表单通道：`tiebac.baidu.com` + PC 盐签名表单 + Cookie
 //!   （aiotieba 的写操作——点赞、关注、签到、拉黑——都走 `pack_web_sign_form_request`）；
 //! - hybrid/pc 通道：`tieba.baidu.com` + PC 盐签名（GET 查询串 / POST 表单）+ Cookie；
@@ -20,7 +25,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use reqwest::Response;
 use reqwest::header::{
-    ACCEPT, CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION, REFERER, SET_COOKIE,
+    ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION, REFERER,
+    SET_COOKIE,
 };
 use reqwest::redirect::Policy;
 use serde_json::Value;
@@ -28,8 +34,8 @@ use url::Url;
 use url::form_urlencoded::Serializer;
 
 use crate::consts::{
-    APP_BASE_HOST, CLIENT_TYPE_ANDROID, CLIENT_TYPE_PC, LATEST_VERSION, PASSPORT_HOST, PC_SALT,
-    USER_AGENT, WEB_BASE_HOST,
+    APP_BASE_HOST, CLIENT_TYPE_ANDROID, CLIENT_TYPE_PC, LATEST_VERSION, MOBILE_USER_AGENT,
+    PASSPORT_HOST, PC_SALT, USER_AGENT, WEB_BASE_HOST,
 };
 use crate::error::TiebaError;
 use crate::net;
@@ -49,6 +55,10 @@ const MAX_REDIRECTS: usize = 3;
 
 /// web 通道手动跟随的重定向上限。
 const WEB_MAX_REDIRECTS: usize = 2;
+
+/// App multipart 通道（图片上传）的单次请求超时：客户端默认的 15 秒是按接口调用定的，
+/// 上传大图不够用。
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// hybrid 通道的请求方法。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +135,62 @@ impl ApiClient {
         log::debug!("form 请求 path={path} 表单 {} 字节", body.len());
 
         let value = self.post_form(&url, body, &HeaderMap::new()).await?;
+        check_app_error(&value)?;
+        Ok(value)
+    }
+
+    /// App 表单主机的 multipart 通道：文本字段的补参与签名同 [`Self::app_form`]
+    /// （`sign` 是最后一个文本部件），后跟一个文件部件。目前只有图片上传
+    /// （`/c/s/uploadPicture`）在用，请求体对照 Oolong `MultipartFormBody`。
+    /// 上传可能有好几 MB，单独放宽超时。
+    pub async fn app_multipart(
+        &self,
+        path: &str,
+        form: &[(String, String)],
+        file_field: &str,
+        file: &[u8],
+    ) -> Result<Value, TiebaError> {
+        let body = build_multipart_body(UPLOAD_BOUNDARY, &sign_app_fields(form), file_field, file);
+        let url = app_url(path)?;
+
+        log::debug!(
+            "multipart 请求 path={path} 表单 {} 字段 请求体 {} 字节",
+            form.len(),
+            body.len()
+        );
+
+        let response = self
+            .client
+            .post(url)
+            .header(CONTENT_TYPE, UPLOAD_CONTENT_TYPE)
+            .timeout(UPLOAD_TIMEOUT)
+            .body(body)
+            .send()
+            .await?;
+        let value = parse_json_body(read_body(response).await?)?;
+        check_app_error(&value)?;
+        Ok(value)
+    }
+
+    /// App 表单通道的移动端请求头形态（对照 TiebaDesktop
+    /// `request_mgr.run_post_api(use_mobile_header=True, host_type=2)`）：主机、签名与编码同
+    /// [`Self::app_form`]，但请求头换成贴吧 App 内嵌 WebView 的 UA 与 hybrid 页面头
+    /// （[`mobile_headers`]），并把登录凭据同时放进 Cookie。目前只有点赞在用。
+    pub async fn app_form_mobile(
+        &self,
+        path: &str,
+        form: &[(String, String)],
+        creds: Option<&Credentials>,
+    ) -> Result<Value, TiebaError> {
+        let body = sign_and_encode(form);
+        let url = app_url(path)?;
+
+        log::debug!(
+            "移动端请求头形态表单请求 path={path} 表单 {} 字节",
+            body.len()
+        );
+
+        let value = self.post_form(&url, body, &mobile_headers(creds)?).await?;
         check_app_error(&value)?;
         Ok(value)
     }
@@ -497,6 +563,50 @@ fn proto_headers() -> HeaderMap {
     headers
 }
 
+/// 移动端请求头形态的请求头与 Cookie（对照 TiebaDesktop `consts.http_header_android` 与
+/// `run_post_api` 的 `{'BDUSS': bduss, 'STOKEN': stoken}`；`Accept-Encoding` 由 gzip 特性自行协商）。
+/// 游客（`creds` 为 `None`）不带 Cookie。
+fn mobile_headers(creds: Option<&Credentials>) -> Result<HeaderMap, TiebaError> {
+    let mut headers = HeaderMap::new();
+    // 请求头名用 reqwest 的常量；`crate::consts::USER_AGENT` 只是 UA 的字符串值
+    headers.insert(
+        reqwest::header::USER_AGENT,
+        HeaderValue::from_static(MOBILE_USER_AGENT),
+    );
+    headers.insert(
+        ACCEPT,
+        HeaderValue::from_static("application/json, text/plain, */*"),
+    );
+    headers.insert(
+        "x-requested-with",
+        HeaderValue::from_static("XMLHttpRequest"),
+    );
+    // 自定义头名必须全小写：`insert("静态串")` 走 `HeaderName::from_static`，遇到大写会 panic
+    headers.insert("subapp-type", HeaderValue::from_static("hybrid"));
+    headers.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
+    headers.insert("sec-fetch-mode", HeaderValue::from_static("cors"));
+    headers.insert("sec-fetch-dest", HeaderValue::from_static("empty"));
+    headers.insert(
+        ACCEPT_LANGUAGE,
+        HeaderValue::from_static("zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7"),
+    );
+    if let Some(creds) = creds {
+        // 只给同一台主机上的这个通道用：表单里本来就带着同样的凭据，Cookie 里多带一份不扩大范围
+        let cookie = HeaderValue::from_str(&mobile_cookie(creds))
+            .map_err(|_| TiebaError::InvalidInput("Cookie 头不合法".to_owned()))?;
+        headers.insert(COOKIE, cookie);
+    }
+    Ok(headers)
+}
+
+/// 移动端请求头形态的 Cookie：`BDUSS=…; STOKEN=…`（没有 STOKEN 时只带 BDUSS）。
+pub fn mobile_cookie(creds: &Credentials) -> String {
+    match creds.stoken() {
+        Some(stoken) => format!("BDUSS={}; STOKEN={stoken}", creds.bduss()),
+        None => format!("BDUSS={}", creds.bduss()),
+    }
+}
+
 /// web 通道请求头：Cookie（为空则不带）与可选 Referer。
 fn web_headers(cookie: &str, referer: Option<&str>) -> Result<HeaderMap, TiebaError> {
     let mut headers = HeaderMap::new();
@@ -573,15 +683,53 @@ pub fn encode_pairs(pairs: &[(String, String)]) -> String {
         .finish()
 }
 
-/// App 表单通道请求构造：调用方没传时补 `_client_type=2` 与
-/// `_client_version=LATEST_VERSION`，用 App 盐计算签名追加为最后一个字段 `sign`，
-/// 再整体按 `application/x-www-form-urlencoded` 编码
-/// （签名基于原始值计算，编码只发生在发送前）。
-pub fn sign_and_encode(form: &[(String, String)]) -> Vec<u8> {
+/// 调用方没传时补 `_client_type=2` 与 `_client_version=LATEST_VERSION`，
+/// 再用 App 盐计算签名追加为最后一个字段 `sign`（签名基于原始值计算）。
+/// App 表单通道（urlencoded）与 App multipart 通道共用。
+pub fn sign_app_fields(form: &[(String, String)]) -> Vec<(String, String)> {
     let pairs = with_default(form, "_client_type", &CLIENT_TYPE_ANDROID.to_string());
     let pairs = with_default(&pairs, "_client_version", LATEST_VERSION);
-    let signed = sign_app(&pairs);
-    encode_pairs(&signed).into_bytes()
+    sign_app(&pairs)
+}
+
+/// App 表单通道请求构造：补参与签名见 [`sign_app_fields`]，
+/// 再整体按 `application/x-www-form-urlencoded` 编码（编码只发生在发送前）。
+pub fn sign_and_encode(form: &[(String, String)]) -> Vec<u8> {
+    encode_pairs(&sign_app_fields(form)).into_bytes()
+}
+
+/// App multipart 通道使用的边界（照搬 Oolong `MultipartFormBody.BOUNDARY`，服务端不校验边界内容）。
+const UPLOAD_BOUNDARY: &str = "--------7da3d81520810*";
+/// 与 [`UPLOAD_BOUNDARY`] 对应的 Content-Type（`HeaderValue::from_static` 需要静态串，无法拼接）。
+const UPLOAD_CONTENT_TYPE: &str = "multipart/form-data; boundary=--------7da3d81520810*";
+
+/// 构造 App multipart 通道的请求体：每个文本字段一个部件（不带 Content-Type），
+/// 随后是名为 `file_field`、文件名 `file` 的文件部件，最后是结束边界
+/// （对照 Oolong `MultipartFormBody`）。
+pub fn build_multipart_body(
+    boundary: &str,
+    fields: &[(String, String)],
+    file_field: &str,
+    file: &[u8],
+) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+        );
+        body.extend_from_slice(value.as_bytes());
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        format!("Content-Disposition: form-data; name=\"{file_field}\"; filename=\"file\"\r\n\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(file);
+    body.extend_from_slice(b"\r\n");
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    body
 }
 
 /// hybrid 通道参数构造，最后追加 PC 盐签名字段 `sign`（与 aiotieba 一致：默认参数在前，sign 最后）。
@@ -826,6 +974,37 @@ mod tests {
         assert_eq!(cookie_header(None, "tieba.baidu.com"), "");
     }
 
+    /// 移动端请求头形态（TiebaDesktop 的写法）：BDUSS 与 STOKEN 同时进 Cookie，游客不带。
+    #[test]
+    fn 移动端请求头形态的cookie() {
+        let creds = crate::session::test_support::fake_creds();
+        let logged_in = mobile_headers(Some(&creds)).expect("请求头");
+        assert_eq!(
+            logged_in.get(COOKIE).and_then(|v| v.to_str().ok()),
+            Some("BDUSS=FAKE_BDUSS_FOR_TEST; STOKEN=FAKE_STOKEN_FOR_TEST")
+        );
+        // UA 是移动端形态，不是常规的 `unitieba/<版本>`
+        assert_eq!(
+            logged_in
+                .get(reqwest::header::USER_AGENT)
+                .and_then(|v| v.to_str().ok()),
+            Some(MOBILE_USER_AGENT)
+        );
+        assert_eq!(
+            logged_in
+                .get("subapp-type")
+                .and_then(|value| value.to_str().ok()),
+            Some("hybrid")
+        );
+
+        let no_stoken =
+            Credentials::new("FAKE_BDUSS_FOR_TEST".to_owned(), None).expect("合法测试凭据");
+        assert_eq!(mobile_cookie(&no_stoken), "BDUSS=FAKE_BDUSS_FOR_TEST");
+
+        let guest = mobile_headers(None).expect("请求头");
+        assert!(guest.get(COOKIE).is_none());
+    }
+
     #[test]
     fn 业务错误码是数字() {
         let err = check_app_error(&json!({"error_code": 4, "error_msg": "吧不存在"})).unwrap_err();
@@ -1020,5 +1199,55 @@ mod tests {
         let pc_sign = compute_sign(&form, PC_SALT);
         assert_ne!(app_sign, pc_sign);
         assert_eq!(app_sign.len(), 32);
+    }
+
+    /// App 表单通道与 App multipart 通道共用同一套补参与签名。
+    #[test]
+    fn multipart通道与表单通道的签名一致() {
+        let form = pairs(&[("kw", "csgo"), ("BDUSS", "FAKE_BDUSS_FOR_TEST")]);
+        let signed = sign_app_fields(&form);
+        assert_eq!(signed.last().expect("sign").0, "sign");
+        assert_eq!(encode_pairs(&signed).as_bytes(), sign_and_encode(&form));
+        // 调用方自己传了公共参数时保持原值
+        let custom = pairs(&[("_client_type", "4"), ("kw", "csgo")]);
+        assert_eq!(
+            sign_app_fields(&custom)
+                .iter()
+                .find(|(k, _)| k == "_client_type")
+                .map(|(_, v)| v.as_str()),
+            Some("4")
+        );
+    }
+
+    /// multipart 请求体：文本字段各一个部件，随后是文件部件，最后是结束边界
+    /// （对照 Oolong `MultipartFormBody`）。
+    #[test]
+    fn multipart请求体格式() {
+        let fields = pairs(&[("a", "1"), ("kw", "吧 名")]);
+        let body = build_multipart_body(UPLOAD_BOUNDARY, &fields, "chunk", b"BIN");
+        assert_eq!(
+            String::from_utf8_lossy(&body),
+            format!(
+                "--{UPLOAD_BOUNDARY}\r\n\
+                 Content-Disposition: form-data; name=\"a\"\r\n\
+                 \r\n\
+                 1\r\n\
+                 --{UPLOAD_BOUNDARY}\r\n\
+                 Content-Disposition: form-data; name=\"kw\"\r\n\
+                 \r\n\
+                 吧 名\r\n\
+                 --{UPLOAD_BOUNDARY}\r\n\
+                 Content-Disposition: form-data; name=\"chunk\"; filename=\"file\"\r\n\
+                 \r\n\
+                 BIN\r\n\
+                 --{UPLOAD_BOUNDARY}--\r\n"
+            )
+        );
+        // Content-Type 与边界一致
+        assert!(UPLOAD_CONTENT_TYPE.ends_with(UPLOAD_BOUNDARY));
+        assert_eq!(
+            UPLOAD_CONTENT_TYPE,
+            "multipart/form-data; boundary=--------7da3d81520810*"
+        );
     }
 }

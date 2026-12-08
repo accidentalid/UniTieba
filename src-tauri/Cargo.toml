@@ -31,6 +31,9 @@ prost = "0.14.6"
 reqwest = { version = "0.13.5", features = ["gzip", "json"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 md-5 = "0.11.0"
+# 设备标识 cuid_galaxy2 的组成算法（xxHash32）与随机 android_id
+xxhash-rust = { version = "0.8", features = ["xxh32"] }
+rand = "0.10"
 thiserror = "2.0.21"
 url = "2.5.9"
 bytes = "1.12.2"

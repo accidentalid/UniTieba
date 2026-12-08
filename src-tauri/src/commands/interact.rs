@@ -27,8 +27,10 @@ pub async fn agree(
     target: AgreeTarget,
     action: AgreeAction,
 ) -> Result<AgreeResult, ErrorPayload> {
+    // 设备标识属于应用状态而不是会话，先取出来再进调用
+    let cuid = state.cuid.clone();
     call_as_user(&state, |client, session| {
-        Box::pin(agree_api::agree(client, session, target, action))
+        Box::pin(async move { agree_api::agree(client, session, &cuid, target, action).await })
     })
     .await
 }

@@ -18,6 +18,7 @@ mod discovery;
 mod feeds;
 mod interact;
 mod messages;
+mod posting;
 mod thread_detail;
 
 use std::future::Future;
@@ -88,7 +89,13 @@ pub fn builder() -> Builder<tauri::Wry> {
             auth::qr_login_poll,
             auth::qr_login_finish,
             auth::qr_login_cancel,
+            auth::browser_login_open,
+            auth::browser_login_finish,
+            auth::browser_login_cancel,
             auth::logout,
+            posting::add_post,
+            posting::create_thread,
+            posting::upload_image,
         ]);
     // 调试构建额外导出类型化的 mock 助手，供浏览器联调与前端测试使用
     #[cfg(debug_assertions)]

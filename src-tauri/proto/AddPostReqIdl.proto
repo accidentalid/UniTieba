@@ -1,0 +1,60 @@
+// 回复（楼层 / 楼中楼）请求，接口 /c/c/post/add?cmd=309731。
+// 来源：TiebaDesktop src/resf/protobuf/proto/AddPost/AddPostReqIdl.proto（MIT），
+// 与 Oolong core/network/src/main/proto/AddPost/AddPostRequestData.proto（GPL-3.0）
+// 字段号一致，取前者；适配：去 package，common 复用本项目的 CommonReq，业务字段
+// 嵌进 data（本项目其他 ResIdl 的写法，线上编码不受嵌套影响）。
+// 只保留本项目会填的字段：楼层定位（quote_id / repostid / sub_post_id / floor_num /
+// reply_uid）、验证码（vcode / vcode_md5 / vcode_type / vcode_tag / new_vcode）与
+// 两家参考客户端都会发送的业务常量字段，其余未发送的字段省略。
+syntax = "proto3";
+
+import "CommonReq.proto";
+
+message AddPostReqIdl {
+    message DataReq {
+        CommonReq common = 1;
+        string anonymous = 6;
+        string can_no_forum = 7;
+        string is_feedback = 8;
+        string takephoto_num = 9;
+        string entrance_type = 10;
+        string during_time = 12;
+        string vcode = 13;
+        string vcode_md5 = 14;
+        string vcode_type = 15;
+        string vcode_tag = 16;
+        string new_vcode = 18;
+        string content = 19;
+        // 被回复楼层的作者 uid（楼层 / 楼中楼内定向回复时带）
+        string reply_uid = 20;
+        string fid = 26;
+        string kw = 30;
+        string is_barrage = 31;
+        // 弹幕时间（回复主题时参考客户端恒 "0"）
+        string barrage_time = 32;
+        string from_fourm_id = 44;
+        string tid = 45;
+        // 被回复的楼层 pid（楼层与楼中楼都带）
+        string quote_id = 46;
+        // Oolong 回复时恒发 "0"
+        string is_twzhibo_thread = 47;
+        // 楼层号（恒 "0"，参考库如此发送）
+        string floor_num = 48;
+        // 与 quote_id 同值（参考库如此发送）
+        string repostid = 49;
+        // 楼中楼的子回复 pid（仅楼中楼内回复带）
+        string sub_post_id = 50;
+        string is_ad = 51;
+        string is_addition = 52;
+        string is_giftpost = 53;
+        // 13 回复主题（新增楼层）/ 0 回复某楼层 / 楼中楼内回复不带
+        string post_from = 55;
+        string name_show = 58;
+        string is_pictxt = 60;
+        int32 show_custom_figure = 64;
+        int32 is_show_bless = 67;
+        string bot_conf = 68;
+        uint32 with_tail = 76;
+    }
+    DataReq data = 1;
+}

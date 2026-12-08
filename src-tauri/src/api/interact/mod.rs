@@ -7,7 +7,9 @@
 //!   对照 aiotieba `core/http.py::pack_web_sign_form_request`（关注 / 取关吧与用户、单吧签到）；
 //! - `send_app_signed`：`tiebac.baidu.com` + APP 盐签名表单，凭据随表单自带
 //!   （`Session::cred_form`，有 STOKEN 也带），对照 TiebaDesktop `request_mgr.calc_sign`
-//!   与 Oolong `signedFormBody`（点赞、收藏、一键签到、签到配额、签到状态列表、拉黑查询、举报）；
+//!   与 Oolong `signedFormBody`（收藏、一键签到、签到配额、签到状态列表、拉黑查询、举报）；
+//! - 点赞单独走 [`ApiClient::app_form_mobile`]：同 `send_app_signed` 的表单，但换成 TiebaDesktop
+//!   的移动端请求头 + Cookie，并带设备标识 `cuid`（不带的话服务端一律回 `3280004`，见 [`agree`]）；
 //! - 拉黑（设置）走 protobuf 通道，对照 aiotieba `api/set_blacklist`。
 //!
 //! 来源声明：aiotieba（The Unlicense）、Oolong（GPL-3.0）、TiebaDesktop（MIT）。

@@ -1,0 +1,13 @@
+// 验证码信息（旧式字符验证码与新版滑块验证共用的下发形态）。
+// 来源：Oolong core/network/src/main/proto/VcodeInfo.proto（GPL-3.0），字段号照搬；
+// 适配：去 package / java_package，VcodeExtra 用本项目的同名 message。
+syntax = "proto3";
+
+import "VcodeExtra.proto";
+
+message VcodeInfo {
+    string vcode_md5 = 1;
+    string vcode_pic_url = 2;
+    string vcode_type = 3;
+    VcodeExtra vcode_extra = 4;
+}

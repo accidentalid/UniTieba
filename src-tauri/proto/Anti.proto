@@ -1,0 +1,12 @@
+// 账号风控状态（发帖响应的 anti_stat），带刷新后的 tbs 与验证码要求。
+// 来源：TiebaDesktop src/resf/protobuf/proto/Anti.proto（MIT），字段号照搬；
+// 适配：去 package；本项目只取 tbs 与验证码三字段，其余（禁言 / 封禁状态等）省略。
+syntax = "proto3";
+
+message Anti {
+    // 刷新后的 tbs（发帖前后服务端可能轮换，重发验证码时要换用新值）
+    string tbs = 1;
+    string need_vcode = 14;
+    string vcode_md5 = 15;
+    string vcode_pic_url = 16;
+}
