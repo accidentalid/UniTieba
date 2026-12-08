@@ -12,9 +12,10 @@ export const commands = {
 	 *  取帖子详情（楼层列表）。
 	 * 
 	 *  `page` 从 1 起；`with_comments` 为 true 时每层附带楼中楼预览；
-	 *  `only_thread_author` 为 true 时只看楼主。
+	 *  `only_thread_author` 为 true 时只看楼主；
+	 *  `anchor_pid` 给了某一层的 pid 时按楼层定位，返回那一层所在的页（此时 `page` 不参与）。
 	 */
-	getPosts: (tid: number, page: number, pageSize: number, sort: PostSort, onlyThreadAuthor: boolean, withComments: boolean, options?: InvokeOptions) => typedError<ThreadDetail, ErrorPayload>(__TAURI_INVOKE("get_posts", { tid, page, pageSize, sort, onlyThreadAuthor, withComments }, options)),
+	getPosts: (tid: number, page: number, pageSize: number, sort: PostSort, onlyThreadAuthor: boolean, withComments: boolean, anchorPid: number | null, options?: InvokeOptions) => typedError<ThreadDetail, ErrorPayload>(__TAURI_INVOKE("get_posts", { tid, page, pageSize, sort, onlyThreadAuthor, withComments, anchorPid }, options)),
 	/**
 	 *  取楼中楼（某一层的回复列表）。
 	 * 
@@ -1471,6 +1472,13 @@ export type UserContentItem = {
 	createTime: number,
 	/**  是否主题帖条目（`get_user_threads` 返回的条目为 true）。 */
 	isThread: boolean,
+	/**
+	 *  所在主题帖的作者（对照 Oolong `PostInfoList.toUserPost` 的 author）：
+	 *  主题帖条目就是发帖人本人，回复条目是被回复帖的楼主。
+	 */
+	author: UserBrief | null,
+	/**  回复条目是否是楼中楼（`post_type == 1`，对照 Oolong `UserReply.isSubPost`）。 */
+	isSubPost: boolean,
 };
 
 /**  用户发布内容页。协议本身不带分页字段，翻页以「条目是否为空」为准。 */
@@ -1668,7 +1676,7 @@ async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; dat
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
     getThreads: (args: { fname: string; page: number; pageSize: number; sort: ThreadSort; isGood: boolean }) => ThreadPage | Promise<ThreadPage>,
-    getPosts: (args: { tid: number; page: number; pageSize: number; sort: PostSort; onlyThreadAuthor: boolean; withComments: boolean }) => ThreadDetail | Promise<ThreadDetail>,
+    getPosts: (args: { tid: number; page: number; pageSize: number; sort: PostSort; onlyThreadAuthor: boolean; withComments: boolean; anchorPid: number | null }) => ThreadDetail | Promise<ThreadDetail>,
     getComments: (args: { tid: number; pid: number; page: number; isComment: boolean; sort: CommentSort }) => CommentPage | Promise<CommentPage>,
     getFid: (args: { fname: string }) => number | Promise<number>,
     getUserInfo: (args: { uid: number }) => UserProfile | Promise<UserProfile>,

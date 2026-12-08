@@ -167,6 +167,10 @@ pub struct ThreadDetail {
 /// `with_comments = true` 时每层附带高赞楼中楼预览（需要登录态时由服务端决定，
 /// 游客请求也能带该参数）。公共请求参数统一经 [`Session::common_req`] 构造
 /// （游客时 BDUSS 为空串）。
+///
+/// `anchor_pid = Some(pid)` 时按楼层定位（对照 Oolong `ThreadCursor.Anchor` →
+/// `ThreadRemoteDataSource.page` 的 `postId`）：请求里页码传 0 并带上该层 pid，
+/// 服务端返回这一层所在的那一页，`page` 不参与。
 #[allow(clippy::too_many_arguments)] // 参数与 aiotieba client.get_posts 一一对应
 pub async fn get_posts(
     client: &ApiClient,
@@ -177,6 +181,7 @@ pub async fn get_posts(
     sort: PostSort,
     only_thread_author: bool,
     with_comments: bool,
+    anchor_pid: Option<i64>,
 ) -> Result<ThreadDetail, TiebaError> {
     let req = build_request(
         session,
@@ -186,6 +191,7 @@ pub async fn get_posts(
         sort,
         only_thread_author,
         with_comments,
+        anchor_pid,
     )?;
     let res_bytes = client.proto(CMD, PATH, req.encode_to_vec()).await?;
 
@@ -196,6 +202,7 @@ pub async fn get_posts(
 }
 
 /// 构造请求消息并校验参数。
+#[allow(clippy::too_many_arguments)]
 fn build_request(
     session: &Session,
     tid: i64,
@@ -204,6 +211,7 @@ fn build_request(
     sort: PostSort,
     only_thread_author: bool,
     with_comments: bool,
+    anchor_pid: Option<i64>,
 ) -> Result<tb::PbPageReqIdl, TiebaError> {
     if !PAGE_SIZE_RANGE.contains(&page_size) {
         return Err(TiebaError::InvalidInput(format!(
@@ -215,13 +223,25 @@ fn build_request(
             "page 必须从 1 起: {page}"
         )));
     }
-    let pn = i32::try_from(page)
-        .map_err(|_| TiebaError::InvalidInput(format!("page 超出范围: {page}")))?;
+    let anchor_pid = anchor_pid.unwrap_or(0);
+    if anchor_pid < 0 {
+        return Err(TiebaError::InvalidInput(format!(
+            "anchor_pid 必须为正数或 0: {anchor_pid}"
+        )));
+    }
+    // 按楼层定位时页码传 0，由服务端决定返回哪一页
+    let pn = if anchor_pid == 0 {
+        i32::try_from(page)
+            .map_err(|_| TiebaError::InvalidInput(format!("page 超出范围: {page}")))?
+    } else {
+        0
+    };
 
     Ok(tb::PbPageReqIdl {
         data: Some(tb::pb_page_req_idl::DataReq {
             kz: tid,
             pn,
+            pid: anchor_pid,
             rn: page_size as i32,
             r: sort as i32,
             lz: i32::from(only_thread_author),
@@ -232,7 +252,6 @@ fn build_request(
             // 去掉了前导下划线（wire 字段号不受影响）。
             // 登录态的 BDUSS 也经 common_req 进入请求（with_comments 需要）。
             common: Some(session.common_req(LEGACY_VERSION)),
-            ..tb::pb_page_req_idl::DataReq::default()
         }),
     })
 }
@@ -446,10 +465,11 @@ mod tests {
 
     #[test]
     fn 请求字段与协议一致() {
-        let req = build_request(&guest(), 881, 2, 30, PostSort::Hot, true, true).unwrap();
+        let req = build_request(&guest(), 881, 2, 30, PostSort::Hot, true, true, None).unwrap();
         let d = data(&req);
         assert_eq!(d.kz, 881);
         assert_eq!(d.pn, 2);
+        assert_eq!(d.pid, 0);
         assert_eq!(d.rn, 30);
         assert_eq!(d.r, 2);
         assert_eq!(d.lz, 1);
@@ -465,7 +485,7 @@ mod tests {
 
     #[test]
     fn 不带楼中楼时不写预览字段() {
-        let req = build_request(&guest(), 881, 1, 10, PostSort::Asc, false, false).unwrap();
+        let req = build_request(&guest(), 881, 1, 10, PostSort::Asc, false, false, None).unwrap();
         let d = data(&req);
         assert_eq!(d.with_floor, 0);
         assert_eq!(d.floor_rn, 4); // 字段保留默认值但服务端不展开楼中楼
@@ -478,22 +498,73 @@ mod tests {
             ..Session::default()
         };
         assert_eq!(
-            common(&build_request(&logged, 881, 1, 10, PostSort::Asc, false, true).unwrap()).bduss,
+            common(&build_request(&logged, 881, 1, 10, PostSort::Asc, false, true, None).unwrap())
+                .bduss,
             "FAKE_BDUSS_FOR_TEST"
         );
+    }
+
+    #[test]
+    fn 按楼层定位时页码传0() {
+        // 对照 Oolong ThreadCursor.Anchor：带 pid 定位时页码是 0，其余字段照常
+        let req = build_request(
+            &guest(),
+            881,
+            1,
+            30,
+            PostSort::Asc,
+            false,
+            true,
+            Some(1_530_000_000_000),
+        )
+        .unwrap();
+        let d = data(&req);
+        assert_eq!(d.kz, 881);
+        assert_eq!(d.pn, 0);
+        assert_eq!(d.pid, 1_530_000_000_000);
+        assert_eq!(d.rn, 30);
+        assert_eq!(d.with_floor, 1);
+        // Some(0) 等同于不定位
+        let plain_req =
+            build_request(&guest(), 881, 3, 30, PostSort::Asc, false, true, Some(0)).unwrap();
+        let plain = data(&plain_req);
+        assert_eq!(plain.pn, 3);
+        assert_eq!(plain.pid, 0);
+        assert!(matches!(
+            build_request(&guest(), 881, 1, 30, PostSort::Asc, false, true, Some(-5)),
+            Err(TiebaError::InvalidInput(_))
+        ));
     }
 
     #[test]
     fn 页大小与页码越界被拒绝() {
         for bad_size in [0, 1, 31, u32::MAX] {
             assert!(matches!(
-                build_request(&guest(), 881, 1, bad_size, PostSort::Asc, false, false),
+                build_request(
+                    &guest(),
+                    881,
+                    1,
+                    bad_size,
+                    PostSort::Asc,
+                    false,
+                    false,
+                    None
+                ),
                 Err(TiebaError::InvalidInput(_))
             ));
         }
         for bad_page in [0, u32::MAX] {
             assert!(matches!(
-                build_request(&guest(), 881, bad_page, 10, PostSort::Asc, false, false),
+                build_request(
+                    &guest(),
+                    881,
+                    bad_page,
+                    10,
+                    PostSort::Asc,
+                    false,
+                    false,
+                    None
+                ),
                 Err(TiebaError::InvalidInput(_))
             ));
         }

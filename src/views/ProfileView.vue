@@ -1,60 +1,423 @@
-<script setup>
-import { computed } from 'vue'
+<script setup lang="ts">
+/* 「我的」/ 用户主页：资料头 + 页签（对照 Oolong 的用户主页：主题 / 回复 + 关注按钮）。
+   本人多两个页签：收藏（收藏列表接口）和浏览历史（只存本机）。
+   回复列表只有本人可见（查别人是空列表），所以他人主页不给「回复」页签。
+   每个页签是一条独立的路由（KeepAlive 一个路由一个实例），这里只管当前页签的那一份列表。
+   列表的形态照搬 Oolong `UserPostPage`：主题用普通的帖子卡片（UserThread → FeedCard）；
+   回复按帖分组（UserRepliesItem）——卡片头是被回复帖的楼主，下面是这个用户在该帖里的每条回复，
+   底部一条原帖标题。 */
+import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
+import Avatar from '../components/ui/Avatar.vue'
+import LevelBadge from '../components/ui/LevelBadge.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
-import { navigate, openThread } from '../stores/workspace.ts'
+import LoadMore from '../components/ui/LoadMore.vue'
+import MediaGrid from '../components/post/MediaGrid.vue'
+import ThreadCard from '../components/post/ThreadCard.vue'
+import { call, errorMessage } from '../lib/api'
 import {
-  content,
-  favorites,
-  archives,
-  thread,
-  forum,
+  commands,
+  type StoredThread,
+  type StoredThreadsPage,
+  type UserBrief,
+  type UserContentItem,
+  type UserContentPage,
+  type UserHome
+} from '../bindings'
+import { avatarUrl, formatCount, timeAgo } from '../lib/format'
+import { cardFromUserThread, type ThreadCard as ThreadCardModel } from '../lib/models'
+import { usePaged } from '../composables/usePaged'
+import {
   clearHistory,
-  toggleArchive,
-  removeCollection
-} from '../stores/content.js'
-import { settings } from '../stores/settings.js'
+  forumOf,
+  history,
+  rememberForum,
+  rememberThread,
+  rememberUser,
+  userOf,
+  type ForumRef
+} from '../stores/library'
+import { session } from '../stores/session'
+import { navigate, openThread, openUser, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal, toast } from '../stores/ui'
-import { CURRENT_USER } from '../lib/data.js'
+import { settings } from '../stores/settings.js'
 
-const props = defineProps({ tabId: String, route: Object, pane: String })
+type Tab = 'threads' | 'posts' | 'favorites' | 'history'
+/** 回复列表每页条数（主题帖列表的条数由服务端定）。 */
+const POSTS_SIZE = 20
+/** 收藏列表每页条数（对照 Oolong `STORE_PAGE_SIZE`）。 */
+const STORE_SIZE = 20
 
-const tabs = [
-  { value: 'posts', label: '回复' },
-  { value: 'favorites', label: '收藏' },
-  { value: 'history', label: '浏览历史' },
-  { value: 'archives', label: '归档' },
-  { value: 'collections', label: '集锦' }
-]
-const tab = computed({
-  get: () => props.route.tab || 'posts',
-  set: (v) => navigate({ view: 'profile', tab: v }, { tabId: props.tabId, replace: true })
+const props = defineProps({
+  tabId: String,
+  route: { type: Object as PropType<Route>, required: true },
+  pane: String as PropType<Pane>,
+  reload: Number
 })
 
-const myReplies = computed(() =>
-  Object.entries(content.threads)
-    .flatMap(([id, s]) => s.userReplies.map((r) => ({ ...r, thread: thread(id) })))
-    .filter((r) => r.thread)
+const routeUid = computed(() => props.route.userId ?? 0)
+const selfUid = computed(() => session.user?.uid ?? 0)
+/** 看的是不是本人：没带 userId，或者带的就是自己的 uid。 */
+const isSelf = computed(() => !routeUid.value || routeUid.value === selfUid.value)
+const uid = computed(() => (isSelf.value ? selfUid.value : routeUid.value))
+
+const tabs = computed(() => [
+  { value: 'threads', label: '主题' },
+  ...(isSelf.value
+    ? [
+        { value: 'posts', label: '回复' },
+        { value: 'favorites', label: '收藏' },
+        { value: 'history', label: '浏览历史' }
+      ]
+    : [])
+])
+const tab = computed<Tab>(() => {
+  const value = props.route.tab
+  return tabs.value.some((item) => item.value === value) ? (value as Tab) : 'threads'
+})
+const tabModel = computed({
+  get: () => tab.value,
+  set: (value: string) =>
+    navigate(
+      { view: 'profile', userId: routeUid.value || undefined, tab: value },
+      { tabId: props.tabId, replace: true }
+    )
+})
+
+/* ---------- 资料头 ---------- */
+const home = shallowRef<UserHome | null>(null)
+const homeError = ref('')
+const following = ref(false)
+
+const name = computed(
+  () => home.value?.nickName || home.value?.name || userOf(uid.value)?.name || session.user?.name || ''
 )
-const historyList = computed(() =>
-  content.historyRecords.map((h) => ({ ...h, thread: thread(h.threadId) })).filter((h) => h.thread)
-)
-const cols = computed(() =>
-  content.collections.map((c) => {
-    const t = c.threadId ? thread(c.threadId) : null
-    return { ...c, thread: t, cover: t ? forum(t.forumId)?.avatar : null }
+const portrait = computed(() => home.value?.portrait || session.user?.portrait || userOf(uid.value)?.portrait || '')
+
+const stats = computed(() => {
+  const h = home.value
+  return [
+    { k: '关注', v: h?.followCount ?? 0 },
+    { k: '粉丝', v: h?.fanCount ?? 0 },
+    { k: '主题', v: h?.threadCount ?? 0 },
+    { k: '获赞', v: h?.agreeCount ?? 0 }
+  ]
+})
+const meta = computed(() => {
+  const h = home.value
+  if (!h) return ''
+  return [h.tbAge ? `贴吧龄 ${h.tbAge}` : '', h.ipLocation].filter(Boolean).join(' · ')
+})
+
+async function loadHome(): Promise<void> {
+  if (!uid.value) {
+    home.value = null
+    return
+  }
+  homeError.value = ''
+  try {
+    const data = await call(commands.getUserProfile(uid.value))
+    home.value = data
+    rememberUser({ id: data.id, name: data.nickName || data.name, portrait: data.portrait })
+  } catch (err) {
+    homeError.value = errorMessage(err)
+  }
+}
+
+async function toggleFollow() {
+  if (!session.user) {
+    openModal('login')
+    return
+  }
+  const target = home.value
+  if (!target || following.value) return
+  const on = !target.followed
+  following.value = true
+  // 乐观更新：失败再回滚
+  target.followed = on
+  try {
+    await call(on ? commands.followUser(target.portrait) : commands.unfollowUser(target.portrait))
+    toast(on ? `已关注 ${name.value}` : `已取消关注 ${name.value}`, { icon: on ? 'checkCircle' : 'info' })
+  } catch (err) {
+    target.followed = !on
+    toast(errorMessage(err), { icon: 'info' })
+  } finally {
+    following.value = false
+  }
+}
+
+/* ---------- 列表 ---------- */
+/** 列表里的一项：主题卡片 / 按帖分组的回复 / 收藏 / 浏览历史。 */
+type Entry =
+  | { kind: 'thread'; key: string; card: ThreadCardModel }
+  | { kind: 'replies'; key: string; group: ReplyGroup }
+  | { kind: 'stored'; key: string; row: StoredRow }
+  | { kind: 'history'; key: string; row: HistoryRow }
+
+/** 「回复」里按帖分的一组（对照 Oolong `UserReplies`）：这个用户在某个帖里的各条回复。 */
+interface ReplyGroup {
+  tid: number
+  title: string
+  /** 被回复帖的楼主。 */
+  author: UserBrief | null
+  replies: ReplyItem[]
+}
+
+/** 一条回复（对照 Oolong `UserReply`）。 */
+interface ReplyItem {
+  pid: number
+  text: string
+  images: string[]
+  /** 是楼中楼，不是一层楼。 */
+  isSubPost: boolean
+  /** 发出时间（Unix 秒）。 */
+  time: number
+}
+
+interface StoredRow {
+  tid: number
+  title: string
+  forumName: string
+  authorName: string
+  authorPortrait: string
+  /** 还没看过的新回复数。 */
+  fresh: number
+  /** 原帖已被删除。 */
+  gone: boolean
+}
+
+interface HistoryRow {
+  tid: number
+  title: string
+  forum: ForumRef | undefined
+  /** 最后一次看的时间（Unix 秒）。 */
+  at: number
+}
+
+/** 条目所在的吧：服务端对部分吧只给占位名「?」，这种不进缓存，显示时用已知的吧名。 */
+function forumRef(item: UserContentItem): ForumRef {
+  const known = forumOf(item.forumId)
+  const placeholder = !item.forumName || item.forumName === '?'
+  const forum = {
+    id: item.forumId,
+    name: placeholder ? (known?.name ?? item.forumName) : item.forumName,
+    avatar: known?.avatar ?? ''
+  }
+  if (!placeholder) rememberForum(forum)
+  return forum
+}
+
+function threadEntries(page: UserContentPage): Entry[] {
+  return page.items.map((item) => ({
+    kind: 'thread',
+    key: `t:${item.threadId}`,
+    card: cardFromUserThread(item, forumRef(item))
+  }))
+}
+
+/** 协议里同一帖的回复是连着的条目：相邻且同帖的并成一组。 */
+function replyEntries(page: UserContentPage): Entry[] {
+  const groups: ReplyGroup[] = []
+  for (const item of page.items) {
+    const reply: ReplyItem = {
+      pid: item.postId,
+      text: item.text,
+      images: item.images,
+      isSubPost: item.isSubPost,
+      time: item.createTime
+    }
+    const last = groups[groups.length - 1]
+    if (last && last.tid === item.threadId) last.replies.push(reply)
+    else {
+      groups.push({
+        tid: item.threadId,
+        title: item.title || '（无标题）',
+        author: item.author,
+        replies: [reply]
+      })
+    }
+  }
+  return groups.map((group) => ({ kind: 'replies', key: `r:${group.tid}:${group.replies[0]?.pid ?? 0}`, group }))
+}
+
+function storedEntries(page: StoredThreadsPage): Entry[] {
+  const toEntry = (item: StoredThread): Entry => ({
+    kind: 'stored',
+    key: `s:${item.threadId}`,
+    row: {
+      tid: item.threadId,
+      title: item.title || '（无标题）',
+      forumName: item.forumName,
+      authorName: item.author.nameShow || item.author.name,
+      authorPortrait: item.author.portrait,
+      fresh: item.newPostCount,
+      gone: item.isDeleted
+    }
   })
+  return page.items.map(toEntry)
+}
+
+const isStored = computed(() => tab.value === 'favorites')
+const isPosts = computed(() => tab.value === 'posts')
+// 游客没有「我的」：不发请求
+const active = computed(() => uid.value > 0 && tab.value !== 'history')
+
+const {
+  items,
+  loading,
+  error,
+  hasMore,
+  loaded,
+  loadMore,
+  reload: reloadList
+} = usePaged<UserContentPage | StoredThreadsPage, Entry, number>({
+  head: () => 1,
+  fetch: async (cursor) => {
+    if (isStored.value) return call(commands.getStoredThreads((cursor - 1) * STORE_SIZE, STORE_SIZE))
+    if (isPosts.value) return call(commands.getUserPosts(uid.value, cursor, POSTS_SIZE))
+    return call(commands.getUserThreads(uid.value, cursor))
+  },
+  // 主题 / 回复列表没有分页字段，空页即到底；收藏列表一页不满即是最后一页
+  next: (page, cursor) =>
+    isStored.value
+      ? (page as StoredThreadsPage).items.length < STORE_SIZE
+        ? null
+        : cursor + 1
+      : (page as UserContentPage).items.length
+        ? cursor + 1
+        : null,
+  items: (page) =>
+    isStored.value
+      ? storedEntries(page as StoredThreadsPage)
+      : isPosts.value
+        ? replyEntries(page as UserContentPage)
+        : threadEntries(page as UserContentPage),
+  key: (entry) => entry.key
+})
+
+/** 翻页处可能把同一帖的回复切成两组：拼回去。 */
+const entries = computed<Entry[]>(() => {
+  const out: Entry[] = []
+  for (const entry of items.value) {
+    const prev = out[out.length - 1]
+    if (entry.kind === 'replies' && prev?.kind === 'replies' && prev.group.tid === entry.group.tid) {
+      const merged: ReplyGroup = { ...prev.group, replies: [...prev.group.replies, ...entry.group.replies] }
+      out[out.length - 1] = { kind: 'replies', key: prev.key, group: merged }
+    } else {
+      out.push(entry)
+    }
+  }
+  return out
+})
+
+const historyEntries = computed<Entry[]>(() =>
+  history.value.map((entry) => ({
+    kind: 'history',
+    key: `h:${entry.tid}`,
+    row: { tid: entry.tid, title: entry.title || '（无标题）', forum: forumOf(entry.forumId), at: entry.at }
+  }))
 )
-const stats = [
-  { k: '关注', v: 128 },
-  { k: '粉丝', v: 214 },
-  { k: '贴子', v: CURRENT_USER.posts },
-  { k: '获赞', v: CURRENT_USER.likes }
-]
-const fmt = (ts) => {
-  const d = new Date(ts)
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
+
+const rows = computed<Entry[]>(() => (tab.value === 'history' ? historyEntries.value : entries.value))
+
+const state = computed(() => {
+  if (!active.value && tab.value !== 'history') return 'idle'
+  if (loading.value || !loaded.value) return 'loading'
+  if (error.value) return 'error'
+  return hasMore.value ? 'more' : 'end'
+})
+
+const emptyText = computed(() => {
+  if (homeError.value && !loaded.value) return `资料和列表都没加载出来：${homeError.value}`
+  switch (tab.value) {
+    case 'posts':
+      return '还没有回复过'
+    case 'favorites':
+      return '还没有收藏帖子'
+    case 'history':
+      return settings.incognito ? '无痕模式下不记录浏览历史' : '暂无浏览历史'
+    default:
+      return '还没有发过主题帖'
+  }
+})
+
+async function reset(): Promise<void> {
+  await Promise.all([loadHome(), active.value ? reloadList() : Promise.resolve()])
+}
+
+onMounted(() => void reset())
+watch(
+  () => props.reload,
+  () => void reset()
+)
+// 登录 / 退出后重新拉
+watch(
+  () => session.epoch,
+  () => void reset()
+)
+
+/* ---------- 打开 ---------- */
+/** 怎么打开：Ctrl 点开新标签页，Shift / 中键开到另一侧窗格；键盘进来就是原地打开。 */
+interface OpenWhere {
+  ctrl: boolean
+  shift: boolean
+  middle: boolean
+}
+const IN_PLACE: OpenWhere = { ctrl: false, shift: false, middle: false }
+function where(e: MouseEvent): OpenWhere {
+  return { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, middle: e.button === 1 }
+}
+
+function openStored(row: StoredRow, target: OpenWhere = IN_PLACE): void {
+  if (row.gone) return
+  rememberThread(row.tid, row.title)
+  openThread(row.tid, target)
+}
+
+function openHistory(row: HistoryRow, target: OpenWhere = IN_PLACE): void {
+  rememberThread(row.tid, row.title, row.forum?.id)
+  openThread(row.tid, target)
+}
+
+function authorName(author: UserBrief | null): string {
+  return author?.nickName || author?.name || '用户'
+}
+
+/** 回复分组卡片头：被回复帖的楼主，点进他的主页。 */
+function openAuthor(author: UserBrief | null): void {
+  if (author?.id) openUser(author.id, authorName(author), author.portrait)
+}
+
+/** 分组卡片底部的原帖标题条。 */
+function openOrigin(group: ReplyGroup, target: OpenWhere = IN_PLACE): void {
+  rememberThread(group.tid, group.title)
+  openThread(group.tid, target)
+}
+
+/**
+ * 点一条回复：进帖并定位到那一层。
+ * 楼中楼条目对照 Oolong `SubPostsKey(loadFromSubPost)`：先用它的 id 问出所在的楼层
+ * （`is_comment` 查询的返回里带父楼层），再进帖定位并打开那层的楼中楼面板。
+ */
+async function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_PLACE): Promise<void> {
+  rememberThread(group.tid, group.title)
+  if (!reply.isSubPost) {
+    openThread(group.tid, { ...target, postId: reply.pid })
+    return
+  }
+  try {
+    const page = await call(commands.getComments(group.tid, reply.pid, 1, true, 'asc'))
+    openThread(group.tid, { ...target, postId: page.floor.id, commentId: reply.pid })
+  } catch {
+    // 所在的楼层已被删除（服务端回 floor not exist）：退回到打开原帖
+    toast('这条回复所在的楼层已不存在，打开原帖', { icon: 'info' })
+    openThread(group.tid, target)
+  }
+}
+
+async function onClearHistory() {
+  clearHistory()
+  toast('已清空浏览历史', { icon: 'checkCircle' })
 }
 </script>
 
@@ -62,131 +425,171 @@ const fmt = (ts) => {
   <div class="page">
     <div class="page-duo">
       <div class="page-col">
-        <header class="pf">
-          <img class="avatar" :src="CURRENT_USER.avatar" alt="" style="width: 76px; height: 76px" />
-          <div class="grow">
-            <div class="pf-name">
-              <h1>{{ CURRENT_USER.name }}</h1>
-              <span class="pf-id">{{ CURRENT_USER.id }}</span>
-            </div>
-            <p class="pf-bio">{{ CURRENT_USER.bio }}</p>
-            <div class="pf-stats">
-              <span v-for="s in stats" :key="s.k"
-                ><b class="num">{{ s.v }}</b
-                >{{ s.k }}</span
-              >
-              <span class="pf-meta">贴吧龄 {{ CURRENT_USER.age }} · {{ CURRENT_USER.ip }}</span>
-            </div>
-          </div>
-          <div class="pf-cta">
-            <button class="btn" type="button" @click="toast('资料编辑（原型）', { icon: 'edit' })">
-              <Icon name="edit" :size="15" />编辑资料
-            </button>
-            <button class="btn" type="button" @click="openModal('account')">
-              <Icon name="user" :size="15" />切换账号
-            </button>
-          </div>
-        </header>
-
-        <div class="sticky-bar pf-tabs">
-          <SegmentedControl v-model="tab" :options="tabs" />
-          <span class="spacer" />
-          <button
-            v-if="tab === 'history' && historyList.length"
-            class="btn btn-ghost btn-xs"
-            type="button"
-            @click="clearHistory()"
-          >
-            清空历史
-          </button>
+        <!-- 游客的「我的」 -->
+        <div v-if="!uid" class="empty pf-state">
+          <Icon name="user" :size="30" />
+          <b>登录后查看你的主页</b>
+          <span>主题、回复、收藏和浏览记录都在这里</span>
+          <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
         </div>
 
-        <!-- 回复 -->
-        <template v-if="tab === 'posts'">
-          <div v-if="!myReplies.length" class="empty">
-            <Icon name="comment" :size="32" />你还没有回复过，去首页逛逛吧
-          </div>
-          <article v-for="r in myReplies" :key="r.id" class="row" @click="openThread(r.thread.id)">
-            <img :src="forum(r.thread.forumId)?.avatar" alt="" class="row-avatar" />
-            <div class="grow">
-              <div class="row-title">{{ r.thread.title }}</div>
-              <div class="row-sub">
-                {{ r.time }} · 回复 #{{ r.floorNo }}<template v-if="r.replyTo"> @{{ r.replyTo }}</template>
-              </div>
-              <div class="row-text">{{ r.text }}</div>
-            </div>
-            <Icon name="chevronRight" :size="16" class="row-chev" />
-          </article>
-        </template>
-
-        <!-- 收藏 -->
-        <template v-else-if="tab === 'favorites'">
-          <div v-if="!favorites.length" class="empty"><Icon name="favorite" :size="32" />还没有收藏帖子</div>
-          <article v-for="f in favorites" :key="f.thread.id" class="row" @click="openThread(f.thread.id)">
-            <img :src="forum(f.thread.forumId)?.avatar" alt="" class="row-avatar" />
-            <div class="grow">
-              <div class="row-title">{{ f.thread.title }}</div>
-              <div class="row-sub">
-                {{ forum(f.thread.forumId)?.displayName }} · 收藏于 {{ f.savedAt }} · {{ f.thread.replyCount }} 回复
-              </div>
-            </div>
-            <Icon name="chevronRight" :size="16" class="row-chev" />
-          </article>
-        </template>
-
-        <!-- 历史 -->
-        <template v-else-if="tab === 'history'">
-          <div v-if="!historyList.length" class="empty">
-            <Icon name="history" :size="32" />{{ settings.incognito ? '无痕模式下不记录浏览历史' : '暂无浏览历史' }}
-          </div>
-          <article v-for="h in historyList" :key="h.threadId" class="row" @click="openThread(h.threadId)">
-            <img :src="forum(h.thread.forumId)?.avatar" alt="" class="row-avatar" />
-            <div class="grow">
-              <div class="row-title">{{ h.thread.title }}</div>
-              <div class="row-sub">{{ forum(h.thread.forumId)?.displayName }} · 浏览于 {{ fmt(h.at) }}</div>
-            </div>
-            <Icon name="chevronRight" :size="16" class="row-chev" />
-          </article>
-        </template>
-
-        <!-- 归档 -->
-        <template v-else-if="tab === 'archives'">
-          <div v-if="!archives.length" class="empty">
-            <Icon name="archive" :size="32" />还没有离线归档，在帖子里点「归档」即可断网可读
-          </div>
-          <article v-for="a in archives" :key="a.thread.id" class="row" @click="openThread(a.thread.id)">
-            <img :src="forum(a.thread.forumId)?.avatar" alt="" class="row-avatar" />
-            <div class="grow">
-              <div class="row-title">{{ a.thread.title }}</div>
-              <div class="row-sub">归档于 {{ a.archivedAt }} · {{ a.size }}</div>
-            </div>
-            <button class="btn btn-xs" type="button" @click.stop="toggleArchive(a.thread.id)">删除</button>
-          </article>
-        </template>
-
-        <!-- 集锦 -->
         <template v-else>
-          <div v-if="!cols.length" class="empty"><Icon name="collections" :size="32" />还没有集锦</div>
-          <div class="cols">
-            <div
-              v-for="c in cols"
-              :key="c.id"
-              class="col"
-              role="button"
-              tabindex="0"
-              @click="c.thread && openThread(c.thread.id)"
-              @keydown.enter="c.thread && openThread(c.thread.id)"
-            >
-              <img v-if="c.cover" :src="c.cover" alt="" class="col-cover" />
-              <div v-else class="col-cover ph"><Icon name="collections" :size="20" /></div>
-              <div class="grow">
-                <div class="row-title">{{ c.title }}</div>
-                <div class="row-sub">{{ c.thread ? c.thread.title : '空集锦' }}</div>
+          <header class="pf">
+            <Avatar :src="avatarUrl(portrait)" :name="name" :size="76" :radius="38" />
+            <div class="grow">
+              <div class="pf-name">
+                <h1 class="selectable">{{ name || '…' }}</h1>
+                <LevelBadge v-if="home" :level="home.levelId" :title="home.levelName" />
+                <span v-if="home?.tiebaUid" class="pf-id">UID {{ home.id }}</span>
               </div>
-              <button class="icon-btn icon-btn-sm" type="button" title="删除集锦" @click.stop="removeCollection(c.id)">
-                <Icon name="closeSm" :size="13" />
+              <p v-if="home?.intro" class="pf-bio">{{ home.intro }}</p>
+              <div class="pf-stats">
+                <span v-for="s in stats" :key="s.k"
+                  ><b class="num">{{ formatCount(s.v) }}</b
+                  >{{ s.k }}</span
+                >
+                <span v-if="meta" class="pf-meta">{{ meta }}</span>
+              </div>
+              <p v-if="homeError" class="pf-err">{{ homeError }}</p>
+            </div>
+            <div v-if="isSelf" class="pf-cta">
+              <button class="btn" type="button" @click="openModal('account')">
+                <Icon name="user" :size="15" />账号
               </button>
             </div>
+            <div v-else class="pf-cta">
+              <button
+                class="btn"
+                :class="{ 'btn-primary': !home?.followed }"
+                type="button"
+                :disabled="following || !home"
+                @click="toggleFollow"
+              >
+                <Icon :name="home?.followed ? 'check' : 'plus'" :size="15" />{{ home?.followed ? '已关注' : '关注' }}
+              </button>
+            </div>
+          </header>
+
+          <div class="sticky-bar pf-tabs">
+            <SegmentedControl v-model="tabModel" :options="tabs" />
+            <span class="spacer" />
+            <button
+              v-if="tab === 'history' && rows.length"
+              class="btn btn-ghost btn-xs"
+              type="button"
+              @click="onClearHistory"
+            >
+              清空历史
+            </button>
+          </div>
+
+          <template v-for="entry in rows" :key="entry.key">
+            <!-- 主题：和首页一样的帖子卡片 -->
+            <ThreadCard v-if="entry.kind === 'thread'" :card="entry.card" />
+
+            <!-- 回复：按帖分组 -->
+            <article v-else-if="entry.kind === 'replies'" class="rg" :data-tid="entry.group.tid">
+              <button class="rg-author" type="button" title="查看用户" @click="openAuthor(entry.group.author)">
+                <Avatar
+                  :src="avatarUrl(entry.group.author?.portrait ?? '')"
+                  :name="authorName(entry.group.author)"
+                  :size="36"
+                  :radius="18"
+                />
+                <b>{{ authorName(entry.group.author) }}</b>
+              </button>
+              <div
+                v-for="reply in entry.group.replies"
+                :key="reply.pid"
+                class="rg-reply"
+                role="button"
+                tabindex="0"
+                :data-pid="reply.pid"
+                :data-sub="reply.isSubPost ? 1 : 0"
+                :title="reply.isSubPost ? '楼中楼' : '定位到这一层'"
+                @click="openReply(entry.group, reply, where($event))"
+                @auxclick.middle.prevent="openReply(entry.group, reply, where($event))"
+                @keydown.enter="openReply(entry.group, reply)"
+              >
+                <p v-if="reply.text" class="rg-text">{{ reply.text }}</p>
+                <MediaGrid
+                  v-if="reply.images.length && !settings.noImageMode"
+                  class="rg-media"
+                  :images="reply.images"
+                  compact
+                />
+                <span class="rg-time">{{ timeAgo(reply.time) }}</span>
+              </div>
+              <button class="rg-origin" type="button" title="查看原帖" @click="openOrigin(entry.group, where($event))">
+                <Icon name="messageThread" :size="14" />{{ entry.group.title }}
+              </button>
+            </article>
+
+            <!-- 收藏 -->
+            <article
+              v-else-if="entry.kind === 'stored'"
+              class="row"
+              :class="{ 'is-gone': entry.row.gone }"
+              role="button"
+              tabindex="0"
+              @click="openStored(entry.row, where($event))"
+              @auxclick.middle.prevent="openStored(entry.row, where($event))"
+              @keydown.enter="openStored(entry.row)"
+            >
+              <Avatar :src="avatarUrl(entry.row.authorPortrait)" :name="entry.row.authorName" :size="44" :radius="22" />
+              <div class="grow">
+                <div class="row-title">
+                  {{ entry.row.title }}
+                  <span v-if="entry.row.fresh > 0" class="badge badge-hot">{{ entry.row.fresh }} 条新回复</span>
+                  <span v-if="entry.row.gone" class="badge">原帖已删除</span>
+                </div>
+                <div class="row-sub">{{ entry.row.forumName }} · 楼主 {{ entry.row.authorName }}</div>
+              </div>
+              <Icon name="chevronRight" :size="16" class="row-chev" />
+            </article>
+
+            <!-- 浏览历史 -->
+            <article
+              v-else
+              class="row"
+              role="button"
+              tabindex="0"
+              @click="openHistory(entry.row, where($event))"
+              @auxclick.middle.prevent="openHistory(entry.row, where($event))"
+              @keydown.enter="openHistory(entry.row)"
+            >
+              <Avatar
+                :src="entry.row.forum?.avatar ?? ''"
+                :name="entry.row.forum?.name ?? '吧'"
+                :size="44"
+                :radius="10"
+              />
+              <div class="grow">
+                <div class="row-title">{{ entry.row.title }}</div>
+                <div class="row-sub">
+                  {{ entry.row.forum?.name ? `${entry.row.forum.name} · ` : '' }}浏览于 {{ timeAgo(entry.row.at) }}
+                </div>
+              </div>
+              <Icon name="chevronRight" :size="16" class="row-chev" />
+            </article>
+          </template>
+
+          <LoadMore v-if="rows.length && tab !== 'history'" :state="state" @more="loadMore" @retry="loadMore">
+            <template #error>{{ error }}</template>
+          </LoadMore>
+          <div v-else-if="state === 'loading' && !rows.length" class="empty pf-state">
+            <span class="spinner"></span>加载中…
+          </div>
+          <div v-else-if="state === 'error' && !rows.length" class="empty pf-state">
+            <Icon name="info" :size="28" />
+            <b>加载失败</b>
+            <span>{{ error }}</span>
+            <button class="btn" type="button" @click="loadMore">重试</button>
+          </div>
+          <div v-else-if="!rows.length && (state === 'end' || tab === 'history')" class="empty pf-state">
+            <Icon :name="tab === 'favorites' ? 'favorite' : tab === 'history' ? 'history' : 'comment'" :size="32" />{{
+              emptyText
+            }}
           </div>
         </template>
       </div>
@@ -209,6 +612,7 @@ const fmt = (ts) => {
   display: flex;
   align-items: baseline;
   gap: 10px;
+  flex-wrap: wrap;
 }
 .pf-name h1 {
   font-size: var(--fs-2xl);
@@ -225,6 +629,7 @@ const fmt = (ts) => {
 }
 .pf-stats {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   margin-top: 10px;
   font-size: var(--fs-xs);
@@ -238,14 +643,100 @@ const fmt = (ts) => {
 .pf-meta {
   margin-left: 6px;
 }
+.pf-err {
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  color: var(--danger, #d13438);
+}
 .pf-cta {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
 }
-.row {
+.pf-state {
+  min-height: 280px;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
+.pf-state b {
+  font-size: var(--fs-md);
+  color: var(--text-1);
+}
+
+/* 回复分组卡片（对照 Oolong UserRepliesItem） */
+.rg {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--stroke);
+}
+.rg-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.rg-author b {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.rg-author:hover b {
+  color: var(--accent);
+}
+.rg-reply {
+  margin-left: 46px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.rg-reply:hover {
+  background: var(--bg-subtle);
+}
+.rg-text {
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text-1);
+}
+.rg-media {
+  margin-top: 6px;
+}
+.rg-time {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.rg-origin {
   display: flex;
   align-items: center;
+  gap: 6px;
+  width: calc(100% - 46px);
+  margin-left: 46px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rg-origin:hover {
+  color: var(--accent);
+}
+
+/* 收藏 / 浏览历史 */
+.row {
+  display: flex;
+  align-items: flex-start;
   gap: 12px;
   padding: 12px 0;
   border-bottom: 1px solid var(--stroke);
@@ -254,13 +745,14 @@ const fmt = (ts) => {
 .row:hover .row-title {
   color: var(--accent);
 }
-.row-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  flex-shrink: 0;
+.row.is-gone {
+  opacity: 0.6;
+  cursor: default;
 }
 .row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--fs-sm);
   font-weight: 600;
   overflow: hidden;
@@ -272,49 +764,9 @@ const fmt = (ts) => {
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
-.row-text {
-  margin-top: 4px;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 .row-chev {
   color: var(--text-4);
   flex-shrink: 0;
-}
-.cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
-  padding-top: 6px;
-}
-.col {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  box-shadow: 0 0 0 1px var(--stroke);
-  cursor: pointer;
-}
-.col:hover {
-  box-shadow:
-    0 0 0 1px var(--stroke-strong),
-    var(--shadow-sm);
-}
-.col-cover {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-.ph {
-  display: grid;
-  place-items: center;
-  background: var(--bg-sunken-2);
-  color: var(--text-3);
+  margin-top: 14px;
 }
 </style>

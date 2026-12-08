@@ -4,7 +4,7 @@ import { computed, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
 import Avatar from '../ui/Avatar.vue'
 import MediaGrid from './MediaGrid.vue'
-import { openThreadCard, navigate } from '../../stores/workspace.ts'
+import { openThreadCard, openUser, navigate } from '../../stores/workspace.ts'
 import { rememberForum } from '../../stores/library'
 import { avatarUrl, formatCount, timeAgo } from '../../lib/format'
 import type { ThreadCard } from '../../lib/models'
@@ -39,6 +39,13 @@ function goForum() {
   rememberForum(props.card.forum)
   navigate({ view: 'bar', forumId: props.card.forum.id })
 }
+/** 点头像 / 名字进用户主页：Ctrl 点开新标签页，中键开到另一侧窗格。 */
+function goUser(e: MouseEvent) {
+  openUser(props.card.author.id, props.card.author.name, props.card.author.avatar, {
+    ctrl: e.ctrlKey || e.metaKey,
+    middle: e.button === 1
+  })
+}
 function more(e: MouseEvent) {
   openCtx('thread', e, { id: props.card.id, title: title.value })
 }
@@ -58,13 +65,21 @@ function more(e: MouseEvent) {
     @keydown.enter="open()"
   >
     <header class="pc-head">
-      <img class="avatar pc-avatar" :src="avatarUrl(card.author.avatar)" alt="" draggable="false" />
-      <div class="pc-who">
-        <div class="pc-author">{{ card.author.name }}</div>
-        <div class="pc-meta">
-          <span>{{ time }}</span>
+      <button
+        class="pc-who pc-user"
+        type="button"
+        title="查看用户"
+        @click.stop="goUser"
+        @auxclick.middle.prevent.stop="goUser"
+      >
+        <img class="avatar pc-avatar" :src="avatarUrl(card.author.avatar)" alt="" draggable="false" />
+        <div class="grow">
+          <div class="pc-author">{{ card.author.name }}</div>
+          <div class="pc-meta">
+            <span>{{ time }}</span>
+          </div>
         </div>
-      </div>
+      </button>
       <span v-if="pinned" class="pc-pin"><Icon name="pinFilled" :size="13" />置顶</span>
       <a v-if="showForum" class="pc-forum" :title="`进入 ${card.forum.name}`" @click.stop="goForum">
         <Avatar
@@ -117,5 +132,25 @@ function more(e: MouseEvent) {
 .pc-good {
   margin-right: 6px;
   vertical-align: 3px;
+}
+/* 作者区是个按钮：去掉按钮外观，保持原来的排版 */
+.pc-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pc-user .grow {
+  flex: 1;
+  min-width: 0;
+}
+.pc-user:hover .pc-author {
+  color: var(--accent);
 }
 </style>

@@ -19,7 +19,7 @@ import { avatarUrl, formatCount } from '../lib/format'
 import { usePaged } from '../composables/usePaged'
 import { pushSearchHistory, rememberForum, searchHistory } from '../stores/library'
 import { loadTopics, topics } from '../stores/explore'
-import { navigate, type Pane, type Route } from '../stores/workspace.ts'
+import { navigate, openUser, type Pane, type Route } from '../stores/workspace.ts'
 import { settings } from '../stores/settings.js'
 
 type Cat = 'all' | 'thread' | 'forum' | 'user'
@@ -104,7 +104,7 @@ function goForum(forum: ForumSearchItem) {
 }
 
 function goUser(user: UserSearchItem) {
-  navigate({ view: 'profile', userId: user.id })
+  openUser(user.id, user.nickName || user.name, user.portrait)
 }
 
 /* ---------- 帖子 ---------- */

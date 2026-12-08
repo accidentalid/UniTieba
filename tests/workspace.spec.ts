@@ -23,6 +23,9 @@ describe('workspace store', () => {
     // 吧页按 id 和按吧名是两条不同的路由
     expect(routeKey({ view: 'bar', forumId: 5 })).not.toBe(routeKey({ view: 'bar', forumName: 'x' }))
     expect(routeKey({ view: 'home' })).not.toBe(routeKey({ view: 'home', scope: 'following' }))
+    // 用户主页：「我的」、本人、别的用户是三条不同的路由
+    expect(routeKey({ view: 'profile' })).not.toBe(routeKey({ view: 'profile', userId: 5 }))
+    expect(routeKey({ view: 'profile', userId: 5 })).not.toBe(routeKey({ view: 'profile', userId: 6 }))
     // 不同位置的同名值 → 不同 key（防止字段顺序被交换）
     expect(routeKey({ view: 'home', q: 'x' })).not.toBe(routeKey({ view: 'home', tab: 'x' }))
   })

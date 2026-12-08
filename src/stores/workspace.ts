@@ -17,7 +17,16 @@
 import { computed, reactive, watch } from 'vue'
 import { settings } from './settings.js'
 import { ui, flashRefresh } from './ui'
-import { forumName, forumOf, rememberForum, rememberThread, threadForumOf, threadTitle } from './library'
+import {
+  forumName,
+  forumOf,
+  rememberForum,
+  rememberThread,
+  rememberUser,
+  threadForumOf,
+  threadTitle,
+  userName
+} from './library'
 import type { ThreadCard } from '../lib/models'
 
 const RATIO_KEY = 'tieba-desktop-proto.splitRatio'
@@ -39,6 +48,8 @@ export interface Route {
   postId?: number
   /** 进帖子后跳到第几楼。 */
   floor?: number
+  /** 进帖子后要高亮的楼中楼（配合 postId = 它所在的楼层）。 */
+  commentId?: number
   q?: string
   cat?: string
   channel?: string
@@ -82,6 +93,10 @@ export function routeKey(r: Route | null): string {
     r.threadId ?? '',
     r.page ?? '',
     r.postId ?? '',
+    // 同一层里高亮哪条楼中楼也是不同的路由
+    r.commentId ?? '',
+    // 用户主页按 uid 区分（同标签页里从一个用户点到另一个用户是换路由）
+    r.userId ?? '',
     r.q ?? '',
     r.cat ?? '',
     r.channel ?? '',
@@ -111,7 +126,7 @@ export function tabTitle(tab: Tab): string {
     case 'search':
       return r.q ? `“${r.q}”` : '搜索'
     case 'profile':
-      return r.userId ? '用户' : '我的'
+      return r.userId ? userName(r.userId) : '我的'
     case 'settings':
       return '设置'
     default:
@@ -434,8 +449,10 @@ interface OpenThreadOptions {
   shift?: boolean
   middle?: boolean
   floor?: number
-  /** 定位到某一层（搜索命中、通知定位）。 */
+  /** 定位到某一层（搜索命中、通知定位、回复列表）。 */
   postId?: number
+  /** 定位后高亮那一层里的某条楼中楼，并打开楼中楼面板。 */
+  commentId?: number
 }
 
 /**
@@ -447,9 +464,9 @@ interface OpenThreadOptions {
  */
 export function openThread(
   threadId: number,
-  { pane = ws.focused, ctrl = false, shift = false, middle = false, floor, postId }: OpenThreadOptions = {}
+  { pane = ws.focused, ctrl = false, shift = false, middle = false, floor, postId, commentId }: OpenThreadOptions = {}
 ): 'new' | 'side' | 'inplace' {
-  const route: Route = { view: 'thread', threadId, floor, postId }
+  const route: Route = { view: 'thread', threadId, floor, postId, commentId }
   if (ctrl) {
     createTab(pane, route, { activate: true })
     return 'new'
@@ -472,6 +489,20 @@ export function openThread(
   }
   navigate(route, { pane })
   return 'inplace'
+}
+
+/** 打开用户主页：先把名字登记进缓存（标签页要用），再导航。Ctrl → 新标签页，Shift / 中键 → 另一侧窗格。 */
+export function openUser(
+  userId: number,
+  name = '',
+  portrait = '',
+  { pane = ws.focused, ctrl = false, shift = false, middle = false }: OpenThreadOptions = {}
+): void {
+  if (userId) rememberUser({ id: userId, name, portrait })
+  const route: Route = { view: 'profile', userId: userId || undefined }
+  if (ctrl) createTab(pane, route, { activate: true })
+  else if (shift || middle) openSide(route, { fromPane: pane })
+  else navigate(route, { pane })
 }
 
 /** 从列表卡片打开帖子：先把标题 / 所在吧登记进缓存（标签页要用），再导航。 */

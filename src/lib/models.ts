@@ -1,5 +1,5 @@
 /* 后端 DTO → 界面模型的映射。 */
-import type { Comment, FeedThread, ThreadBrief, ThreadSearchItem } from '../bindings'
+import type { Comment, FeedThread, ThreadBrief, ThreadSearchItem, UserContentItem } from '../bindings'
 
 /** 列表卡片统一用 FeedThread 的形状：首页三种信息流本来就是它，
  *  吧内列表补上缺的字段后也转成它，卡片组件只需要认一种数据。 */
@@ -43,6 +43,28 @@ export function cardFromSearch(hit: ThreadSearchItem): ThreadCard {
   }
 }
 
+/** 用户主页「主题」里的一条 → 卡片（对照 Oolong `UserThread` → FeedCard）。吧头像接口不带，由调用方补。 */
+export function cardFromUserThread(
+  item: UserContentItem,
+  forum: { id: number; name: string; avatar: string }
+): ThreadCard {
+  const author = item.author
+  return {
+    id: item.threadId,
+    title: item.title,
+    summary: item.text,
+    thumbnails: item.images,
+    forum,
+    author: { id: author?.id ?? 0, name: author?.nickName || author?.name || '', avatar: author?.portrait ?? '' },
+    replyNum: item.replyNum,
+    viewNum: item.viewNum,
+    agreeNum: item.agree,
+    lastReplyTime: item.createTime,
+    isTop: false,
+    isGood: false
+  }
+}
+
 /** 楼层导航条的一行（已渲染的一层楼，文档顺序）。 */
 export interface FloorNavItem {
   key: string
@@ -69,4 +91,6 @@ export interface SubReplyOptions {
   narrative: boolean
   /** 打开后直接聚焦输入框（楼层的「回复」按钮）。 */
   focus: boolean
+  /** 要高亮 / 滚过去的楼中楼（从回复列表进来时只有 id，没有整条数据）。 */
+  highlightId?: number
 }

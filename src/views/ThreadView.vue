@@ -76,9 +76,28 @@ const authorName = computed(() => (meta.value ? meta.value.author.nickName || me
 /** 起始页：站内链接带页码就用它；要跳到某一楼时按每页楼层数估一页。 */
 let headPage = 1
 let recorded = false
+/** 进页面时要落到的位置（楼层 pid / 要高亮的楼中楼）：只定位一次，之后切换排序、刷新都从页首重新看。 */
+let arrival: { postId: number; commentId?: number } | null =
+  props.route.postId !== undefined && props.route.page === undefined && props.route.floor === undefined
+    ? { postId: props.route.postId, commentId: props.route.commentId }
+    : null
 
-function fetchPosts(page: number): Promise<ThreadDetail> {
-  return call(commands.getPosts(tid.value, page, PAGE_SIZE, reverse.value ? 'desc' : 'asc', opOnly.value, true))
+function fetchPosts(page: number, anchor: number | null = null): Promise<ThreadDetail> {
+  return call(commands.getPosts(tid.value, page, PAGE_SIZE, reverse.value ? 'desc' : 'asc', opOnly.value, true, anchor))
+}
+
+/**
+ * 某一层在第几页（对照 Oolong `ThreadCursor.Anchor`）：按楼层定位的请求只取页码。
+ * 服务端回的是「从这一层往后」的窗口而不是整页，直接当首页会在往上翻时漏层，
+ * 所以正序、倒序都先问页码再按正常分页加载。问不到（层已删除等）就按第 1 页走。
+ */
+async function locate(postId: number): Promise<number> {
+  try {
+    const detail = await call(commands.getPosts(tid.value, 1, PAGE_SIZE, 'asc', opOnly.value, false, postId))
+    return pageNo(detail.page, detail.page.currentPage || 1)
+  } catch {
+    return 1
+  }
 }
 
 /** 这一页实际是第几页：超出末页的请求（站内链接的页码过大）服务端会回末页的内容，按末页算。 */
@@ -133,11 +152,16 @@ const {
 
 /**
  * 进页面 / 刷新。倒序默认从末页看起（最新的回复在前），而服务端的 desc 要自己问出总页数，
- * 所以先拉一次第 1 页；站内链接带了页码 / 楼层时直接落在那一页。
+ * 所以先拉一次第 1 页；站内链接带了页码 / 楼层时直接落在那一页；
+ * 带了某一层（通知、搜索命中、回复列表）时先问出它在第几页。
  */
 async function reset(): Promise<void> {
   headPage = props.route.page ?? (props.route.floor ? Math.max(1, Math.ceil(props.route.floor / PAGE_SIZE)) : 1)
-  if (reverse.value && props.route.page === undefined && !props.route.floor) {
+  const hit = arrival
+  arrival = null
+  if (hit) {
+    headPage = await locate(hit.postId)
+  } else if (reverse.value && props.route.page === undefined && !props.route.floor) {
     try {
       totalPage.value = (await fetchPosts(1)).page.totalPage
       headPage = totalPage.value
@@ -147,7 +171,7 @@ async function reset(): Promise<void> {
   }
   await reloadList()
   await nextTick()
-  jumpToTarget()
+  jumpToTarget(hit)
 }
 
 /** 顶部的「查看前面 / 后面的楼层」：把相邻的一页补到列表前面，滚动位置跟着内容走。 */
@@ -181,13 +205,19 @@ const state = computed(() => {
 const showAbove = computed(() => hasAbove.value)
 
 /* ---------- 进页面后定位：站内链接带的楼层 pid / 楼层数 ---------- */
-function jumpToTarget(): void {
+function jumpToTarget(hit: { postId: number; commentId?: number } | null): void {
   if (!root.value) return
-  const { postId, floor } = props.route
-  if (postId && root.value.querySelector(`#floor-${postId}`)) {
-    jumpTo(String(postId))
+  if (hit && root.value.querySelector(`#floor-${hit.postId}`)) {
+    jumpTo(String(hit.postId))
+    // 从回复列表的楼中楼条目进来：顺带打开这一层的楼中楼面板，高亮那一条
+    // （不套叙事线过滤：要找的那条回复不一定在对话链里）
+    if (hit.commentId !== undefined) {
+      const post = posts.value.find((item) => item.id === hit.postId)
+      if (post) openSubs(post, { comment: null, narrative: false, focus: false, highlightId: hit.commentId })
+    }
     return
   }
+  const floor = props.route.floor
   if (floor) {
     // 楼层号不连续（有被删的楼）：落到不小于目标的第一层
     const el = [...root.value.querySelectorAll<HTMLElement>('.floor')].find((x) => Number(x.dataset.floor) >= floor)
@@ -393,7 +423,7 @@ function openSubs(post: Post, options: SubReplyOptions): void {
     excerpt: post.text,
     narrative: options.narrative,
     focus: options.focus,
-    highlightId: options.comment?.id ?? null,
+    highlightId: options.highlightId ?? options.comment?.id ?? null,
     onPosted: () => patchPost(post.id, { replyNum: post.replyNum + 1 })
   })
 }

@@ -36,7 +36,6 @@ const ALLOWLIST = [
   'lib/data.js',
   'stores/content.js',
   'stores/settings.js',
-  'views/ProfileView.vue',
   'views/index.js'
 ]
 

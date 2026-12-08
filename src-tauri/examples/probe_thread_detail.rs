@@ -165,6 +165,7 @@ async fn run_smoke(client: &ApiClient, session: &Session, fname: &str) {
             PostSort::Asc,
             false,
             true,
+            None,
         )
         .await
         {
@@ -206,7 +207,19 @@ async fn run_smoke(client: &ApiClient, session: &Session, fname: &str) {
 
 /// 拉一页帖子详情并打印。
 async fn run_posts(client: &ApiClient, session: &Session, tid: i64, page: u32) {
-    match get_posts(client, session, tid, page, 30, PostSort::Asc, false, true).await {
+    match get_posts(
+        client,
+        session,
+        tid,
+        page,
+        30,
+        PostSort::Asc,
+        false,
+        true,
+        None,
+    )
+    .await
+    {
         Ok(detail) => print_posts(&detail),
         Err(err) => {
             eprintln!("get_posts 失败: {err}");
@@ -324,14 +337,25 @@ async fn run_comments(client: &ApiClient, session: &Session, tid: i64, pid: i64,
 async fn run_find(client: &ApiClient, session: &Session, tid: i64, pid: i64) {
     let mut scanned_floors = 0usize;
     for page in 1..=100u32 {
-        let detail =
-            match get_posts(client, session, tid, page, 30, PostSort::Asc, false, true).await {
-                Ok(detail) => detail,
-                Err(err) => {
-                    eprintln!("get_posts 第 {page} 页失败: {err}");
-                    std::process::exit(1);
-                }
-            };
+        let detail = match get_posts(
+            client,
+            session,
+            tid,
+            page,
+            30,
+            PostSort::Asc,
+            false,
+            true,
+            None,
+        )
+        .await
+        {
+            Ok(detail) => detail,
+            Err(err) => {
+                eprintln!("get_posts 第 {page} 页失败: {err}");
+                std::process::exit(1);
+            }
+        };
         if let Some(post) = detail.posts.iter().find(|post| post.id == pid) {
             println!(
                 "pid {pid} 是楼层：第 {page} 页 {} 楼，楼中楼数 {}",

@@ -20,7 +20,8 @@ import { avatarUrl, formatCount, formatTime } from '../../../lib/format'
 import { usePaged } from '../../../composables/usePaged'
 import { usePost, type Posted } from '../../../composables/usePost'
 import { session } from '../../../stores/session'
-import { toast } from '../../../stores/ui'
+import { openUser } from '../../../stores/workspace.ts'
+import { closeModal, toast } from '../../../stores/ui'
 
 const props = defineProps({
   threadId: { type: Number, required: true },
@@ -64,16 +65,27 @@ const state = computed(() => {
   return hasMore.value ? 'more' : 'end'
 })
 
-/** 叙事线：只看这条对话（互相回复的部分）；null 表示不过滤。 */
+/** 叙事线：只看这条对话（互相回复的部分）；null 表示不过滤（没开叙事线，或这一层没有成对话的回复）。 */
 const chain = computed(() => {
   if (!props.narrative) return null
   const replied = new Set(items.value.filter((c) => c.replyToUserId !== 0).map((c) => c.replyToUserId))
-  return new Set(items.value.filter((c) => c.replyToUserId !== 0 || replied.has(c.authorId)).map((c) => c.id))
+  const ids = new Set(items.value.filter((c) => c.replyToUserId !== 0 || replied.has(c.authorId)).map((c) => c.id))
+  // 这一层没有成对话的回复：没什么可聚焦的，照常显示全部（否则会误报「还没有楼中楼回复」）
+  return ids.size ? ids : null
 })
-const shown = computed(() => (chain.value ? items.value.filter((c) => chain.value?.has(c.id)) : items.value))
+// 要高亮的那条不在对话链里也要留着，否则从回复列表进来会找不到它
+const shown = computed(() =>
+  chain.value ? items.value.filter((c) => chain.value?.has(c.id) || c.id === props.highlightId) : items.value
+)
 
 function name(comment: Comment): string {
   return comment.author.nickName || comment.author.userName
+}
+
+/** 点名字进用户主页（关掉面板再跳）。 */
+function goUser(comment: Comment) {
+  closeModal()
+  openUser(comment.authorId, name(comment), comment.author.portrait)
 }
 
 /** 被回复者的名字；直接回复楼层或认不出来时为空串。 */
@@ -191,9 +203,7 @@ async function onCaptcha(code: string) {
       <span class="muted">#{{ floor }} · 楼中楼</span>
       <div class="sr-quote">{{ excerpt }}</div>
     </div>
-    <div v-if="narrative" class="sr-note">
-      <Icon name="spark" :size="14" />已聚焦这条对话叙事线（高亮为互相回复的部分）
-    </div>
+    <div v-if="chain" class="sr-note"><Icon name="spark" :size="14" />已聚焦这条对话叙事线（高亮为互相回复的部分）</div>
 
     <div ref="listEl" class="sr-list">
       <div
@@ -206,7 +216,15 @@ async function onCaptcha(code: string) {
         <img class="avatar" :src="avatarUrl(c.author.portrait)" alt="" style="width: 26px; height: 26px" />
         <div class="grow">
           <div class="sr-head">
-            <b :class="{ op: c.isThreadAuthor }">{{ name(c) }}</b>
+            <b
+              :class="{ op: c.isThreadAuthor }"
+              class="sr-author"
+              role="button"
+              tabindex="0"
+              title="查看用户"
+              @click="goUser(c)"
+              >{{ name(c) }}</b
+            >
             <LevelBadge :level="c.author.level" :show-title="false" />
             <span v-if="c.isThreadAuthor" class="badge badge-op">楼主</span>
             <span class="muted">{{ formatTime(c.createTime) }}</span>
@@ -316,6 +334,12 @@ async function onCaptcha(code: string) {
 }
 .sr-head .op {
   color: var(--accent);
+}
+.sr-author {
+  cursor: pointer;
+}
+.sr-author:hover {
+  text-decoration: underline;
 }
 .sr-reply {
   margin-left: auto;

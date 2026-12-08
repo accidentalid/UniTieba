@@ -7,6 +7,7 @@ import RichContent from '../post/RichContent.vue'
 import type { Comment, Post } from '../../bindings'
 import type { SubReplyOptions } from '../../lib/models'
 import { avatarUrl, formatCount, formatTime } from '../../lib/format'
+import { openUser } from '../../stores/workspace.ts'
 import { settings } from '../../stores/settings.js'
 
 interface SubRow {
@@ -70,6 +71,17 @@ const rows = computed<SubRow[]>(() => {
 const folded = computed(() => !props.expanded && rows.value.length < props.post.comments.length)
 const beyondPreview = computed(() => props.post.replyNum > props.post.comments.length)
 const showChainButton = computed(() => !props.expanded && props.narrative && chain.value.length >= 2)
+
+/** 点头像 / 名字进用户主页：Ctrl 点开新标签页，中键开到另一侧窗格。 */
+function goUser(e: MouseEvent): void {
+  openUser(props.post.authorId, author.value, props.post.author.portrait, {
+    ctrl: e.ctrlKey || e.metaKey,
+    middle: e.button === 1
+  })
+}
+function goUserByKey(): void {
+  openUser(props.post.authorId, author.value, props.post.author.portrait)
+}
 </script>
 
 <template>
@@ -79,10 +91,30 @@ const showChainButton = computed(() => !props.expanded && props.narrative && cha
     class="floor"
     :class="{ 'is-op': post.isThreadAuthor, 'is-me': mine }"
   >
-    <div class="fl-avatar"><img :src="avatarUrl(post.author.portrait)" alt="" draggable="false" /></div>
+    <div
+      class="fl-avatar"
+      role="button"
+      tabindex="0"
+      title="查看用户"
+      @click.stop="goUser"
+      @auxclick.middle.prevent.stop="goUser"
+      @keydown.enter.stop="goUserByKey"
+    >
+      <img :src="avatarUrl(post.author.portrait)" alt="" draggable="false" />
+    </div>
     <div class="fl-body">
       <header class="fl-head">
-        <span class="fl-author" :class="{ op: post.isThreadAuthor }">{{ author }}</span>
+        <span
+          class="fl-author"
+          :class="{ op: post.isThreadAuthor }"
+          role="button"
+          tabindex="0"
+          title="查看用户"
+          @click.stop="goUser"
+          @auxclick.middle.prevent.stop="goUser"
+          @keydown.enter.stop="goUserByKey"
+          >{{ author }}</span
+        >
         <LevelBadge :level="post.author.level" :show-title="false" />
         <span v-if="post.isThreadAuthor" class="badge badge-op">楼主</span>
         <span v-if="mine" class="badge badge-new">我</span>

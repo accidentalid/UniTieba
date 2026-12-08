@@ -58,6 +58,8 @@ export const library = reactive({
   titles: new Map<number, string>(),
   /** 帖子所在的吧（tid → fid），给以帖子为根的标签页配吧头像。 */
   threadForums: new Map<number, number>(),
+  /** 见过的用户（uid → 名字 / 头像），给用户主页的标签页标题和资料头兜底。 */
+  users: new Map<number, UserRef>(),
   /** 关注的吧（fid）；null = 还没加载过，游客是空数组。 */
   followed: null as number[] | null,
   /** 今天已签到的吧（fid）；null = 还没加载过。 */
@@ -106,6 +108,31 @@ export function threadTitle(tid: number): string {
 
 export function threadForumOf(tid: number): number | undefined {
   return library.threadForums.get(tid)
+}
+
+/* ---------- 用户的名字缓存 ---------- */
+
+/** 用户的最小信息（portrait 可能是空串）。 */
+export interface UserRef {
+  id: number
+  name: string
+  portrait: string
+}
+
+/** 记住一个用户：名字给用户主页的标签页标题；已有的头像不丢。 */
+export function rememberUser(user: UserRef): void {
+  const known = library.users.get(user.id)
+  library.users.set(user.id, user.portrait || !known ? user : { ...user, portrait: known.portrait })
+  evict(library.users)
+}
+
+export function userOf(id: number): UserRef | undefined {
+  return library.users.get(id)
+}
+
+/** 用户名（标签页标题用）；没见过这个用户时给通用名。 */
+export function userName(id: number): string {
+  return library.users.get(id)?.name || '用户'
 }
 
 /* ---------- 最近访问 ---------- */

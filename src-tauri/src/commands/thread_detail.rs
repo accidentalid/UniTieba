@@ -11,9 +11,11 @@ use crate::error::ErrorPayload;
 /// 取帖子详情（楼层列表）。
 ///
 /// `page` 从 1 起；`with_comments` 为 true 时每层附带楼中楼预览；
-/// `only_thread_author` 为 true 时只看楼主。
+/// `only_thread_author` 为 true 时只看楼主；
+/// `anchor_pid` 给了某一层的 pid 时按楼层定位，返回那一层所在的页（此时 `page` 不参与）。
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)] // 与 api::thread_detail::posts::get_posts 的参数一一对应
 pub async fn get_posts(
     state: State<'_, AppState>,
     tid: i64,
@@ -22,6 +24,7 @@ pub async fn get_posts(
     sort: PostSort,
     only_thread_author: bool,
     with_comments: bool,
+    anchor_pid: Option<i64>,
 ) -> Result<ThreadDetail, ErrorPayload> {
     call(&state, |client, session| {
         Box::pin(posts::get_posts(
@@ -33,6 +36,7 @@ pub async fn get_posts(
             sort,
             only_thread_author,
             with_comments,
+            anchor_pid,
         ))
     })
     .await

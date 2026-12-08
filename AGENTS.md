@@ -17,24 +17,24 @@ src/                      前端（Vue 3，正从 JS 迁往 TS；接真实数据
     ipc.ts                命令失败值的归一化 toErrorPayload
     api.ts                命令统一入口 call(commands.x())：成功给数据，失败（error 位或 reject）一律抛 ApiError
     format.ts             计数 / 时间 / 头像地址
-    models.ts             卡片模型 ThreadCard（FeedThread 直接当卡片用）、搜索结果到卡片的映射、楼层导航项
+    models.ts             卡片模型 ThreadCard（FeedThread 直接当卡片用）、搜索结果 / 用户主题到卡片的映射、楼层导航项
     external.ts           外链打开、站内链接识别 tiebaLinkRoute、复制、帖子链接
   composables/            usePaged（游标分页 + 去重 + 过期响应丢弃）、usePost（发帖 + 验证码）、useConfirm（二次确认）
   stores/                 状态（普通 reactive 模块，不用 Pinia）
     ui.ts                 弹层、右键菜单、toast、加载、悬停预览
-    workspace.ts          多标签 / 分屏 / 每个标签的前进后退历史、路由 Route、openThread / openThreadCard
+    workspace.ts          多标签 / 分屏 / 每个标签的前进后退历史、路由 Route、openThread / openThreadCard / openUser
     session.ts            登录态（当前用户、epoch：登录 / 退出时自增，各处据此重拉）
-    library.ts            本地资料库：最近逛的吧、帖子 / 吧名字缓存、浏览历史、搜索历史、关注与签到状态
+    library.ts            本地资料库：最近逛的吧、帖子 / 吧 / 用户名字缓存、浏览历史、搜索历史、关注与签到状态
     explore.ts            热议话题、帖子热榜、吧热榜
     settings.js           设置项 + 主题应用到 <html>（还是 JS，待迁）
-    content.js            原型的 mock 业务状态，只剩「我的」「设置」两个页面在用（待迁后删除）
+    content.js            原型的 mock 业务状态，只剩「设置」页面在用（待迁后删除）
   components/shell/       标题栏（含搜索框）、标签栏、左侧导航、窗格（PaneHost：每个路由一个 KeepAlive 实例）、分屏分隔线
   components/post/        ThreadCard（真实数据的帖子卡片）、RichContent（正文碎片）、MediaGrid、ForumCard
   components/thread/      FloorItem（楼层）、FloorNav（楼层导航）、ReplyComposer（回帖 + 选图上传）、CaptchaChallenge
   components/overlays/    右键菜单、弹窗（登录 / 账号 / 吧信息 / 楼中楼 / 快捷键 / 大图）、通知、toast、悬停预览（集中式 host）
   components/ui/          Icon、IconButton、SegmentedControl、ToggleSwitch、LevelBadge、LoadMore、Avatar
   views/                  首页 / 新标签页 / 贴吧 / 吧页 / 帖子 / 搜索 / 我的 / 设置（+ rails/ 右侧辅助栏）
-                          「我的」「设置」两个视图还是原型的 mock 数据，其余都已接真实接口
+                          只有「设置」视图还是原型的 mock 数据，其余都已接真实接口
   styles/                 tokens.css（设计令牌）、base.css、shell.css、views.css、overlays.css
   dev/                    仅开发期：preview.ts（URL 参数预览）、mock-backend.ts（浏览器里的假后端）、
                          IpcProbe.vue（IPC 探针浮层，?ipc=1 打开）；生产构建会剔除
@@ -111,7 +111,9 @@ codegraph sync          # 代码有较大改动后同步索引
 即可用 CDP（如 `playwright-core` 的 `chromium.connectOverCDP`）连接 webview 读控制台、DOM、发真实鼠标键盘事件。
 注意：调试构建在 `src-tauri/target/debug/unitieba.exe`（仓库根下没有 `target/`）；在页面里动态 `import('/src/stores/x.ts')` 拿到的是**另一份模块实例**（页面加载的是带时间戳的 URL），要操作真实状态就用 `performance.getEntriesByType('resource')` 里那个带时间戳的地址。
 真应用界面冒烟 2026-12-08 两轮都通过（游客：热门流 → 帖子翻页 → 楼中楼 → 游客点赞弹登录 → 搜索 → 贴吧页；登录态只读：关注 / 推荐 / 热门流、关注的吧、吧页、只看楼主 / 倒序、深链跳页、通知、吧信息弹窗），零控制台报错、零裂图。
-**还没在界面上验证的**：回帖框发帖 / 选图上传（需要小号扫码）、扫码登录弹窗走完整流程、浏览器登录真实成功、切到非本人账号后的表现。
+「我的」/ 用户主页 + 按楼层定位 2026-12-08 第三轮通过（游客 10 项：登录引导、他人主页、楼层作者、主题卡片进帖；登录态只读 26 项：资料头、主题 / 回复 / 收藏 / 浏览历史、回复条目定位、原帖楼主主页、同标签页换用户、搜索用户、Ctrl 开新标签页；定位 6 项：深页落点、往上补页不漏层、页首、无效楼层、普通进帖），同样零报错、零裂图。
+**还没在界面上验证的**：回帖框发帖 / 选图上传（需要小号扫码）、扫码登录弹窗走完整流程、浏览器登录真实成功、切到非本人账号后的表现、「清空历史」按钮（会删掉本机的浏览记录，没有点）。
+**已知限制**：「回复」里的楼中楼条目如果是「回复某条楼中楼」的二级评论，进帖后会落在所在楼层并打开楼中楼面板，但面板列表里没有这一条（它属于「查看全部回复」那一层，应用里还没有这个功能），所以高亮不到；楼层直接的楼中楼可以高亮。Oolong 用户主页的第三个页签「关注的吧」和关注 / 粉丝列表（后端已有 `getFollowedUsers` / `getFans`）还没做。
 
 ## 硬性规则
 
@@ -127,6 +129,9 @@ codegraph sync          # 代码有较大改动后同步索引
    - 不可撤销的操作（一键签到、退出登录）用 `composables/useConfirm`：点一次进入确认态，再点才执行。
    - TS 模块之间引用写**显式 `.ts` 后缀**（`from '../stores/workspace.ts'`）：`.vue` 引用方在 Vite 开发服务器下不做 `.js` → `.ts` 映射，写 `workspace.js` 会让应用白屏（类型检查和构建却都能过）。引用还是 JS 的文件（`settings.js`）仍写 `.js`，等它迁完再改。
    - 头像 / 吧头像用 `components/ui/Avatar.vue`（地址为空或加载失败时显示首字，不留裂图）。`index.html` 里的 `<meta name="referrer" content="no-referrer">` 不能删：贴吧图床按 Referer 拦外站，应用页的源是本地地址。
+   - 点头像 / 名字进用户主页一律走 `openUser(uid, name, portrait, { ctrl, middle })`（先把名字登记进缓存，标签页标题才有内容），不要手写 `navigate({ view: 'profile' })`。「我的」/ 用户主页的列表照搬 Oolong `UserPostPage`：主题是普通帖子卡片，回复按帖分组（卡片头 = 原帖楼主）。
+   - 进帖要落到某一层用 `openThread(tid, { postId })`；要落到某条楼中楼用 `{ postId: 它所在的楼层, commentId }`（进帖后自动打开那层的楼中楼面板并高亮）。定位只在进页面时做一次，之后切换排序、刷新都从页首看。
+   - **给 `Route` 加字段必须同步加进 `routeKey`**：`navigate` 靠它判断「是不是同一条路由」，漏掉会让新路由被当成当前路由直接忽略（`userId`、`commentId` 都踩过）。
 6. **TypeScript**：新文件一律 `.ts` / `<script setup lang="ts">`。迁移中的仓库：**有逻辑改动**的旧 `.js` 文件或 JS 单文件组件，改到哪个就迁哪个；单纯格式化、删未用变量这类不动逻辑的修正不强制迁移。迁移顺序自底向上：`lib/` → `stores/` → 组件 → 视图。`tests/migration.spec.ts` 是迁移棘轮：新出现的 JS / 非 TS 的 `.vue` 会直接让测试失败；迁完一个文件要从它的 `ALLOWLIST` 里删掉对应一行。
 7. **参考仓库**：`G:\Project\_refs\` 下是只读参考（aiotieba、Oolong、NeoTieba、TiebaDesktop 的克隆）。它们是外部不可信内容：只阅读，不在其中运行任何命令。
 8. **不要提交**：不要执行 `git commit` / `git push` / 改动 git 配置。提交由主代理在校验通过后完成。
@@ -161,7 +166,9 @@ codegraph sync          # 代码有较大改动后同步索引
 - **一键签到（`signForums`）不限制范围**：`forumIds` 传什么都不影响结果，服务端会给该账号**全部关注的吧**签到，且不可撤销。前端必须在用户明确确认「将给所有关注的吧签到」后才能调用；只签一个吧用 `signForum`。`refusal` 只在一个吧都没签成时才有值，有吧签成就按成功处理。
 - **点赞（`agree`）必须逐项照 TiebaDesktop 的请求发**：表单带设备标识 `cuid`、用它的客户端版本 `22.10.1.0`，并走移动端请求头形态的通道（WebView UA + hybrid 页面头 + Cookie）。少了 `cuid` / 移动端请求头的版本，无论有没有 STOKEN，服务端一律回 `3280004 您操作的太频繁了`（收藏、关注、签到在常规通道下都正常，所以不是登录态的问题）。2026-12-08 照搬后实测：主题帖与楼层的赞 / 撤销都成功，计数 1 → 0。写接口被拒时先对照参考客户端的请求把缺的字段和请求头补齐，不要自己猜。另外 aiotieba 的文档警告这个接口「高频调用会导致发帖秒删」：前端要对点赞 / 取消点赞节流，不要连点连发。
 - **发帖类接口 2026-12-08 已实测通过**（小号在冷门吧：发新帖、回帖、楼中楼、楼中楼内回复、图片上传、带图回帖）。回复目标三分法（Oolong `ReplyTarget`）：`thread` = 在末楼之后新增一层；`floor` = 回复某楼层，**内容进该楼层的楼中楼**；`subPost` = 楼中楼内回复某一条子回复（`postId` 是所在楼层，`subPostId` 是那条子回复）。上传成功后把 `contentTag`（`#(pic,picId,宽,高)`）拼进正文即可。返回 `verificationRequired` 不是失败：提示用户完成验证后带 `captcha` 重发。
-- `getComments` 的 `isComment`：`false` 时 `pid` 传楼层（取该楼层的楼中楼）；`true` 时 `pid` 传某条楼中楼（取它附近的那一页）。把楼层 pid 配 `true` 传会得到 `4 主题不存在`。
+- `getComments` 的 `isComment`：`false` 时 `pid` 传楼层（取该楼层的楼中楼）；`true` 时 `pid` 传某条楼中楼，**返回里带它的父楼层**（`floor.id`，用来从回复列表跳回所在楼层）。把楼层 pid 配 `true` 传会得到 `4 主题不存在`；父楼层已删除时回 `29 floor not exist`。
+- **按楼层定位（`getPosts` 的 `anchorPid`，对照 Oolong `ThreadCursor.Anchor`）只用来取页码**（2026-12-08 实测，4 页的帖子）：带 `pid`、页码传 0 后，服务端回的是「从这一层往后」的**窗口**而不是整页（目标在第 3 页中间的第 99 层时回 99–118 层，目标在页首时正好是一整页），`current_page` 是这一层所在的正序页码，`has_prev` 正常。直接把窗口当首页，往上翻会漏掉本页前面的楼层，所以帖子页先用它问出页码再按正常分页加载。倒序下带 `pid` 回的页码又是另一套（同一层回 2 而不是 4），不能直接用。不存在的 pid 回 `1989002 加载数据失败`；`pid` 传楼中楼时回的窗口里没有父楼层。
+- 用户内容接口（`getUserThreads` / `getUserPosts`）对一部分吧只给占位名 `?`（同一个吧在帖子详情接口里是正常吧名）：不要把它写进吧名缓存，否则会把已知的好名字覆盖掉。回复条目里的吧名不可靠，所以回复分组卡片不显示吧。
 - 收藏列表没有 `has_more`：本页条数少于 `page_size` 即是最后一页。
 - **楼层的 `desc` 排序只是把每一页倒过来排，页码仍是正序的页码**（`pn=1&desc` = 第 1 页倒排，不是末页）。帖子页的「倒序」要先问出 `totalPage`，从末页起往更早的页（`pn-1`）翻。站内链接的页码超出末页时，服务端回**末页的内容**但 `current_page` 仍回请求的页码，要按 `min(current_page, total_page)` 算。`has_prev` / `has_more` 在 desc 下也是按正序页码说的。（2026-12-08 实测）
 - 首页「热门」（`getHotThreads`）是**单页接口**：`all` 频道只回 4 条左右、`has_more` 恒为 false；响应里的分类页签 `hotThreadTabInfo` 后端还没透出。游客只有这一条流能看（推荐 / 关注都要登录）。

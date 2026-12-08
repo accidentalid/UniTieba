@@ -15,7 +15,9 @@
 //! 该用户在其中的内容」。回复查询（`is_thread=0`）下内容在条目的
 //! `content[]`（摘要碎片）；主题帖查询（`is_thread=1`）下条目本身就是主题帖，
 //! 正文在 `first_post_content`。解析形态与 aiotieba 的 `UserPostss` /
-//! `UserThreads` 一致，这里统一摊平成条目列表。
+//! `UserThreads` 一致，这里统一摊平成条目列表；每个条目带所在帖的作者
+//! （对照 Oolong `PostInfoList.toUserPost` 的 author），回复条目另带是否楼中楼，
+//! 前端据此按帖分组展示（Oolong `UserReplies`）。
 //!
 //! 分页注意：`UserPostResIdl` 不带任何分页字段（无 has_more / 总页数），
 //! 翻页以「某页返回空条目」为准。
@@ -111,6 +113,11 @@ pub struct UserContentItem {
     pub create_time: i64,
     /// 是否主题帖条目（`get_user_threads` 返回的条目为 true）。
     pub is_thread: bool,
+    /// 所在主题帖的作者（对照 Oolong `PostInfoList.toUserPost` 的 author）：
+    /// 主题帖条目就是发帖人本人，回复条目是被回复帖的楼主。
+    pub author: Option<UserBrief>,
+    /// 回复条目是否是楼中楼（`post_type == 1`，对照 Oolong `UserReply.isSubPost`）。
+    pub is_sub_post: bool,
 }
 
 /// 用户发布内容页。协议本身不带分页字段，翻页以「条目是否为空」为准。
@@ -274,12 +281,7 @@ fn parse_user_contents(
         .ok_or_else(|| TiebaError::Decode("UserPostResIdl 缺少 data".to_owned()))?;
 
     // 协议无独立的作者字段：照 aiotieba 的做法，从首个条目提取作者信息
-    let author = data.post_list.first().map(|post| UserBrief {
-        id: post.user_id,
-        name: post.user_name.clone(),
-        nick_name: post.name_show.clone(),
-        portrait: clean_portrait(&post.user_portrait),
-    });
+    let author = data.post_list.first().map(group_author);
 
     let mut items = Vec::new();
     for group in &data.post_list {
@@ -292,6 +294,16 @@ fn parse_user_contents(
         }
     }
     Ok(UserContentPage { author, items })
+}
+
+/// 条目所在帖的作者（`PostInfoList` 的 user_* 字段）。
+fn group_author(post: &tb::PostInfoList) -> UserBrief {
+    UserBrief {
+        id: post.user_id,
+        name: post.user_name.clone(),
+        nick_name: post.name_show.clone(),
+        portrait: clean_portrait(&post.user_portrait),
+    }
 }
 
 /// 解析主题帖条目（`is_thread=1` 时的 `post_list` 条目）。
@@ -320,6 +332,8 @@ fn parse_thread_group(post: &tb::PostInfoList) -> UserContentItem {
         agree: post.agree.as_ref().map_or(0, |agree| agree.agree_num),
         create_time: i64::from(post.create_time),
         is_thread: true,
+        author: Some(group_author(post)),
+        is_sub_post: false,
     }
 }
 
@@ -354,6 +368,8 @@ fn parse_reply_entry(
         agree: 0,
         create_time: entry.create_time as i64,
         is_thread: false,
+        author: Some(group_author(group)),
+        is_sub_post: entry.post_type == 1,
     }
 }
 
@@ -574,7 +590,32 @@ mod tests {
         assert_eq!(first.view_num, 55);
         assert_eq!(first.create_time, 1_700_000_000);
         assert!(!first.is_thread);
+        // 条目带所在帖的楼主（回复按帖分组时做卡片头部）；楼层回复不是楼中楼
+        let owner = first.author.as_ref().unwrap();
+        assert_eq!(owner.id, 42);
+        assert_eq!(owner.nick_name, "昵称");
+        assert!(!first.is_sub_post);
         assert_eq!(page.items[1].post_id, 201);
+    }
+
+    #[test]
+    fn 回复条目识别楼中楼() {
+        let mut sub = reply_entry(300, 1_700_000_200);
+        sub.post_type = 1;
+        let res = tb::UserPostResIdl {
+            error: None,
+            data: Some(tb::user_post_res_idl::DataRes {
+                post_list: vec![reply_group(
+                    "原帖",
+                    vec![reply_entry(200, 1_700_000_000), sub],
+                )],
+            }),
+        };
+        let page = parse_user_contents(res, false).unwrap();
+        assert!(!page.items[0].is_sub_post);
+        assert!(page.items[1].is_sub_post);
+        // 同一帖的条目带同一个楼主
+        assert_eq!(page.items[1].author.as_ref().unwrap().id, 42);
     }
 
     #[test]
