@@ -14,7 +14,6 @@ const SRC_DIR = resolve(process.cwd(), 'src')
 const ALLOWLIST = [
   'components/overlays/HoverPreview.vue',
   'components/overlays/LoadingPill.vue',
-  'components/overlays/ModalHost.vue',
   'components/overlays/SplitPicker.vue',
   'components/overlays/TabsPopover.vue',
   'components/overlays/ToastHost.vue',

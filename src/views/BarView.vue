@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
+import { computed, onActivated, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import IconButton from '../components/ui/IconButton.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
@@ -13,6 +13,7 @@ import { usePaged } from '../composables/usePaged'
 import { cardFromBrief, type ThreadCard as ThreadCardModel } from '../lib/models'
 import { formatCount } from '../lib/format'
 import {
+  forumFreshAfter,
   forumOf,
   isFollowed,
   isSigned,
@@ -95,6 +96,8 @@ const pinned = computed(() => visible.value.filter((card) => card.isTop))
 const rest = computed(() => visible.value.filter((card) => !card.isTop))
 
 let run = 0
+/** 列表上一次拉完的时间；吧里发了新帖后重新显示时据此判断要不要重拉。 */
+let loadedAt = 0
 
 /** 进页面 / 刷新：先取吧详情（头像、简介、关注数），再拉帖子列表。 */
 async function reset(): Promise<void> {
@@ -115,6 +118,7 @@ async function reset(): Promise<void> {
     detailError.value = errorMessage(err)
   }
   if (name.value) await reloadList()
+  if (my === run) loadedAt = Date.now()
 }
 
 onMounted(() => void reset())
@@ -122,6 +126,10 @@ watch(
   () => props.reload,
   () => void reset()
 )
+// 从刚发的新帖（或别的页）回到这个吧页：期间在这个吧发过新帖就重拉，让新帖出现在列表里
+onActivated(() => {
+  if (loadedAt && detail.value && forumFreshAfter(detail.value.fid, loadedAt)) void reset()
+})
 
 const state = computed(() => {
   if (!name.value) return detailError.value ? 'error' : 'loading'
@@ -164,6 +172,12 @@ async function toggleFollow() {
 function more(e: MouseEvent) {
   if (fid.value !== undefined) openCtx('forum', e, { id: fid.value })
 }
+
+/** 发新帖：游客先登录。 */
+function createThread() {
+  if (!needAccount() || !detail.value) return
+  openModal('newThread', { forumId: detail.value.fid, forumName: detail.value.fname })
+}
 </script>
 
 <template>
@@ -180,6 +194,9 @@ function more(e: MouseEvent) {
             </p>
           </div>
           <div v-if="detail" class="bar-cta">
+            <button class="btn btn-primary" type="button" title="在这个吧发新帖" @click="createThread">
+              <Icon name="edit" :size="16" />发帖
+            </button>
             <button
               class="btn"
               :class="{ 'btn-success': signed }"
@@ -189,7 +206,7 @@ function more(e: MouseEvent) {
             >
               <Icon :name="signed ? 'checkCircle' : 'signIn'" :size="16" />{{ signed ? '今日已签到' : '签到' }}
             </button>
-            <button class="btn" :class="{ 'btn-primary': !followed }" type="button" @click="toggleFollow">
+            <button class="btn" type="button" @click="toggleFollow">
               <Icon :name="followed ? 'check' : 'plus'" :size="16" />{{ followed ? '已关注' : '关注' }}
             </button>
             <IconButton icon="more" title="更多" @click="more" />

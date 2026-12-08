@@ -146,6 +146,21 @@ export function touchForum(forum: ForumRef): void {
   saveRecent()
 }
 
+/* ---------- 吧内刚发的新帖 ---------- */
+
+/** 吧 id → 该吧最近一次发出新帖的时间（Unix 毫秒）。吧页重新显示时比对它，决定要不要重拉列表。 */
+const forumFresh = new Map<number, number>()
+
+/** 在某个吧发出了新帖：记一笔，让打开着的吧页下次显示时刷新。 */
+export function markForumFresh(forumId: number): void {
+  forumFresh.set(forumId, Date.now())
+}
+
+/** 吧页上次拉取之后，这个吧有没有发过新帖。 */
+export function forumFreshAfter(forumId: number, sinceMs: number): boolean {
+  return (forumFresh.get(forumId) ?? 0) > sinceMs
+}
+
 /** 侧栏右键「从侧栏移除」：从最近访问里忘掉；下次再进这个吧会重新出现。 */
 export function removeRecentForum(id: number): void {
   library.recent = library.recent.filter((x) => x.id !== id)

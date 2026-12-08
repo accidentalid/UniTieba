@@ -96,6 +96,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             posting::add_post,
             posting::create_thread,
             posting::upload_image,
+            posting::captcha_open,
+            posting::captcha_close,
+            posting::get_captcha_image,
         ]);
     // 调试构建额外导出类型化的 mock 助手，供浏览器联调与前端测试使用
     #[cfg(debug_assertions)]

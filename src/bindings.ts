@@ -164,6 +164,17 @@ export const commands = {
 	createThread: (input: NewThreadInput, captcha: CaptchaAnswer | null, options?: InvokeOptions) => typedError<PostOutcome, ErrorPayload>(__TAURI_INVOKE("create_thread", { input, captcha }, options)),
 	/**  上传一张图片，返回可直接拼进正文的片段 `#(pic,picId,宽,高)`。 */
 	uploadImage: (image: ImageUpload, options?: InvokeOptions) => typedError<UploadedImage, ErrorPayload>(__TAURI_INVOKE("upload_image", { image }, options)),
+	/**
+	 *  打开网页安全验证窗口（移植自 Oolong `CaptchaPage.kt`，用于 `vcode_type == "6"`）。
+	 * 
+	 *  验证通过时向主窗口发 `captcha-passed`（载荷为服务端 `data` 的 JSON 串，用作重发的 `vcode`）
+	 *  并自动关窗；用户未完成即关窗时发 `captcha-closed`。
+	 */
+	captchaOpen: (url: string, options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("captcha_open", { url }, options)),
+	/**  关闭进行中的安全验证窗口（取消验证或弹窗关闭时调用）。 */
+	captchaClose: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("captcha_close", undefined, options)),
+	/**  取旧式字符验证码图片的字节。地址只认百度系域名（见 [`captcha::captcha_url`]）。 */
+	getCaptchaImage: (url: string, options?: InvokeOptions) => typedError<number[], ErrorPayload>(__TAURI_INVOKE("get_captcha_image", { url }, options)),
 };
 
 /* Types */
@@ -1728,6 +1739,9 @@ export type MockCommandHandlers = {
     addPost: (args: { input: ReplyInput; captcha: CaptchaAnswer | null }) => PostOutcome | Promise<PostOutcome>,
     createThread: (args: { input: NewThreadInput; captcha: CaptchaAnswer | null }) => PostOutcome | Promise<PostOutcome>,
     uploadImage: (args: { image: ImageUpload }) => UploadedImage | Promise<UploadedImage>,
+    captchaOpen: (args: { url: string }) => null | Promise<null>,
+    captchaClose: () => null | Promise<null>,
+    getCaptchaImage: (args: { url: string }) => number[] | Promise<number[]>,
 };
 
 /**
@@ -1807,6 +1821,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "add_post": return mockCommandHandler(mockHandlers.addPost, "add_post", args);
             case "create_thread": return mockCommandHandler(mockHandlers.createThread, "create_thread", args);
             case "upload_image": return mockCommandHandler(mockHandlers.uploadImage, "upload_image", args);
+            case "captcha_open": return mockCommandHandler(mockHandlers.captchaOpen, "captcha_open", args);
+            case "captcha_close": return mockCommandHandler(mockHandlers.captchaClose, "captcha_close", args);
+            case "get_captcha_image": return mockCommandHandler(mockHandlers.getCaptchaImage, "get_captcha_image", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

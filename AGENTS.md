@@ -19,7 +19,7 @@ src/                      前端（Vue 3，正从 JS 迁往 TS；接真实数据
     format.ts             计数 / 时间 / 头像地址
     models.ts             卡片模型 ThreadCard（FeedThread 直接当卡片用）、搜索结果 / 用户主题到卡片的映射、楼层导航项
     external.ts           外链打开、站内链接识别 tiebaLinkRoute、复制、帖子链接
-  composables/            usePaged（游标分页 + 去重 + 过期响应丢弃）、usePost（发帖 + 验证码）、useConfirm（二次确认）
+  composables/            usePaged（游标分页 + 去重 + 过期响应丢弃）、usePost（发帖 + 验证码）、useImages（选图压缩上传）、useConfirm（二次确认）
   stores/                 状态（普通 reactive 模块，不用 Pinia）
     ui.ts                 弹层、右键菜单、toast、加载、悬停预览
     workspace.ts          多标签 / 分屏 / 每个标签的前进后退历史、路由 Route、openThread / openThreadCard / openUser
@@ -29,8 +29,8 @@ src/                      前端（Vue 3，正从 JS 迁往 TS；接真实数据
     settings.ts           设置项 + 强调色预设 + 屏蔽关键词 + 主题应用到 <html>（已迁 TS，兼容读取旧原型 localStorage 键）
   components/shell/       标题栏（含搜索框）、标签栏、左侧导航、窗格（PaneHost：每个路由一个 KeepAlive 实例）、分屏分隔线
   components/post/        ThreadCard（真实数据的帖子卡片）、RichContent（正文碎片）、MediaGrid、ForumCard
-  components/thread/      FloorItem（楼层）、FloorNav（楼层导航）、ReplyComposer（回帖 + 选图上传）、CaptchaChallenge
-  components/overlays/    右键菜单、弹窗（登录 / 账号 / 吧信息 / 楼中楼 / 快捷键 / 大图）、通知、toast、悬停预览（集中式 host）
+  components/thread/      FloorItem（楼层）、FloorNav（楼层导航）、ReplyComposer（回帖 + 选图上传）、ImagePicker（选图缩略图）、CaptchaChallenge（网页滑块验证 + 字符验证码）
+  components/overlays/    右键菜单、弹窗（登录 / 账号 / 吧信息 / 楼中楼 / 发新帖 / 快捷键 / 大图）、通知、toast、悬停预览（集中式 host）
   components/ui/          Icon、IconButton、SegmentedControl、ToggleSwitch、LevelBadge、LoadMore、Avatar
   views/                  首页 / 新标签页 / 贴吧 / 吧页 / 帖子 / 搜索 / 我的 / 设置（+ rails/ 右侧辅助栏）
                           全部 8 个视图均已接真实数据，原型 mock store `stores/content.js` 已删除（`lib/data.js` 仅留给开发期 `dev/mock-backend.ts` 与单元测试）
@@ -63,7 +63,7 @@ scripts/screenshot.mjs    多宽度截图联调台（Vite + playwright-core 驱�
     feeds/                首页信息流：personalized、hot、userlike（关注流）、topic_list、bang
     interact/             写操作：agree（移动端请求头形态通道 + 设备标识）、store、follow、sign、blacklist、report
     messages/             消息中心：agrees、ats、replys、notify（仅编解码）
-    posting/              发帖：reply（楼层 / 楼中楼）、thread（发新帖）、upload（图片上传）、验证码信号（mod.rs 的 DTO）
+    posting/              发帖：reply（楼层 / 楼中楼）、thread（发新帖）、upload（图片上传）、captcha（网页滑块验证窗口规则 + 字符验证码图下载）、验证码信号（mod.rs 的 DTO）
   src/commands.rs         Tauri 命令层：模块根 + 公共 call / call_as_user 助手 + collect_commands! 登记
     commands/             命令按接口组分子模块（thread_detail / discovery / feeds / interact / messages / auth / posting），只做参数透传
   src/probe_support.rs    探针共用：设了 UNITIEBA_BDUSS_FILE（仅调试构建）时返回登录态会话
@@ -112,7 +112,8 @@ codegraph sync          # 代码有较大改动后同步索引
 真应用界面冒烟 2026-12-08 两轮都通过（游客：热门流 → 帖子翻页 → 楼中楼 → 游客点赞弹登录 → 搜索 → 贴吧页；登录态只读：关注 / 推荐 / 热门流、关注的吧、吧页、只看楼主 / 倒序、深链跳页、通知、吧信息弹窗），零控制台报错、零裂图。
 「我的」/ 用户主页 + 按楼层定位 2026-12-08 第三轮通过（游客 10 项：登录引导、他人主页、楼层作者、主题卡片进帖；登录态只读 26 项：资料头、主题 / 回复 / 收藏 / 浏览历史、回复条目定位、原帖楼主主页、同标签页换用户、搜索用户、Ctrl 开新标签页；定位 6 项：深页落点、往上补页不漏层、页首、无效楼层、普通进帖），同样零报错、零裂图。
 「设置」页去 mock 2026-12-08 第四轮通过（14 项：无原型残留文案、真实应用信息与本地历史计数、主题 / 强调色 / 阅读宽度 / 字号即时生效、屏蔽关键词在真实热门流上添加过滤与移除恢复、恢复默认、快捷键弹窗），零报错。
-**还没在界面上验证的**：回帖框发帖 / 选图上传（需要小号扫码）、扫码登录弹窗走完整流程、浏览器登录真实成功、切到非本人账号后的表现、「清空历史」按钮（会删掉本机的浏览记录，没有点）。
+发新帖入口与网页安全验证窗口 2026-12-08 第五轮通过（小号界面实测纯文字发帖成功 `tid 11270758059`、发布后跳新帖且后退回吧页自动刷新列表；游客 7 项 + 登录态只读 11 项 + 安全验证窗口 6 项：打开百度 `aiCode` 滑块拼图验证页、注入拦截脚本生效、拒绝非百度域名、正常关窗）。
+**还没在界面上验证的**：网页滑块验证窗口实际滑过触发 `captcha-passed` 自动重发、回帖框带图回复、浏览器登录真实成功、切到非本人账号后的表现、「清空历史」按钮（会删掉本机的浏览记录，没有点）。
 **已知限制**：「回复」里的楼中楼条目如果是「回复某条楼中楼」的二级评论，进帖后会落在所在楼层并打开楼中楼面板，但面板列表里没有这一条（它属于「查看全部回复」那一层，应用里还没有这个功能），所以高亮不到；楼层直接的楼中楼可以高亮。Oolong 用户主页的第三个页签「关注的吧」和关注 / 粉丝列表（后端已有 `getFollowedUsers` / `getFans`）还没做。
 
 ## 硬性规则
@@ -140,7 +141,7 @@ codegraph sync          # 代码有较大改动后同步索引
 ## Rust 约定
 
 - 接口错误统一用 `TiebaError`（业务错误 `Api`、响应异常 `Decode`、参数错误 `InvalidInput`…），经 `payload()` 发给前端；库里不要 `unwrap` / `expect`。内嵌网页窗口的操作失败（创建、导航、读写 cookie）用 `Window`（kind 为 `window`）。
-- 需要后端主动通知前端时用原生 `app.emit`，事件名沿用参考库（目前只有浏览器登录的 `browser-login-cookies` / `browser-login-error` / `browser-login-window-closed`），前端用 `@tauri-apps/api/event` 的 `listen`；事件不进类型化绑定，载荷类型在注释里写明。
+- 需要后端主动通知前端时用原生 `app.emit`，事件名沿用参考库（浏览器登录：`browser-login-cookies` / `browser-login-error` / `browser-login-window-closed`；安全验证窗口：`captcha-passed` / `captcha-closed`），前端用 `@tauri-apps/api/event` 的 `listen`；事件不进类型化绑定，载荷类型在注释里写明。
 - 请求构造与响应解析写成纯函数并配离线单测；真实调用只放在 `src/bin/probe.rs` 这类探针里。
 - proto 生成的类型（`crate::proto::tb`）里含 BDUSS 等字段，不要对请求消息做 `Debug` 打印或写日志；日志只记路径、命令号、字节数。
 - 所有 protobuf 接口的公共参数都用 `Session::common_req(version)` 构造（游客 BDUSS 为空串），不要手写 `CommonReq`。

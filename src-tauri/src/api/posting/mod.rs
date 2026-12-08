@@ -6,7 +6,9 @@
 //!   楼层回复与楼中楼共用同一接口，靠 `post_from` / `quote_id` / `sub_post_id` 区分
 //!   （见 [`ReplyTarget`] 与 `reply.rs` 模块注释）；
 //! - 发新帖 [`thread::create_thread`]：protobuf 通道 `/c/c/thread/add?cmd=309730`；
-//! - 图片上传 [`upload::upload_image`]：`/c/s/uploadPicture`（multipart 表单）。
+//! - 图片上传 [`upload::upload_image`]：`/c/s/uploadPicture`（multipart 表单）；
+//! - 安全验证 [`captcha`]：网页交互验证（`vcode_type == "6"`，移植自 Oolong `CaptchaPage.kt`）
+//!   与旧式字符验证码图片下载。
 //!
 //! 验证码 / 人机验证：响应里 `info.need_vcode == "1"` 或错误码 5 / 6 表示要验证码，
 //! 227001 是账号安全验证，220009 / 3250017 / 3250020-3250024 是绑定手机、人脸等安全检查
@@ -20,6 +22,7 @@
 //!
 //! 来源声明：Oolong（GPL-3.0）、TiebaDesktop（MIT）、aiotieba（The Unlicense）。
 
+pub mod captcha;
 pub mod reply;
 pub mod thread;
 pub mod upload;
