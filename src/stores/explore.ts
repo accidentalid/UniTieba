@@ -1,0 +1,67 @@
+/* 发现页数据：热议话题、帖子热榜。都是游客可读的单页接口，拉到一次就留着。 */
+import { reactive, shallowRef } from 'vue'
+import { call } from '../lib/api'
+import { commands, type BangForum, type FeedThread, type TopicItem } from '../bindings'
+
+/** 帖子热榜的榜单代码（对照 Oolong `ThreadMeasure`：最多浏览 / 最多点赞）。 */
+export const BANG_TABS = [
+  { value: 'thread_uv_num', label: '浏览' },
+  { value: 'thread_agree_num', label: '点赞' }
+] as const
+
+export const topics = shallowRef<TopicItem[]>([])
+let topicsRequest: Promise<void> | null = null
+
+/** 拉热议话题；已在加载时不重复请求。失败时抛给调用方，下次调用会重试。 */
+export function loadTopics(): Promise<void> {
+  if (topicsRequest) return topicsRequest
+  topicsRequest = call(commands.getTopicList())
+    .then((list) => {
+      topics.value = list
+    })
+    .finally(() => {
+      topicsRequest = null
+    })
+  return topicsRequest
+}
+
+const bang = reactive<Record<string, FeedThread[]>>({})
+const pending = new Set<string>()
+
+/** 拉某个榜单；该榜已经有数据或正在加载时直接返回。 */
+export async function loadThreadBang(code: string): Promise<void> {
+  if (bang[code] || pending.has(code)) return
+  pending.add(code)
+  try {
+    bang[code] = (await call(commands.getThreadBang(code))).items
+  } finally {
+    pending.delete(code)
+  }
+}
+
+export function threadBang(code: string): FeedThread[] | undefined {
+  return bang[code]
+}
+
+/** 吧热榜的榜单代码（对照 Oolong `ForumMeasure`：最多关注 / 最多发帖）。 */
+export const FORUM_BANG_TABS = [
+  { value: 'forum_like_num', label: '关注' },
+  { value: 'forum_post_num', label: '发帖' }
+] as const
+
+const forumBangs = reactive<Record<string, BangForum[]>>({})
+const pendingForums = new Set<string>()
+
+export async function loadForumBang(code: string): Promise<void> {
+  if (forumBangs[code] || pendingForums.has(code)) return
+  pendingForums.add(code)
+  try {
+    forumBangs[code] = await call(commands.getForumBang(code))
+  } finally {
+    pendingForums.delete(code)
+  }
+}
+
+export function forumBang(code: string): BangForum[] | undefined {
+  return forumBangs[code]
+}

@@ -1,66 +1,197 @@
-<script setup>
-import { computed, ref, onMounted } from 'vue'
+<script setup lang="ts">
+import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
-import LevelBadge from '../components/ui/LevelBadge.vue'
 import IconButton from '../components/ui/IconButton.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
-import PostCard from '../components/post/PostCard.vue'
+import ThreadCard from '../components/post/ThreadCard.vue'
+import LoadMore from '../components/ui/LoadMore.vue'
 import ForumInfo from './rails/ForumInfo.vue'
-import ForumRules from './rails/ForumRules.vue'
 import SwitchForums from './rails/SwitchForums.vue'
-import { forum, forumState, threadsOf, signForum, followForum, touchForum } from '../stores/content.js'
+import { call, errorMessage } from '../lib/api'
+import { commands, type ForumDetail, type ThreadPage } from '../bindings'
+import { usePaged } from '../composables/usePaged'
+import { cardFromBrief, type ThreadCard as ThreadCardModel } from '../lib/models'
+import { formatCount } from '../lib/format'
+import {
+  forumOf,
+  isFollowed,
+  isSigned,
+  isSigning,
+  rememberForum,
+  setFollowed,
+  signOne,
+  touchForum
+} from '../stores/library'
+import { session } from '../stores/session'
+import type { Pane, Route } from '../stores/workspace.ts'
+import { openCtx, openModal, toast } from '../stores/ui'
 import { settings } from '../stores/settings.js'
-import { openCtx } from '../stores/ui'
 
-const props = defineProps({ tabId: String, route: Object, pane: String })
-const f = computed(() => forum(props.route.forumId))
-const st = computed(() => forumState(props.route.forumId))
-const sort = ref('latest')
+type Sort = 'reply' | 'hot' | 'good'
+const SORTS = [
+  { value: 'reply', label: '最新' },
+  { value: 'hot', label: '热门' },
+  { value: 'good', label: '精品' }
+]
+const PAGE_SIZE = 30
 
-const pinned = computed(() => threadsOf(f.value.id).filter((t) => t.isPinned))
-const list = computed(() => {
-  const arr = threadsOf(f.value.id, { includePinned: false })
-  return sort.value === 'hot' ? [...arr].sort((a, b) => b.likes - a.likes) : arr
+const props = defineProps({
+  tabId: String,
+  route: { type: Object as PropType<Route>, required: true },
+  pane: String as PropType<Pane>,
+  reload: Number
 })
+
+const sort = ref<Sort>('reply')
+const detail = shallowRef<ForumDetail | null>(null)
+const detailError = ref('')
+/** 列表接口按吧名取帖子；路由里只有 fid 时靠吧详情换算出吧名。 */
+const name = ref('')
+
+const fid = computed(() => detail.value?.fid ?? props.route.forumId)
+const signed = computed(() => fid.value !== undefined && isSigned(fid.value))
+const signing = computed(() => fid.value !== undefined && isSigning(fid.value))
+const followed = computed(() => fid.value !== undefined && isFollowed(fid.value))
 
 const styleOpts = [
   { value: 'card', icon: 'cards', title: '卡片视图' },
   { value: 'divider', icon: 'dividerLines', title: '分隔线列表视图' }
 ]
 
-onMounted(() => f.value && touchForum(f.value.id))
+const sortModel = computed({
+  get: () => sort.value,
+  set: async (value: string) => {
+    sort.value = value === 'hot' || value === 'good' ? value : 'reply'
+    await reloadList()
+  }
+})
+
+const {
+  items,
+  loading,
+  error,
+  hasMore,
+  loaded,
+  loadMore,
+  reload: reloadList
+} = usePaged<ThreadPage, ThreadCardModel, number>({
+  head: () => 1,
+  fetch: (page) =>
+    // 精华不是排序而是筛选：按回复时间排，只取精华
+    call(
+      commands.getThreads(name.value, page, PAGE_SIZE, sort.value === 'hot' ? 'hot' : 'reply', sort.value === 'good')
+    ),
+  next: (page, cursor) => (page.page.hasMore ? cursor + 1 : null),
+  items: (page) =>
+    page.threads.map((thread) =>
+      cardFromBrief(thread, { id: page.forum.id, name: page.forum.name, avatar: detail.value?.avatar ?? '' })
+    ),
+  key: (item) => item.id
+})
+
+// 第 1 页里带置顶标志的帖子单独排在最前面
+const pinned = computed(() => items.value.filter((card) => card.isTop))
+const rest = computed(() => items.value.filter((card) => !card.isTop))
+
+let run = 0
+
+/** 进页面 / 刷新：先取吧详情（头像、简介、关注数），再拉帖子列表。 */
+async function reset(): Promise<void> {
+  const my = ++run
+  detail.value = null
+  detailError.value = ''
+  name.value =
+    props.route.forumName ?? (props.route.forumId !== undefined ? (forumOf(props.route.forumId)?.name ?? '') : '')
+  try {
+    const data = await call(commands.getForumDetail(name.value || null, props.route.forumId ?? null))
+    if (my !== run) return
+    detail.value = data
+    name.value = data.fname
+    rememberForum({ id: data.fid, name: data.fname, avatar: data.avatar })
+    touchForum({ id: data.fid, name: data.fname, avatar: data.avatar })
+  } catch (err) {
+    if (my !== run) return
+    detailError.value = errorMessage(err)
+  }
+  if (name.value) await reloadList()
+}
+
+onMounted(() => void reset())
+watch(
+  () => props.reload,
+  () => void reset()
+)
+
+const state = computed(() => {
+  if (!name.value) return detailError.value ? 'error' : 'loading'
+  if (loading.value || !loaded.value) return 'loading'
+  if (error.value) return 'error'
+  return hasMore.value ? 'more' : 'end'
+})
+const failed = computed(() => detailError.value || error.value)
+
+/** 签到 / 关注都要登录态：游客点过去直接弹登录框。 */
+function needAccount(): boolean {
+  if (session.user) return true
+  openModal('login')
+  return false
+}
+
+async function sign() {
+  if (!needAccount() || fid.value === undefined || !detail.value) return
+  try {
+    await signOne(fid.value, detail.value.fname)
+    toast(`${detail.value.fname} 签到成功`, { icon: 'signIn' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
+async function toggleFollow() {
+  if (!needAccount() || !detail.value) return
+  const on = !isFollowed(detail.value.fid)
+  try {
+    await setFollowed({ id: detail.value.fid, name: detail.value.fname, avatar: detail.value.avatar }, on)
+    toast(on ? `已关注 ${detail.value.fname}` : `已取消关注 ${detail.value.fname}`, {
+      icon: on ? 'checkCircle' : 'info'
+    })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
+function more(e: MouseEvent) {
+  if (fid.value !== undefined) openCtx('forum', e, { id: fid.value })
+}
 </script>
 
 <template>
-  <div v-if="f" class="bar" :style="{ '--frgb': f.accentRgb }">
+  <div class="bar" :style="{ '--frgb': 'var(--accent-rgb)' }">
     <div class="bar-hero">
       <div class="page-duo" :class="{ 'has-rail': !settings.rightRailCollapsed }">
         <div class="page-col bar-id">
-          <img :src="f.avatar" alt="" draggable="false" />
+          <img v-if="detail" :src="detail.avatar" alt="" draggable="false" />
           <div class="grow">
-            <h1>{{ f.displayName }} <LevelBadge :level="f.level" :title="f.title" /></h1>
-            <p class="bar-slogan">{{ f.slogan }}</p>
-            <p class="bar-stats num">{{ f.members }} 关注 · {{ f.postTotal }} 帖子</p>
+            <h1>{{ name || '贴吧' }}</h1>
+            <p v-if="detail" class="bar-slogan">{{ detail.slogan || detail.category }}</p>
+            <p v-if="detail" class="bar-stats num">
+              {{ formatCount(detail.memberNum) }} 关注 · {{ formatCount(detail.postNum) }} 帖子
+            </p>
           </div>
-          <div class="bar-cta">
+          <div v-if="detail" class="bar-cta">
             <button
               class="btn"
-              :class="st.signed && 'btn-success'"
+              :class="{ 'btn-success': signed }"
               type="button"
-              :disabled="st.signed || st.signing"
-              @click="signForum(f.id)"
+              :disabled="signed || signing"
+              @click="sign"
             >
-              <Icon :name="st.signed ? 'checkCircle' : 'signIn'" :size="16" />{{ st.signed ? '今日已签到' : '签到' }}
+              <Icon :name="signed ? 'checkCircle' : 'signIn'" :size="16" />{{ signed ? '今日已签到' : '签到' }}
             </button>
-            <button
-              class="btn"
-              :class="st.followed ? '' : 'btn-primary'"
-              type="button"
-              @click="followForum(f.id, !st.followed)"
-            >
-              <Icon :name="st.followed ? 'check' : 'plus'" :size="16" />{{ st.followed ? '已关注' : '关注' }}
+            <button class="btn" :class="{ 'btn-primary': !followed }" type="button" @click="toggleFollow">
+              <Icon :name="followed ? 'check' : 'plus'" :size="16" />{{ followed ? '已关注' : '关注' }}
             </button>
-            <IconButton icon="more" title="更多" @click="openCtx('forum', $event, { id: f.id })" />
+            <IconButton icon="more" title="更多" @click="more" />
           </div>
         </div>
         <aside v-if="!settings.rightRailCollapsed" class="rail-col" />
@@ -71,13 +202,7 @@ onMounted(() => f.value && touchForum(f.value.id))
       <div class="page-duo" :class="{ 'has-rail': !settings.rightRailCollapsed }">
         <div class="page-col">
           <div class="sticky-bar">
-            <SegmentedControl
-              v-model="sort"
-              :options="[
-                { value: 'latest', label: '最新' },
-                { value: 'hot', label: '热门' }
-              ]"
-            />
+            <SegmentedControl v-model="sortModel" :options="SORTS" />
             <span class="spacer" />
             <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
             <IconButton
@@ -88,19 +213,44 @@ onMounted(() => f.value && touchForum(f.value.id))
           </div>
 
           <div v-if="pinned.length" class="pinned">
-            <PostCard v-for="t in pinned" :key="t.id" :thread="t" layout="divider" :show-forum="false" pinned />
+            <ThreadCard
+              v-for="card in pinned"
+              :key="card.id"
+              :card="card"
+              layout="divider"
+              :show-forum="false"
+              pinned
+            />
           </div>
-          <div class="sec-head">
-            <h2>{{ sort === 'hot' ? '热门帖子' : '最新帖子' }}</h2>
-            <span class="muted">{{ list.length }} 篇</span>
+          <div v-if="rest.length" class="sec-head">
+            <h2>{{ sort === 'hot' ? '热门帖子' : sort === 'good' ? '精品帖子' : '最新帖子' }}</h2>
           </div>
-          <PostCard v-for="t in list" :key="t.id" :thread="t" :layout="settings.feedStyle" :show-forum="false" />
-          <div class="end">— 已经到底啦 —</div>
+          <ThreadCard
+            v-for="card in rest"
+            :key="card.id"
+            :card="card"
+            :layout="settings.feedStyle"
+            :show-forum="false"
+          />
+
+          <LoadMore v-if="items.length" :state="state" @more="loadMore" @retry="reset">
+            <template #error>{{ error }}</template>
+          </LoadMore>
+          <div v-else-if="state === 'loading'" class="empty bar-state"><span class="spinner"></span>加载中…</div>
+          <div v-else-if="state === 'error'" class="empty bar-state">
+            <Icon name="info" :size="28" />
+            <b>加载失败</b>
+            <span>{{ failed }}</span>
+            <button class="btn" type="button" @click="reset">重试</button>
+          </div>
+          <div v-else-if="detail" class="empty bar-state">
+            <Icon name="comment" :size="28" />
+            <span>这里还没有帖子</span>
+          </div>
         </div>
 
         <aside v-if="!settings.rightRailCollapsed" class="rail-col">
-          <ForumInfo :forum="f" />
-          <ForumRules :forum="f" />
+          <ForumInfo v-if="detail" :forum="detail" />
           <SwitchForums />
         </aside>
       </div>
@@ -158,11 +308,17 @@ onMounted(() => f.value && touchForum(f.value.id))
   margin-bottom: 4px;
   border-bottom: 1px solid var(--stroke);
 }
-.end {
-  text-align: center;
-  color: var(--text-4);
-  font-size: var(--fs-xs);
-  padding: 28px 0;
+.bar-state {
+  min-height: 260px;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
+.bar-state b {
+  font-size: var(--fs-md);
+  color: var(--text-1);
+}
+.bar-state span:not(.spinner) {
+  color: var(--text-3);
 }
 @container pane (max-width: 640px) {
   .bar-id {

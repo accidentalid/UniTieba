@@ -356,6 +356,8 @@ export type Comment = {
 	floor: number,
 	/**  点赞数。 */
 	agree: number,
+	/**  当前账号是否已点赞（登录态才有意义）。 */
+	hasAgree: boolean,
 	/**  点踩数。 */
 	disagree: number,
 	/**  创建时间（Unix 秒）。 */
@@ -904,6 +906,8 @@ export type Post = {
 	sign: string,
 	/**  点赞数。 */
 	agree: number,
+	/**  当前账号是否已点赞（登录态才有意义）。 */
+	hasAgree: boolean,
 	/**  点踩数。 */
 	disagree: number,
 	/**  楼中楼数。 */
@@ -926,7 +930,7 @@ threadId: number;
 postId: number; 
 /**  风控 / 审核提示文案（如「发送成功，待审核」；可为空）。 */
 notice: string; 
-/**  服务端随响应刷新的 tbs（重发验证码时应换用；主代理的命令层可拿去更新会话）。 */
+/**  服务端随响应刷新的 tbs（重发验证码时应换用；命令层拿它更新会话）。 */
 freshTbs: string | null } | 
 /**  服务端要求先完成验证，带码重发（不是失败，不要走错误提示分支）。 */
 { kind: "verificationRequired"; 
@@ -1251,6 +1255,12 @@ export type ThreadBrief = {
 	authorId: number,
 	/**  作者展示名：昵称优先，没有昵称时用用户名（与 aiotieba 的 `show_name` 一致）。 */
 	authorName: string,
+	/**  作者头像 portrait 标识（取不到为空串，前端拼头像地址）。 */
+	authorPortrait: string,
+	/**  摘要（首楼文本；没有首楼内容时取 `rich_abstract`）。 */
+	summary: string,
+	/**  缩略图地址（图片帖的图片；视频帖为封面）。 */
+	thumbnails: string[],
 };
 
 /**  帖子详情（线程看帖页一页的数据）。 */
@@ -1293,6 +1303,15 @@ export type ThreadMeta = {
 	collectNum: number,
 	/**  是否分享帖（分享帖的首楼内容本轮不解析）。 */
 	isShare: boolean,
+	/**  是否精华帖。 */
+	isGood: boolean,
+	/**  是否置顶帖。 */
+	isTop: boolean,
+	/**
+	 *  当前账号是否已收藏（登录态才有意义；`collect_status` 非 0 即已收藏，
+	 *  与 Oolong `ThreadRepository` 的判定一致）。
+	 */
+	isFavorited: boolean,
 	/**  首楼正文内容碎片（对照 aiotieba `Thread_p.contents`；分享帖为空）。 */
 	contents: ContentFragment[],
 };

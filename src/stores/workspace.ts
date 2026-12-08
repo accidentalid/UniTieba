@@ -11,38 +11,92 @@
      "side open" (hover ⫿ / Shift+click / middle-click) targets the other pane.
    · when the split is on and the other pane is showing a thread, clicking a
      thread in this pane updates that thread (list ⇄ reader master/detail).
+
+   吧名 / 帖子标题来自 library 缓存（路由里只有 id），打开列表卡片时先登记再导航。
    ========================================================================== */
-import { reactive, computed, watch } from 'vue'
-import { FORUMS, THREADS } from '../lib/data.js'
+import { computed, reactive, watch } from 'vue'
 import { settings } from './settings.js'
 import { ui, flashRefresh } from './ui'
+import { forumName, forumOf, rememberForum, rememberThread, threadForumOf, threadTitle } from './library'
+import type { ThreadCard } from '../lib/models'
 
 const RATIO_KEY = 'tieba-desktop-proto.splitRatio'
 let seq = 1
 
-const forumMap = Object.fromEntries(FORUMS.map((f) => [f.id, f]))
-const threadMap = Object.fromEntries(THREADS.map((t) => [t.id, t]))
+export type Pane = 'left' | 'right'
+export type ViewName = 'home' | 'newtab' | 'forums' | 'bar' | 'thread' | 'search' | 'profile' | 'settings'
 
-export function routeKey(r) {
+/** 标签页历史里的一条路由。 */
+export interface Route {
+  view: ViewName
+  /** 吧页：吧 id（fid）。 */
+  forumId?: number
+  /** 吧页：只有吧名时（站内链接、搜索进来的）带着它，吧页自己换算 fid。 */
+  forumName?: string
+  threadId?: number
+  /** 进帖子后定位到的页码 / 楼层 pid（站内链接带 pn / pid 时）。 */
+  page?: number
+  postId?: number
+  /** 进帖子后跳到第几楼。 */
+  floor?: number
+  q?: string
+  cat?: string
+  channel?: string
+  tab?: string
+  section?: string
+  scope?: string
+  userId?: number
+}
+
+/** 拖动标签页时指针落点：标签栏的某个缝隙，或某个窗格的左 / 右半边。 */
+export type DropOver =
+  { kind: 'strip'; pane: Pane; index: number } | { kind: 'pane'; pane: Pane; half: 'left' | 'right' }
+
+export interface Tab {
+  id: string
+  pane: Pane
+  history: Route[]
+  index: number
+  active: boolean
+  /** 由哪个标签页打开（子页在其根路由上按后退 = 回到打开它的页并关掉自己）。 */
+  openerId: string | null
+  /** 自增一次 = 让当前视图重新加载。 */
+  reload: number
+}
+
+interface Workspace {
+  tabs: Tab[]
+  split: boolean
+  ratio: number
+  focused: Pane
+  drag: { id: string; over: DropOver | null } | null
+}
+
+export function routeKey(r: Route | null): string {
   if (!r) return ''
   return [
     r.view,
-    r.forumId || '',
-    r.threadId || '',
-    r.q || '',
-    r.cat || '',
-    r.channel || '',
-    r.tab || '',
-    r.scope || ''
+    // 吧页按 id 和按吧名是两条不同的路由（后者进页面后才换算出 fid）
+    r.forumId ?? '',
+    r.forumName ?? '',
+    r.threadId ?? '',
+    r.page ?? '',
+    r.postId ?? '',
+    r.q ?? '',
+    r.cat ?? '',
+    r.channel ?? '',
+    r.tab ?? '',
+    r.scope ?? ''
   ].join('|')
 }
 
-export const current = (tab) => (tab ? tab.history[tab.index] : null)
-export const isReader = (tab) => !!tab && current(tab).view === 'thread'
-export const otherPane = (pane) => (pane === 'left' ? 'right' : 'left')
+export const current = (tab: Tab | null): Route | null => (tab ? (tab.history[tab.index] ?? null) : null)
+export const isReader = (tab: Tab | null): boolean => !!tab && current(tab)?.view === 'thread'
+export const otherPane = (pane: Pane): Pane => (pane === 'left' ? 'right' : 'left')
 
-export function tabTitle(tab) {
+export function tabTitle(tab: Tab): string {
   const r = current(tab)
+  if (!r) return '新标签页'
   switch (r.view) {
     case 'home':
       return '首页'
@@ -51,9 +105,9 @@ export function tabTitle(tab) {
     case 'forums':
       return '贴吧'
     case 'bar':
-      return forumMap[r.forumId]?.displayName || '贴吧'
+      return r.forumId !== undefined ? forumName(r.forumId) : (r.forumName ?? '贴吧')
     case 'thread':
-      return threadMap[r.threadId]?.title || '帖子'
+      return threadTitle(r.threadId ?? 0)
     case 'search':
       return r.q ? `“${r.q}”` : '搜索'
     case 'profile':
@@ -66,13 +120,14 @@ export function tabTitle(tab) {
 }
 
 /** Tab "favicon": forum avatar when the tab is rooted in a forum, else an icon. */
-export function tabIcon(tab) {
+export function tabIcon(tab: Tab): { kind: 'forum'; avatar: string } | { kind: 'icon'; name: string } {
   const root = tab.history[0]
-  if (root.view === 'bar' || root.view === 'thread') {
-    const fid = root.forumId || threadMap[root.threadId]?.forumId
-    if (forumMap[fid]) return { kind: 'forum', avatar: forumMap[fid].avatar }
+  if (root && (root.view === 'bar' || root.view === 'thread')) {
+    const fid = root.forumId ?? threadForumOf(root.threadId ?? 0)
+    const forum = fid === undefined ? undefined : forumOf(fid)
+    if (forum?.avatar) return { kind: 'forum', avatar: forum.avatar }
   }
-  const map = {
+  const map: Partial<Record<ViewName, string>> = {
     home: 'navHome',
     newtab: 'newTab',
     forums: 'navForums',
@@ -80,29 +135,29 @@ export function tabIcon(tab) {
     profile: 'navProfile',
     settings: 'navSettings'
   }
-  return { kind: 'icon', name: map[root.view] || 'newTab' }
+  return { kind: 'icon', name: (root && map[root.view]) || 'newTab' }
 }
 
 /* ---------- scroll memory (non-reactive, keyed by tab + route) ---------- */
-const scrollMemo = new Map()
-const memoKey = (tabId, r) => `${tabId}|${routeKey(r)}`
-export function saveScroll(tabId, r, top) {
+const scrollMemo = new Map<string, number>()
+const memoKey = (tabId: string, r: Route): string => `${tabId}|${routeKey(r)}`
+export function saveScroll(tabId: string, r: Route, top: number): void {
   scrollMemo.set(memoKey(tabId, r), top)
 }
-export function loadScroll(tabId, r) {
+export function loadScroll(tabId: string, r: Route): number {
   return scrollMemo.get(memoKey(tabId, r)) || 0
 }
-function forgetScroll(tabId) {
+function forgetScroll(tabId: string): void {
   for (const k of scrollMemo.keys()) if (k.startsWith(`${tabId}|`)) scrollMemo.delete(k)
 }
 
 /* ---------- state ---------- */
-function loadRatio() {
-  const v = parseFloat(localStorage.getItem(RATIO_KEY))
+function loadRatio(): number {
+  const v = parseFloat(localStorage.getItem(RATIO_KEY) ?? '')
   return Number.isFinite(v) ? Math.min(0.75, Math.max(0.25, v)) : 0.5
 }
 
-export const ws = reactive({
+export const ws = reactive<Workspace>({
   tabs: [
     {
       id: 'home',
@@ -117,17 +172,17 @@ export const ws = reactive({
   split: false,
   ratio: loadRatio(),
   focused: 'left',
-  drag: null // { id, over: { kind: 'strip', pane, index } | { kind: 'pane', pane, half } | null }
+  drag: null
 })
 
 /* ---------- derived ---------- */
-export const tabsIn = (pane) => ws.tabs.filter((t) => t.pane === pane)
-export const activeTab = (pane) => ws.tabs.find((t) => t.pane === pane && t.active) || null
+export const tabsIn = (pane: Pane): Tab[] => ws.tabs.filter((t) => t.pane === pane)
+export const activeTab = (pane: Pane): Tab | null => ws.tabs.find((t) => t.pane === pane && t.active) ?? null
 export const leftTabs = computed(() => tabsIn('left'))
 export const rightTabs = computed(() => tabsIn('right'))
 export const focusedTab = computed(() => activeTab(ws.focused))
 
-function canGoBack(tab) {
+function canGoBack(tab: Tab | null): boolean {
   if (!tab) return false
   if (tab.index > 0) return true
   // child tab at its root → Back returns to the opener and closes the child
@@ -139,7 +194,7 @@ export const canForward = computed(
 )
 
 /* ---------- tab lifecycle ---------- */
-function makeTab(pane, route, extra) {
+function makeTab(pane: Pane, route: Route, extra: Partial<Tab> = {}): Tab {
   return {
     id: `t${seq++}`,
     pane,
@@ -152,9 +207,9 @@ function makeTab(pane, route, extra) {
   }
 }
 
-function endIndexOfPane(pane) {
+function endIndexOfPane(pane: Pane): number {
   const list = tabsIn(pane)
-  if (list.length) return ws.tabs.indexOf(list[list.length - 1]) + 1
+  if (list.length) return ws.tabs.indexOf(list[list.length - 1] ?? list[0]!) + 1
   if (pane === 'left') {
     const r = ws.tabs.findIndex((t) => t.pane === 'right')
     return r === -1 ? ws.tabs.length : r
@@ -162,19 +217,30 @@ function endIndexOfPane(pane) {
   return ws.tabs.length
 }
 
-export function activateTab(id, { focus = true } = {}) {
+export function activateTab(id: string, { focus = true } = {}): void {
   const tab = ws.tabs.find((t) => t.id === id)
   if (!tab) return
   for (const t of ws.tabs) if (t.pane === tab.pane) t.active = t === tab
   if (focus) ws.focused = tab.pane
 }
 
-export function focusPane(pane) {
+export function focusPane(pane: Pane): void {
   if (tabsIn(pane).some((t) => t.active)) ws.focused = pane
 }
 
-export function createTab(pane, route, { activate = true, focus = true, index = -1, ...extra } = {}) {
-  const tab = makeTab(pane, route, extra)
+interface CreateOptions {
+  activate?: boolean
+  focus?: boolean
+  index?: number
+  openerId?: string | null
+}
+
+export function createTab(
+  pane: Pane,
+  route: Route,
+  { activate = true, focus = true, index = -1, openerId = null }: CreateOptions = {}
+): Tab {
+  const tab = makeTab(pane, route, { openerId })
   if (index < 0) {
     const act = activeTab(pane)
     const gi = act ? ws.tabs.indexOf(act) + 1 : endIndexOfPane(pane)
@@ -182,16 +248,17 @@ export function createTab(pane, route, { activate = true, focus = true, index = 
   } else {
     const list = tabsIn(pane)
     const pos = Math.max(0, Math.min(index, list.length))
-    ws.tabs.splice(pos < list.length ? ws.tabs.indexOf(list[pos]) : endIndexOfPane(pane), 0, tab)
+    ws.tabs.splice(pos < list.length ? ws.tabs.indexOf(list[pos]!) : endIndexOfPane(pane), 0, tab)
   }
   if (activate) activateTab(tab.id, { focus })
   return tab
 }
 
-export function closeTab(id) {
+export function closeTab(id: string): void {
   const i = ws.tabs.findIndex((t) => t.id === id)
   if (i < 0) return
   const tab = ws.tabs[i]
+  if (!tab) return
   const { pane } = tab
   const wasActive = tab.active
   ws.tabs.splice(i, 1)
@@ -207,24 +274,25 @@ export function closeTab(id) {
   }
   if (wasActive) {
     const next = ws.tabs[i] && ws.tabs[i].pane === pane ? ws.tabs[i] : rest[rest.length - 1]
-    activateTab(next.id)
+    if (next) activateTab(next.id)
   }
 }
 
-export function closeOthers(id) {
+export function closeOthers(id: string): void {
   const tab = ws.tabs.find((t) => t.id === id)
   if (!tab) return
   for (const t of tabsIn(tab.pane)) if (t !== tab) closeTab(t.id)
   activateTab(id)
 }
 
-export function duplicateTab(id) {
+export function duplicateTab(id: string): void {
   const tab = ws.tabs.find((t) => t.id === id)
   if (!tab) return
-  createTab(tab.pane, current(tab), { activate: true, index: tabsIn(tab.pane).indexOf(tab) + 1 })
+  const route = current(tab)
+  if (route) createTab(tab.pane, route, { activate: true, index: tabsIn(tab.pane).indexOf(tab) + 1 })
 }
 
-export function newTab(pane = ws.focused) {
+export function newTab(pane: Pane = ws.focused): Tab {
   return createTab(pane, { view: 'newtab' }, { activate: true })
 }
 
@@ -232,7 +300,7 @@ export function newTab(pane = ws.focused) {
  * Move a tab (reorder inside a pane or move across panes). `index` is the
  * insertion position within the destination pane's tab list (-1 = append).
  */
-export function moveTab(id, toPane, index, { activate = false } = {}) {
+export function moveTab(id: string, toPane: Pane, index: number, { activate = false } = {}): boolean {
   const tab = ws.tabs.find((t) => t.id === id)
   if (!tab) return false
   const from = tab.pane
@@ -246,11 +314,12 @@ export function moveTab(id, toPane, index, { activate = false } = {}) {
   let pos = index < 0 || index > list.length ? list.length : index
   if (from === toPane && pos > oldPos) pos -= 1
   pos = Math.max(0, Math.min(pos, list.length))
-  ws.tabs.splice(pos < list.length ? ws.tabs.indexOf(list[pos]) : endIndexOfPane(toPane), 0, tab)
+  ws.tabs.splice(pos < list.length ? ws.tabs.indexOf(list[pos]!) : endIndexOfPane(toPane), 0, tab)
 
   const siblings = tabsIn(from)
   if (from !== toPane && siblings.length && !siblings.some((t) => t.active)) {
-    siblings[Math.min(oldPos, siblings.length - 1)].active = true
+    const sibling = siblings[Math.min(oldPos, siblings.length - 1)]
+    if (sibling) sibling.active = true
   }
   if (activate) activateTab(tab.id)
   else {
@@ -270,7 +339,18 @@ export function moveTab(id, toPane, index, { activate = false } = {}) {
 }
 
 /* ---------- navigation ---------- */
-export function navigate(route, { pane = ws.focused, tabId, replace = false, focus = true, activate = true } = {}) {
+interface NavigateOptions {
+  pane?: Pane
+  tabId?: string
+  replace?: boolean
+  focus?: boolean
+  activate?: boolean
+}
+
+export function navigate(
+  route: Route,
+  { pane = ws.focused, tabId, replace = false, focus = true, activate = true }: NavigateOptions = {}
+): Tab {
   let tab = tabId ? ws.tabs.find((t) => t.id === tabId) : activeTab(pane)
   if (!tab) tab = createTab(pane, route, { activate: false })
   if (routeKey(current(tab)) === routeKey(route)) {
@@ -287,14 +367,14 @@ export function navigate(route, { pane = ws.focused, tabId, replace = false, foc
   return tab
 }
 
-function goTo(tab, index) {
+function goTo(tab: Tab | null, index: number): boolean {
   if (!tab || index < 0 || index >= tab.history.length) return false
   tab.index = index
   activateTab(tab.id)
   return true
 }
 
-export function back(pane = ws.focused) {
+export function back(pane: Pane = ws.focused): boolean {
   const tab = activeTab(pane)
   if (!tab) return false
   if (tab.index > 0) return goTo(tab, tab.index - 1)
@@ -309,12 +389,12 @@ export function back(pane = ws.focused) {
   return false
 }
 
-export function forward(pane = ws.focused) {
+export function forward(pane: Pane = ws.focused): boolean {
   const tab = activeTab(pane)
   return !!tab && goTo(tab, tab.index + 1)
 }
 
-export function reload(pane = ws.focused) {
+export function reload(pane: Pane = ws.focused): void {
   const tab = activeTab(pane)
   if (!tab) return
   tab.reload++
@@ -322,10 +402,10 @@ export function reload(pane = ws.focused) {
 }
 
 /** Rail items: reuse a tab rooted in that view (jump to its first entry), else create one. */
-export function navTo(view, params = {}) {
+export function navTo(view: ViewName, params: Partial<Route> = {}): Tab {
   const pane = ws.focused
-  const cands = ws.tabs.filter((t) => t.history[0].view === view)
-  const tab = cands.find((t) => t.pane === pane) || cands[0]
+  const cands = ws.tabs.filter((t) => t.history[0]?.view === view)
+  const tab = cands.find((t) => t.pane === pane) ?? cands[0]
   if (tab) {
     if (Object.keys(params).length) navigate({ view, ...params }, { tabId: tab.id })
     else goTo(tab, 0)
@@ -335,8 +415,8 @@ export function navTo(view, params = {}) {
 }
 
 /** Rail "我的贴吧": bring back a tab rooted in that bar, else open it in place. */
-export function openBar(forumId) {
-  const rooted = ws.tabs.find((t) => t.history[0].view === 'bar' && t.history[0].forumId === forumId)
+export function openBar(forumId: number): Tab {
+  const rooted = ws.tabs.find((t) => t.history[0]?.view === 'bar' && t.history[0].forumId === forumId)
   if (rooted) {
     activateTab(rooted.id)
     return rooted
@@ -344,8 +424,18 @@ export function openBar(forumId) {
   return navigate({ view: 'bar', forumId })
 }
 
-export function openSearch(q, cat) {
+export function openSearch(q: string, cat?: string): Tab {
   return navigate({ view: 'search', q: q || '', cat: cat || 'all' })
+}
+
+interface OpenThreadOptions {
+  pane?: Pane
+  ctrl?: boolean
+  shift?: boolean
+  middle?: boolean
+  floor?: number
+  /** 定位到某一层（搜索命中、通知定位）。 */
+  postId?: number
 }
 
 /**
@@ -355,8 +445,11 @@ export function openSearch(q, cat) {
  *   plain → in place; but when the split is on, this pane is a list and the
  *           other pane is a reader → update the reader (master/detail)
  */
-export function openThread(threadId, { pane = ws.focused, ctrl = false, shift = false, middle = false, floor } = {}) {
-  const route = { view: 'thread', threadId, floor }
+export function openThread(
+  threadId: number,
+  { pane = ws.focused, ctrl = false, shift = false, middle = false, floor, postId }: OpenThreadOptions = {}
+): 'new' | 'side' | 'inplace' {
+  const route: Route = { view: 'thread', threadId, floor, postId }
   if (ctrl) {
     createTab(pane, route, { activate: true })
     return 'new'
@@ -381,8 +474,15 @@ export function openThread(threadId, { pane = ws.focused, ctrl = false, shift = 
   return 'inplace'
 }
 
+/** 从列表卡片打开帖子：先把标题 / 所在吧登记进缓存（标签页要用），再导航。 */
+export function openThreadCard(card: ThreadCard, options: OpenThreadOptions = {}): 'new' | 'side' | 'inplace' {
+  rememberForum(card.forum)
+  rememberThread(card.id, card.title || card.summary, card.forum.id)
+  return openThread(card.id, options)
+}
+
 /** Send a route to the other pane (creates the split if needed). Focus stays put. */
-export function openSide(route, { fromPane = ws.focused, newTab: asNewTab = false } = {}) {
+export function openSide(route: Route, { fromPane = ws.focused, newTab: asNewTab = false } = {}): void {
   const target = otherPane(fromPane)
   if (!ws.split) enableSplit()
   const ot = activeTab(target)
@@ -391,23 +491,23 @@ export function openSide(route, { fromPane = ws.focused, newTab: asNewTab = fals
 }
 
 /* ---------- split ---------- */
-export function enableSplit() {
+export function enableSplit(): void {
   if (ws.tabs.length) ws.split = true
 }
 
 /** Closing the split = merging: every right tab becomes a left tab. */
-export function closeSplit() {
+export function closeSplit(): void {
   if (!ws.split) return
   // keep whichever tab is visible: the focused pane's, else the other pane's
-  const first = ws.focused === 'right' ? 'right' : 'left'
-  const keep = activeTab(first) || activeTab(otherPane(first))
+  const first: Pane = ws.focused === 'right' ? 'right' : 'left'
+  const keep = activeTab(first) ?? activeTab(otherPane(first))
   for (const t of tabsIn('right')) t.pane = 'left'
   ws.split = false
   ws.focused = 'left'
   for (const t of ws.tabs) t.active = t === keep
 }
 
-export function toggleSplit() {
+export function toggleSplit(): void {
   if (!ws.tabs.length) return
   if (ws.split) closeSplit()
   else {
@@ -427,14 +527,14 @@ watch(
   }
 )
 
-export function swapPanes() {
+export function swapPanes(): void {
   if (!ws.split) return
   for (const t of ws.tabs) t.pane = otherPane(t.pane)
   ws.focused = otherPane(ws.focused)
   setRatio(1 - ws.ratio)
 }
 
-export function setRatio(r) {
+export function setRatio(r: number): void {
   ws.ratio = Math.min(0.75, Math.max(0.25, Math.round(r * 100) / 100))
   try {
     localStorage.setItem(RATIO_KEY, String(ws.ratio))
@@ -443,15 +543,15 @@ export function setRatio(r) {
   }
 }
 
-export function resetRatio() {
+export function resetRatio(): void {
   setRatio(0.5)
 }
 
-export function activeRoute(pane) {
+export function activeRoute(pane: Pane): Route | null {
   return current(activeTab(pane))
 }
 
 /** Is the focused tab's current route in the given view? (rail highlight) */
-export function focusedView() {
+export function focusedView(): ViewName | undefined {
   return current(focusedTab.value)?.view
 }

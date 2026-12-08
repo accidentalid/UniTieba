@@ -1,32 +1,27 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
-import { focusedTab, current, focusedView, navTo, openThread, openBar } from '../../stores/workspace.js'
-import { settings } from '../../stores/settings.js'
-import { content, thread, recentForums, touchForum } from '../../stores/content.js'
+import { focusedTab, current, focusedView, navTo, openBar } from '../../stores/workspace.ts'
+import { recentForums, threadForumOf } from '../../stores/library'
 import { openModal } from '../../stores/ui'
 
 const view = computed(() => focusedView())
 
 /* Quick access = recently visited bars (max 5, right-click → 从侧栏移除).
-   The collapsed rail only has room for their avatars; the expanded one lists
-   them with names, followed by the collections. */
+   The collapsed rail only has room for their avatars; the expanded one lists them with names. */
 const RECENT_MAX = 5
 const bars = computed(() => recentForums.value.slice(0, RECENT_MAX))
-const collections = computed(() => content.collections.filter((c) => c.threadId && c.avatar))
-const showCols = computed(() => settings.showNavCollections && collections.value.length > 0)
 
 /* The bar shown in the focused tab (a bar page or one of its threads). */
 const activeForum = computed(() => {
   const r = current(focusedTab.value)
   if (!r) return null
-  if (r.view === 'bar') return r.forumId
-  if (r.view === 'thread') return thread(r.threadId)?.forumId || null
+  if (r.view === 'bar') return r.forumId ?? null
+  if (r.view === 'thread' && r.threadId !== undefined) return threadForumOf(r.threadId) ?? null
   return null
 })
 
-function goBar(id) {
-  touchForum(id) // most recent first
+function goBar(id: number) {
   openBar(id)
 }
 </script>
@@ -66,26 +61,14 @@ function goBar(id) {
       class="rail-item rail-row"
       :class="{ active: activeForum === f.id }"
       type="button"
-      :data-tip="f.displayName"
+      :data-tip="f.name"
       data-ctx="forum"
       :data-id="f.id"
       data-ctx-from="nav"
       @click="goBar(f.id)"
     >
-      <img class="avatar" :src="f.avatar" alt="" />
-      <span class="rail-label">{{ f.displayName }}</span>
-    </button>
-
-    <div v-if="showCols" class="rail-cap rail-only-open">集锦</div>
-    <button
-      v-for="c in collections"
-      :key="c.id"
-      class="rail-item rail-row rail-only-open"
-      type="button"
-      @click="openThread(c.threadId)"
-    >
-      <img class="avatar" :src="c.avatar" alt="" />
-      <span class="rail-label">{{ c.title }}</span>
+      <img class="avatar" :src="f.avatar" alt="" draggable="false" />
+      <span class="rail-label">{{ f.name }}</span>
     </button>
 
     <div class="rail-spacer" />

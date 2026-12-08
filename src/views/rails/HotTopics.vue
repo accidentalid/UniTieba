@@ -1,27 +1,39 @@
-<script setup>
+<script setup lang="ts">
+import { computed, onMounted } from 'vue'
 import Icon from '../../components/ui/Icon.vue'
-import { HOT_TOPICS } from '../../lib/data.js'
-import { openThread, openSearch } from '../../stores/workspace.js'
-import { content } from '../../stores/content.js'
+import { loadTopics, topics } from '../../stores/explore'
+import { openSearch } from '../../stores/workspace.ts'
+import type { TopicItem } from '../../bindings'
 
-function go(t) {
-  if (t.threadId) openThread(t.threadId)
-  else {
-    content.searchHistory = [t.query, ...content.searchHistory.filter((x) => x !== t.query)].slice(0, 8)
-    openSearch(t.query)
-  }
+const shown = computed(() => topics.value.slice(0, 8))
+
+onMounted(() => {
+  // 话题榜拉不到就不显示这一栏，下次进首页会再试
+  loadTopics().catch(() => undefined)
+})
+
+function go(topic: TopicItem) {
+  // 话题没有独立的接口：按话题名搜帖子
+  openSearch(topic.topicName)
+}
+
+/** 话题标记（对照 Oolong 的 topicTag：1 新话题，2 热门）。 */
+function tagOf(tag: number): string {
+  return tag === 1 ? '新' : '热'
 }
 </script>
 
 <template>
-  <section class="rp">
+  <section v-if="shown.length" class="rp">
     <div class="rp-title">
       <span><Icon name="flame" :size="16" />热议话题</span>
     </div>
-    <button v-for="t in HOT_TOPICS" :key="t.rank" class="rp-item topic" type="button" @click="go(t)">
-      <span class="topic-rank num">{{ t.rank }}</span>
-      <span class="topic-title">{{ t.title }}</span>
-      <span class="badge" :class="'badge-' + t.badgeType" style="flex-shrink: 0">{{ t.badge }}</span>
+    <button v-for="(t, i) in shown" :key="t.topicId" class="rp-item topic" type="button" @click="go(t)">
+      <span class="topic-rank num">{{ i + 1 }}</span>
+      <span class="topic-title">{{ t.topicName }}</span>
+      <span class="badge" :class="t.tag === 1 ? 'badge-new' : 'badge-hot'" style="flex-shrink: 0">{{
+        tagOf(t.tag)
+      }}</span>
     </button>
   </section>
 </template>

@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
-import { ws, tabTitle, tabIcon, isReader } from '../../stores/workspace.js'
+import { ws, tabTitle, tabIcon, isReader } from '../../stores/workspace.ts'
 
 const props = defineProps({
   tab: { type: Object, required: true },

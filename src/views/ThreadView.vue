@@ -1,122 +1,262 @@
-<script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, nextTick, watch } from 'vue'
+<script setup lang="ts">
+/* 帖子页。楼层按页拉取（每页 30 层，与网页版一致，站内链接的页码直接对应）：
+   正序从第 1 页起往下翻；倒序从末页起往更早的页翻（服务端的 desc 只是把每一页倒过来排）。
+   从中间进来的（站内链接带页码 / 跳楼）在顶部给「查看前面 / 后面的楼层」。 */
+import {
+  ref,
+  reactive,
+  computed,
+  onMounted,
+  onBeforeUnmount,
+  onActivated,
+  onDeactivated,
+  nextTick,
+  shallowRef,
+  watch,
+  type PropType
+} from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import LevelBadge from '../components/ui/LevelBadge.vue'
-import MediaGrid from '../components/post/MediaGrid.vue'
 import FloorNav from '../components/thread/FloorNav.vue'
+import FloorItem from '../components/thread/FloorItem.vue'
 import ReplyComposer from '../components/thread/ReplyComposer.vue'
-import { forum, thread, ts, recordHistory, toggleFavorite, toggleArchive } from '../stores/content.js'
+import LoadMore from '../components/ui/LoadMore.vue'
+import { call, errorMessage } from '../lib/api'
+import {
+  commands,
+  type AgreeTarget,
+  type ForumCard,
+  type Post,
+  type PostsPageInfo,
+  type ThreadDetail,
+  type ThreadMeta
+} from '../bindings'
+import { avatarUrl, formatCount, formatTime } from '../lib/format'
+import { copyText, threadUrl } from '../lib/external'
+import type { FloorNavForum, FloorNavItem, SubReplyOptions } from '../lib/models'
+import { usePaged } from '../composables/usePaged'
+import { forumOf, levelOf, recordHistory, rememberForum, rememberThread } from '../stores/library'
+import { session } from '../stores/session'
 import { settings } from '../stores/settings.js'
-import { navigate } from '../stores/workspace.js'
-import { openModal, openCtx } from '../stores/ui'
-import { richText } from '../lib/assets.js'
-import { CURRENT_USER } from '../lib/data.js'
+import { navigate, type Pane, type Route } from '../stores/workspace.ts'
+import { openModal, openCtx, toast } from '../stores/ui'
 
-const props = defineProps({ tabId: String, route: Object, pane: String, reload: Number })
+/** 每页楼层数。与网页版一致（站内链接的页码直接对应）。 */
+const PAGE_SIZE = 30
 
-const root = ref(null)
-const composer = ref(null)
-const t = computed(() => thread(props.route.threadId))
-const f = computed(() => (t.value ? forum(t.value.forumId) : null))
-const s = computed(() => (t.value ? ts(t.value.id) : null))
+const props = defineProps({
+  tabId: String,
+  route: { type: Object as PropType<Route>, required: true },
+  pane: String as PropType<Pane>,
+  reload: Number
+})
 
+const root = ref<HTMLElement | null>(null)
 const opOnly = ref(settings.defaultOpOnly)
 const reverse = ref(false)
 const noImg = ref(false)
 const narrative = ref(settings.subpostNarrative)
-const expanded = ref({})
-const liked = ref({})
-const currentFloor = ref(1)
-const currentKey = ref('') // key of the floor in view (see the `floors` list)
+/** 楼层里折叠的楼中楼是否已展开（pid → 是）。 */
+const expanded = reactive<Record<number, boolean>>({})
 
-const floors = computed(() => {
-  if (!t.value) return []
-  let arr = t.value.floors
-  if (opOnly.value) arr = arr.filter((x) => x.isOp)
-  const mine = s.value.userReplies.map((r, i) => ({
-    key: `me-${i}`,
-    floor: null,
-    mine: true,
-    author: CURRENT_USER.name,
-    avatar: CURRENT_USER.avatar,
-    level: 9,
-    isOp: false,
-    time: r.time,
-    ip: CURRENT_USER.ip,
-    likes: 0,
-    text: r.text,
-    images: [],
-    subposts: [],
-    replyTo: r.replyTo
-  }))
-  arr = [...arr, ...mine]
-  if (reverse.value) arr = [...arr].reverse()
-  return arr.map((x) => ({ ...x, key: x.key || String(x.floor) }))
+const meta = shallowRef<ThreadMeta | null>(null)
+const forum = shallowRef<ForumCard | null>(null)
+const favorited = ref(false)
+/** 已加载的页码里最靠上的那一页，以及它上面（正序 = 更早、倒序 = 更晚）还有没有页。 */
+const firstPage = ref(1)
+const hasAbove = ref(false)
+const loadingAbove = ref(false)
+const totalPage = ref(1)
+/** 正在点赞的楼层，防连点。 */
+const liking = new Set<number>()
+
+const tid = computed(() => props.route.threadId ?? 0)
+const authorName = computed(() => (meta.value ? meta.value.author.nickName || meta.value.author.userName : ''))
+
+/** 起始页：站内链接带页码就用它；要跳到某一楼时按每页楼层数估一页。 */
+let headPage = 1
+let recorded = false
+
+function fetchPosts(page: number): Promise<ThreadDetail> {
+  return call(commands.getPosts(tid.value, page, PAGE_SIZE, reverse.value ? 'desc' : 'asc', opOnly.value, true))
+}
+
+/** 这一页实际是第几页：超出末页的请求（站内链接的页码过大）服务端会回末页的内容，按末页算。 */
+function pageNo(page: PostsPageInfo, requested: number): number {
+  return Math.min(page.currentPage || requested, page.totalPage || Number.POSITIVE_INFINITY)
+}
+
+/** 每页都带回主题帖和吧信息：取一份给页头、标签页、收藏状态用。 */
+function adopt(detail: ThreadDetail): void {
+  meta.value = detail.thread
+  forum.value = detail.forum
+  favorited.value = detail.thread.isFavorited
+  totalPage.value = detail.page.totalPage
+  rememberThread(detail.thread.id, detail.thread.title, detail.forum.id)
+  rememberForum({ id: detail.forum.id, name: detail.forum.name, avatar: '' })
+  if (!recorded) {
+    recorded = true
+    recordHistory(detail.thread.id, detail.thread.title, forumOf(detail.forum.id))
+  }
+}
+
+const {
+  items: posts,
+  loading,
+  error,
+  hasMore,
+  loaded,
+  loadMore,
+  reload: reloadList
+} = usePaged<ThreadDetail, Post, number>({
+  head: () => headPage,
+  fetch: async (page) => {
+    const detail = await fetchPosts(page)
+    if (page === headPage) {
+      const current = pageNo(detail.page, page)
+      firstPage.value = current
+      // 倒序时列表从新到旧：上面是更晚的页，下面是更早的页
+      hasAbove.value = reverse.value ? current < detail.page.totalPage : detail.page.hasPrev
+    }
+    adopt(detail)
+    return detail
+  },
+  // 服务端的 desc 只是把每一页倒过来排，页码仍是正序的页码：倒序往下翻是更早的页
+  next: (page, cursor) => {
+    const current = pageNo(page.page, cursor)
+    if (reverse.value) return current > 1 ? current - 1 : null
+    return page.page.hasMore ? current + 1 : null
+  },
+  items: (detail) => detail.posts,
+  key: (post) => post.id
 })
-const numbered = computed(() => t.value.floors.map((x) => x.floor))
 
-recordHistoryOnce()
-function recordHistoryOnce() {
-  if (t.value) recordHistory(t.value.id)
+/**
+ * 进页面 / 刷新。倒序默认从末页看起（最新的回复在前），而服务端的 desc 要自己问出总页数，
+ * 所以先拉一次第 1 页；站内链接带了页码 / 楼层时直接落在那一页。
+ */
+async function reset(): Promise<void> {
+  headPage = props.route.page ?? (props.route.floor ? Math.max(1, Math.ceil(props.route.floor / PAGE_SIZE)) : 1)
+  if (reverse.value && props.route.page === undefined && !props.route.floor) {
+    try {
+      totalPage.value = (await fetchPosts(1)).page.totalPage
+      headPage = totalPage.value
+    } catch {
+      // 失败就按第 1 页走，错误由下面的加载显示出来
+    }
+  }
+  await reloadList()
+  await nextTick()
+  jumpToTarget()
+}
+
+/** 顶部的「查看前面 / 后面的楼层」：把相邻的一页补到列表前面，滚动位置跟着内容走。 */
+async function loadAbove(): Promise<void> {
+  if (loadingAbove.value || !hasAbove.value) return
+  loadingAbove.value = true
+  const before = scroller?.scrollHeight ?? 0
+  try {
+    const requested = firstPage.value + (reverse.value ? 1 : -1)
+    const detail = await fetchPosts(requested)
+    const seen = new Set(posts.value.map((post) => post.id))
+    posts.value = [...detail.posts.filter((post) => !seen.has(post.id)), ...posts.value]
+    const current = pageNo(detail.page, requested)
+    firstPage.value = current
+    hasAbove.value = reverse.value ? current < detail.page.totalPage : detail.page.hasPrev
+    await nextTick()
+    if (scroller) scroller.scrollTop += scroller.scrollHeight - before
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  } finally {
+    loadingAbove.value = false
+  }
+}
+
+const state = computed(() => {
+  if (loading.value || !loaded.value) return 'loading'
+  if (error.value) return 'error'
+  return hasMore.value ? 'more' : 'end'
+})
+/** 列表上方还有没加载的楼层时，顶部给一个入口（正序是更早的楼层，倒序是更晚的）。 */
+const showAbove = computed(() => hasAbove.value)
+
+/* ---------- 进页面后定位：站内链接带的楼层 pid / 楼层数 ---------- */
+function jumpToTarget(): void {
+  if (!root.value) return
+  const { postId, floor } = props.route
+  if (postId && root.value.querySelector(`#floor-${postId}`)) {
+    jumpTo(String(postId))
+    return
+  }
+  if (floor) {
+    // 楼层号不连续（有被删的楼）：落到不小于目标的第一层
+    const el = [...root.value.querySelectorAll<HTMLElement>('.floor')].find((x) => Number(x.dataset.floor) >= floor)
+    if (el) jumpTo(el.id.slice(6))
+  }
 }
 
 /* ---------- floor geometry + scroll spy (root = pane scroller) ---------- */
 /* `geo` feeds the edge navigator: every floor's offset from the top of the
    content, plus the content height and the visible height of the pane. */
-const geo = reactive({ tops: {}, contentH: 0, viewH: 0 })
-let scroller = null
+const geo = reactive({ tops: {} as Record<string, number>, contentH: 0, viewH: 0 })
+let scroller: HTMLElement | null = null
 let spyTimer = 0
-let contentObserver = null
-let viewObserver = null
+let contentObserver: ResizeObserver | null = null
+let viewObserver: ResizeObserver | null = null
+const currentFloor = ref(0)
+const currentKey = ref('') // key of the floor in view (the post's pid)
 
-function measure() {
+function measure(): void {
   if (!root.value || !scroller) return
   // viewport y of the content origin → offsets stay valid while scrolling
   const origin = scroller.getBoundingClientRect().top - scroller.scrollTop
-  const tops = {}
-  for (const el of root.value.querySelectorAll('.floor')) tops[el.id.slice(6)] = el.getBoundingClientRect().top - origin
+  const tops: Record<string, number> = {}
+  for (const el of root.value.querySelectorAll<HTMLElement>('.floor')) {
+    tops[el.id.slice(6)] = el.getBoundingClientRect().top - origin
+  }
   geo.tops = tops
   geo.contentH = scroller.scrollHeight
   geo.viewH = scroller.clientHeight
 }
 
-function runSpy() {
+function runSpy(): void {
   if (!root.value || !scroller) return
   const base = scroller.getBoundingClientRect().top + 110
-  const els = root.value.querySelectorAll('.floor')
-  let cur = null
+  const els = root.value.querySelectorAll<HTMLElement>('.floor')
+  let cur: HTMLElement | undefined
   for (const el of els) {
     if (el.getBoundingClientRect().top <= base) cur = el
     else break
   }
   // above the first floor (thread header in view) the first floor counts as current
-  cur = cur || els[0]
+  cur ||= els[0]
   if (cur) {
     currentKey.value = cur.id.slice(6)
     if (cur.dataset.floor) currentFloor.value = Number(cur.dataset.floor)
   }
 }
+
 /* timer-throttled on purpose: animation frames stop when the window is hidden */
-function onScroll() {
+function onScroll(): void {
   if (spyTimer) return
-  spyTimer = setTimeout(() => {
+  spyTimer = window.setTimeout(() => {
     spyTimer = 0
     runSpy()
   }, 16)
 }
 
 onMounted(() => {
-  scroller = root.value.closest('.pane-scroll')
+  scroller = root.value?.closest<HTMLElement>('.pane-scroll') ?? null
   if (!scroller) return
   scroller.addEventListener('scroll', onScroll, { passive: true })
   // images / fonts / resizing change the layout → re-measure
   contentObserver = new ResizeObserver(measure)
-  contentObserver.observe(root.value)
+  if (root.value) contentObserver.observe(root.value)
   viewObserver = new ResizeObserver(measure)
   viewObserver.observe(scroller)
   measure()
   runSpy()
-  if (props.route.floor) nextTick(() => jumpToFloor(props.route.floor))
+  void reset()
 })
 onActivated(() => {
   measure()
@@ -128,16 +268,25 @@ onDeactivated(() => {
 })
 onBeforeUnmount(() => {
   scroller && scroller.removeEventListener('scroll', onScroll)
-  contentObserver && contentObserver.disconnect()
-  viewObserver && viewObserver.disconnect()
+  contentObserver?.disconnect()
+  viewObserver?.disconnect()
 })
 
-/* reordering or filtering the floors moves them without changing the height */
-watch(floors, () => nextTick(measure))
+/* reordering or appending the floors changes the layout */
+watch(posts, () => nextTick(measure))
+watch(
+  () => props.reload,
+  () => void reset()
+)
+// 只看楼主 / 倒序是服务端的筛选和排序：从头重新拉
+watch([opOnly, reverse], () => {
+  toTop()
+  void reset()
+})
 
-function jumpTo(key) {
+function jumpTo(key: string): void {
   if (!root.value) return
-  const el = [...root.value.querySelectorAll('.floor')].find((x) => x.id === `floor-${key}`)
+  const el = [...root.value.querySelectorAll<HTMLElement>('.floor')].find((x) => x.id === `floor-${key}`)
   if (!el) return
   el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   el.classList.remove('is-target')
@@ -146,217 +295,267 @@ function jumpTo(key) {
   currentKey.value = key
   if (el.dataset.floor) currentFloor.value = Number(el.dataset.floor)
 }
-function jumpToFloor(n) {
-  const el = root.value && root.value.querySelector(`[data-floor="${n}"]`)
+function jumpToFloor(n: number): void {
+  const el = root.value && root.value.querySelector<HTMLElement>(`[data-floor="${n}"]`)
   if (el) jumpTo(el.id.slice(6))
 }
-function toTop() {
+function toTop(): void {
   scroller && scroller.scrollTo({ top: 0, behavior: 'smooth' })
 }
-
 watch(
   () => props.route.floor,
   (fl) => fl && nextTick(() => jumpToFloor(fl))
 )
 
-/* ---------- subposts ---------- */
-function chainOf(fl) {
-  const all = fl.subposts
-  const ids = new Set(all.filter((x) => x.replyToId).map((x) => x.replyToId))
-  return all.filter((x) => x.replyToId || ids.has(x.id))
+/* ---------- 楼层导航条 ---------- */
+const navItems = computed<FloorNavItem[]>(() =>
+  posts.value.map((post) => ({
+    key: String(post.id),
+    floor: post.floor,
+    mine: session.user?.uid === post.authorId,
+    author: post.author.nickName || post.author.userName,
+    avatar: avatarUrl(post.author.portrait),
+    isOp: post.isThreadAuthor,
+    text: post.text
+  }))
+)
+const navForum = computed<FloorNavForum | null>(() =>
+  forum.value
+    ? { name: forum.value.name, avatar: forumOf(forum.value.id)?.avatar ?? '', level: levelOf(forum.value.id) ?? null }
+    : null
+)
+
+/* ---------- 互动 ---------- */
+function patchPost(id: number, patch: Partial<Post>): void {
+  posts.value = posts.value.map((post) => (post.id === id ? { ...post, ...patch } : post))
 }
-function visibleSubs(fl) {
-  if (expanded.value[fl.floor]) return fl.subposts
-  if (narrative.value) {
-    const c = chainOf(fl)
-    if (c.length >= 2) return c
+
+function likeTarget(post: Post): AgreeTarget {
+  const thread = meta.value
+  // 给首楼点赞 = 给整个主题帖点赞（obj_type 3，post_id 用首楼 pid）
+  if (thread && post.id === thread.firstPostId) {
+    return { thread: { threadId: thread.id, firstFloorPid: thread.firstPostId } }
   }
-  return fl.subposts.slice(0, 3)
+  return { floor: { threadId: thread?.id ?? tid.value, postId: post.id } }
 }
-function openSubs(fl, sp, forceNarrative) {
+
+async function toggleLike(post: Post): Promise<void> {
+  if (!session.user) {
+    openModal('login')
+    return
+  }
+  if (liking.has(post.id)) return
+  liking.add(post.id)
+  const on = !post.hasAgree
+  // 乐观更新：失败再回滚
+  patchPost(post.id, { hasAgree: on, agree: post.agree + (on ? 1 : -1) })
+  try {
+    const result = await call(commands.agree(likeTarget(post), on ? 'like' : 'undo'))
+    patchPost(post.id, { agree: result.score })
+  } catch (err) {
+    patchPost(post.id, { hasAgree: post.hasAgree, agree: post.agree })
+    toast(errorMessage(err), { icon: 'info' })
+  } finally {
+    liking.delete(post.id)
+  }
+}
+
+/** 收藏 / 取消收藏都要登录态：游客点过去直接弹登录框。 */
+function needAccount(): boolean {
+  if (session.user) return true
+  openModal('login')
+  return false
+}
+
+async function toggleFavorite(): Promise<void> {
+  if (!needAccount() || !meta.value || !forum.value) return
+  const on = !favorited.value
+  favorited.value = on
+  try {
+    if (on) await call(commands.storeThread(meta.value.id, meta.value.firstPostId))
+    else await call(commands.unstoreThread(meta.value.id, forum.value.id))
+    toast(on ? '已收藏' : '已取消收藏', { icon: on ? 'favoriteFilled' : 'info' })
+  } catch (err) {
+    favorited.value = !on
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
+async function share(): Promise<void> {
+  toast((await copyText(threadUrl(tid.value))) ? '链接已复制' : '复制失败', { icon: 'copy' })
+}
+
+function openSubs(post: Post, options: SubReplyOptions): void {
   openModal('subReply', {
-    threadId: t.value.id,
-    floor: fl.floor,
-    narrative: forceNarrative || (narrative.value && chainOf(fl).length >= 2)
+    threadId: tid.value,
+    postId: post.id,
+    floor: post.floor,
+    excerpt: post.text,
+    narrative: options.narrative,
+    focus: options.focus,
+    highlightId: options.comment?.id ?? null,
+    onPosted: () => patchPost(post.id, { replyNum: post.replyNum + 1 })
   })
 }
-function replyTo(fl) {
-  composer.value && composer.value.focusWith(fl)
-}
-function like(fl) {
-  const k = fl.key
-  liked.value = { ...liked.value, [k]: !liked.value[k] }
-}
-function onSent() {
-  // reveal the freshly added reply at the end of the thread
-  nextTick(() => {
-    const els = root.value.querySelectorAll('.floor')
-    const last = els[els.length - 1]
-    if (last) last.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  })
+
+/** 回复主题成功：把末页新出现的楼层补进来，并滚到刚发的那一层。 */
+async function onSent(postId: number): Promise<void> {
+  // 新回复落在末页；刚发出的这一条可能把末页顶出新的一页，所以总页数以最新返回的为准
+  const stale = totalPage.value
+  const latest = await fetchPosts(stale).then(
+    (detail) => detail.page.totalPage,
+    () => stale
+  )
+  const last = Math.max(stale, latest)
+  if (opOnly.value || reverse.value || hasMore.value) {
+    // 当前是筛选 / 倒序视图，或者还没翻到末页：把视图换成末页
+    headPage = last
+    await reloadList()
+  } else {
+    try {
+      const detail = await fetchPosts(last)
+      const seen = new Set(posts.value.map((post) => post.id))
+      posts.value = [...posts.value, ...detail.posts.filter((post) => !seen.has(post.id))]
+    } catch {
+      // 新楼层没补进来不影响「已发出」
+    }
+  }
+  await nextTick()
+  jumpTo(String(postId))
 }
 </script>
 
 <template>
-  <div v-if="t && f" ref="root" class="page thread" :style="{ '--frgb': f.accentRgb }">
-    <FloorNav
-      v-model:op-only="opOnly"
-      v-model:reverse="reverse"
-      v-model:no-img="noImg"
-      :items="floors"
-      :geo="geo"
-      :current="currentKey"
-      :forum="f"
-      :total="t.replyCount"
-      @jump="(it) => jumpTo(it.key)"
-      @top="toTop"
-    />
-    <div class="page-duo">
-      <div class="page-col">
-        <a class="th-forum" title="进入贴吧" @click="navigate({ view: 'bar', forumId: f.id })">
-          <img :src="f.avatar" alt="" />{{ f.displayName }}<Icon name="chevronRight" :size="13" />
-        </a>
-        <h1 class="th-title selectable"><span v-if="t.isGood" class="badge badge-good">精</span>{{ t.title }}</h1>
-        <div class="th-meta">
-          <img class="avatar" :src="t.authorAvatar" alt="" style="width: 40px; height: 40px" />
-          <div class="grow">
-            <div class="th-author">{{ t.author }} <LevelBadge :level="t.authorLevel" :show-title="false" /></div>
-            <div class="th-sub">
-              {{ t.time }}<template v-if="settings.showUserId"> · IP {{ t.ip }}</template> ·
-              <span class="num">{{ t.views }}</span> 浏览 · <span class="num">{{ t.replyCount }}</span> 回复
-            </div>
-          </div>
-          <button
-            class="icon-btn"
-            :class="{ 'is-active': s.favoriteAt }"
-            type="button"
-            :title="s.favoriteAt ? '取消收藏' : '收藏'"
-            @click="toggleFavorite(t.id)"
-          >
-            <Icon :name="s.favoriteAt ? 'favoriteFilled' : 'favorite'" :size="18" />
-          </button>
-          <button
-            class="icon-btn"
-            :class="{ 'is-active': s.archivedAt }"
-            type="button"
-            :title="s.archivedAt ? '删除离线归档' : '离线归档'"
-            @click="toggleArchive(t.id)"
-          >
-            <Icon name="archive" :size="18" />
-          </button>
-          <button class="icon-btn" type="button" title="分享" @click="openModal('share', { threadId: t.id })">
-            <Icon name="share" :size="18" />
-          </button>
-          <button class="icon-btn" type="button" title="更多" @click="openCtx('thread', $event, { id: t.id })">
-            <Icon name="more" :size="18" />
-          </button>
-        </div>
-
-        <div class="sticky-bar th-tools">
-          <button class="chip th-chip" :class="{ 'is-on': opOnly }" type="button" @click="opOnly = !opOnly">
-            <Icon name="user" :size="14" />只看楼主
-          </button>
-          <button class="chip th-chip" :class="{ 'is-on': reverse }" type="button" @click="reverse = !reverse">
-            <Icon :name="reverse ? 'sortUp' : 'sortDown'" :size="14" />{{ reverse ? '倒序' : '正序' }}
-          </button>
-          <button class="chip th-chip" :class="{ 'is-on': noImg }" type="button" @click="noImg = !noImg">
-            <Icon name="imageOff" :size="14" />无图
-          </button>
-          <button
-            class="chip th-chip"
-            :class="{ 'is-on': narrative }"
-            type="button"
-            title="高亮楼中楼里的对话叙事线"
-            @click="narrative = !narrative"
-          >
-            <Icon name="spark" :size="14" />叙事线
-          </button>
-          <span class="spacer" />
-          <span class="th-progress num">#{{ currentFloor }} / {{ numbered.length }}</span>
-        </div>
-
-        <article
-          v-for="fl in floors"
-          :id="`floor-${fl.key}`"
-          :key="fl.key"
-          :data-floor="fl.floor || null"
-          class="floor"
-          :class="{ 'is-op': fl.isOp, 'is-me': fl.mine }"
-        >
-          <div class="fl-avatar"><img :src="fl.avatar" alt="" /></div>
-          <div class="fl-body">
-            <header class="fl-head">
-              <span class="fl-author" :class="{ op: fl.isOp }">{{ fl.author }}</span>
-              <LevelBadge :level="fl.level" :show-title="false" />
-              <span v-if="fl.isOp" class="badge badge-op">楼主</span>
-              <span v-if="fl.mine" class="badge badge-new">我</span>
-              <span class="fl-num num">#{{ fl.mine ? '新' : fl.floor }}</span>
-            </header>
-            <div class="fl-sub">
-              {{ fl.time }}<template v-if="settings.showUserId"> · IP {{ fl.ip }}</template>
-            </div>
-            <div v-if="fl.replyTo" class="fl-replyto">
-              回复 <b>@{{ fl.replyTo }}</b>
-            </div>
-            <div class="fl-text selectable" v-html="richText(fl.text)" />
-            <MediaGrid v-if="!noImg" class="fl-media" :images="fl.images" />
-
-            <div v-if="fl.subposts.length" class="fl-subposts">
-              <button
-                v-for="sp in visibleSubs(fl)"
-                :key="sp.id"
-                class="sp"
-                :class="{ 'is-chain': narrative && sp.replyToId }"
-                type="button"
-                @click="openSubs(fl, sp)"
-              >
-                <img :src="sp.avatar" alt="" />
-                <span class="selectable">
-                  <b :class="{ op: sp.isOp }">{{ sp.author }}</b>
-                  <span v-if="sp.replyToAuthor" class="to">
-                    回复 <b>{{ sp.replyToAuthor }}</b></span
-                  >
-                  ：{{ sp.text }}
-                </span>
-              </button>
-              <div class="sp-foot">
-                <button
-                  v-if="fl.subposts.length > 3 && !expanded[fl.floor]"
-                  class="sp-more"
-                  type="button"
-                  @click="expanded[fl.floor] = true"
-                >
-                  <Icon name="messageThread" :size="14" />展开全部 {{ fl.subposts.length }} 条回复
-                </button>
-                <button
-                  v-if="narrative && chainOf(fl).length >= 2 && !expanded[fl.floor]"
-                  class="sp-more"
-                  type="button"
-                  @click="openSubs(fl, null, true)"
-                >
-                  <Icon name="spark" :size="14" />只看这条对话
-                </button>
+  <div ref="root" class="page thread" :style="{ '--frgb': 'var(--accent-rgb)' }">
+    <template v-if="meta && forum">
+      <FloorNav
+        v-model:op-only="opOnly"
+        v-model:reverse="reverse"
+        v-model:no-img="noImg"
+        :items="navItems"
+        :geo="geo"
+        :current="currentKey"
+        :forum="navForum"
+        :total="meta.replyNum"
+        :page-size="PAGE_SIZE"
+        @jump="(it) => jumpTo(it.key)"
+        @top="toTop"
+      />
+      <div class="page-duo">
+        <div class="page-col">
+          <a class="th-forum" title="进入贴吧" @click="navigate({ view: 'bar', forumId: forum.id })">
+            {{ forum.name }}<Icon name="chevronRight" :size="13" />
+          </a>
+          <h1 class="th-title selectable">
+            <span v-if="meta.isTop" class="badge badge-hot">顶</span>
+            <span v-if="meta.isGood" class="badge badge-good">精</span>{{ meta.title }}
+          </h1>
+          <div class="th-meta">
+            <img class="avatar" :src="avatarUrl(meta.author.portrait)" alt="" style="width: 40px; height: 40px" />
+            <div class="grow">
+              <div class="th-author">
+                {{ authorName }} <LevelBadge :level="meta.author.level" :show-title="false" />
+              </div>
+              <div class="th-sub">
+                {{ formatTime(meta.createTime) }} · <span class="num">{{ formatCount(meta.viewNum) }}</span> 浏览 ·
+                <span class="num">{{ formatCount(meta.replyNum) }}</span> 回复
               </div>
             </div>
-
-            <footer class="fl-actions">
-              <button class="fl-act" :class="{ 'is-on': liked[fl.key] }" type="button" @click="like(fl)">
-                <Icon :name="liked[fl.key] ? 'thumbFilled' : 'thumb'" :size="14" /><span class="num">{{
-                  fl.likes + (liked[fl.key] ? 1 : 0)
-                }}</span>
-              </button>
-              <button class="fl-act" type="button" @click="replyTo(fl)"><Icon name="reply" :size="14" />回复</button>
-              <button v-if="fl.subposts.length" class="fl-act" type="button" @click="openSubs(fl, null)">
-                <Icon name="subposts" :size="14" /><span class="num">{{ fl.subposts.length }}</span>
-              </button>
-            </footer>
+            <button
+              class="icon-btn"
+              :class="{ 'is-active': favorited }"
+              type="button"
+              :title="favorited ? '取消收藏' : '收藏'"
+              @click="toggleFavorite"
+            >
+              <Icon :name="favorited ? 'favoriteFilled' : 'favorite'" :size="18" />
+            </button>
+            <button class="icon-btn" type="button" title="复制帖子链接" @click="share">
+              <Icon name="link" :size="18" />
+            </button>
+            <button class="icon-btn" type="button" title="更多" @click="openCtx('thread', $event, { id: tid })">
+              <Icon name="more" :size="18" />
+            </button>
           </div>
-        </article>
 
-        <div class="th-end">— 已经到底了 —</div>
-        <ReplyComposer v-if="settings.enableReply" ref="composer" :thread-id="t.id" :forum="f" @sent="onSent" />
-        <div v-else class="th-closed"><Icon name="prohibited" :size="16" />楼主已关闭回复</div>
+          <div class="sticky-bar th-tools">
+            <button class="chip th-chip" :class="{ 'is-on': opOnly }" type="button" @click="opOnly = !opOnly">
+              <Icon name="user" :size="14" />只看楼主
+            </button>
+            <button class="chip th-chip" :class="{ 'is-on': reverse }" type="button" @click="reverse = !reverse">
+              <Icon :name="reverse ? 'sortUp' : 'sortDown'" :size="14" />{{ reverse ? '倒序' : '正序' }}
+            </button>
+            <button class="chip th-chip" :class="{ 'is-on': noImg }" type="button" @click="noImg = !noImg">
+              <Icon name="imageOff" :size="14" />无图
+            </button>
+            <button
+              class="chip th-chip"
+              :class="{ 'is-on': narrative }"
+              type="button"
+              title="高亮楼中楼里的对话叙事线"
+              @click="narrative = !narrative"
+            >
+              <Icon name="spark" :size="14" />叙事线
+            </button>
+            <span class="spacer" />
+            <span class="th-progress num">#{{ currentFloor || 1 }} 楼</span>
+          </div>
+
+          <div v-if="showAbove" class="th-prev">
+            <button class="btn btn-ghost btn-sm" type="button" :disabled="loadingAbove" @click="loadAbove">
+              <span v-if="loadingAbove" class="spinner"></span>
+              <Icon v-else :name="reverse ? 'sortDown' : 'sortUp'" :size="14" />{{
+                loadingAbove ? '加载中…' : reverse ? '查看后面的楼层' : '查看前面的楼层'
+              }}
+            </button>
+          </div>
+
+          <FloorItem
+            v-for="post in posts"
+            :key="post.id"
+            :post="post"
+            :mine="session.user?.uid === post.authorId"
+            :no-img="noImg"
+            :narrative="narrative"
+            :expanded="!!expanded[post.id]"
+            @like="toggleLike(post)"
+            @expand="expanded[post.id] = true"
+            @open-subs="openSubs(post, $event)"
+          />
+
+          <LoadMore v-if="posts.length" :state="state" @more="loadMore" @retry="loadMore">
+            <template #error>{{ error }}</template>
+          </LoadMore>
+          <div v-else-if="state === 'loading'" class="empty th-state"><span class="spinner"></span>加载中…</div>
+          <div v-else-if="state === 'error'" class="empty th-state">
+            <Icon name="info" :size="28" />
+            <b>加载失败</b>
+            <span>{{ error }}</span>
+            <button class="btn" type="button" @click="loadMore">重试</button>
+          </div>
+          <div v-else-if="loaded" class="empty th-state"><span>这个帖子还没有回复</span></div>
+
+          <ReplyComposer
+            v-if="settings.enableReply && posts.length"
+            :thread-id="tid"
+            :forum-id="forum.id"
+            :forum-name="forum.name"
+            @sent="onSent"
+          />
+          <div v-else-if="!settings.enableReply" class="th-closed">
+            <Icon name="prohibited" :size="16" />已在设置里关闭回复
+          </div>
+        </div>
       </div>
+    </template>
+
+    <div v-else class="empty th-state">
+      <span v-if="state === 'loading'" class="spinner"></span>
+      <Icon v-else name="info" :size="28" />
+      <b v-if="state !== 'loading'">加载失败</b>
+      <span v-if="error">{{ error }}</span>
+      <button v-if="state === 'error'" class="btn" type="button" @click="reset">重试</button>
+      <span v-else-if="state === 'loading'">加载中…</span>
     </div>
   </div>
 </template>
@@ -378,11 +577,6 @@ function onSent() {
   border-radius: var(--radius-pill);
   cursor: pointer;
   margin-left: -4px;
-}
-.th-forum img {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
 }
 .th-forum:hover {
   background: var(--bg-subtle);
@@ -450,28 +644,26 @@ function onSent() {
 .th-tools {
   flex-wrap: wrap;
 }
-.fl-body {
-  min-width: 0;
-}
-.fl-replyto {
-  margin-top: 6px;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-.fl-replyto b {
-  color: var(--text-2);
-  font-weight: 500;
-}
-.sp-foot {
+.th-prev {
   display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
+  justify-content: center;
+  padding: 14px 0 4px;
 }
-.th-end {
-  text-align: center;
-  color: var(--text-4);
-  font-size: var(--fs-xs);
-  padding: 20px 0 6px;
+.th-prev .spinner {
+  width: 14px;
+  height: 14px;
+}
+.th-state {
+  min-height: 320px;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
+.th-state b {
+  font-size: var(--fs-md);
+  color: var(--text-1);
+}
+.th-state span:not(.spinner) {
+  color: var(--text-3);
 }
 .th-closed {
   display: flex;

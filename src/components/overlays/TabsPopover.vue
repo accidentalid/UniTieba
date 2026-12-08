@@ -1,6 +1,6 @@
 <script setup>
 import Icon from '../ui/Icon.vue'
-import { ws, tabsIn, tabTitle, tabIcon, activateTab, closeTab, newTab, toggleSplit } from '../../stores/workspace.js'
+import { ws, tabsIn, tabTitle, tabIcon, activateTab, closeTab, newTab, toggleSplit } from '../../stores/workspace.ts'
 import { closePopover } from '../../stores/ui'
 
 function go(id) {

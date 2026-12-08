@@ -1,0 +1,62 @@
+/* 发帖（回复 / 发新帖）的公共流程：首次提交不带验证码；服务端要求验证时，
+ * 旧式字符验证码交给用户输入后带答案重发，滑块等应用内做不了的验证直接报错。 */
+import { ref, shallowRef } from 'vue'
+import type { CaptchaAnswer, CaptchaChallenge, PostOutcome } from '../bindings'
+
+type Request = (captcha: CaptchaAnswer | null) => Promise<PostOutcome>
+
+/** 发出去之后的结果（已发出；不含「需要验证」那种）。 */
+export type Posted = Extract<PostOutcome, { kind: 'posted' }>
+
+export function usePost() {
+  const sending = ref(false)
+  /** 等用户输入的字符验证码；null 表示当前没有待验证的提交。 */
+  const challenge = shallowRef<CaptchaChallenge | null>(null)
+  let pending: Request | null = null
+
+  async function submit(request: Request, captcha: CaptchaAnswer | null): Promise<Posted | null> {
+    sending.value = true
+    try {
+      const outcome = await request(captcha)
+      if (outcome.kind === 'posted') return outcome
+      if (outcome.captcha?.picUrl) {
+        // 记住这次提交，用户输入验证码后原样重发
+        challenge.value = outcome.captcha
+        pending = request
+        return null
+      }
+      throw new Error(outcome.message || '账号需要完成安全验证，请先在官方客户端按提示处理')
+    } finally {
+      sending.value = false
+    }
+  }
+
+  /** 提交一次。返回 null 表示在等用户输验证码（challenge 已就位）。 */
+  function send(request: Request): Promise<Posted | null> {
+    return submit(request, null)
+  }
+
+  /** 用户填完验证码后重发。仍返回 null 表示验证码不对、服务端换了一张新图。 */
+  async function answer(code: string): Promise<Posted | null> {
+    const current = challenge.value
+    if (!pending || !current) throw new Error('没有待验证的提交')
+    const outcome = await submit(pending, {
+      vcode: code,
+      vcodeMd5: current.vcodeMd5,
+      vcodeType: current.vcodeType
+    })
+    if (outcome) {
+      challenge.value = null
+      pending = null
+    }
+    return outcome
+  }
+
+  /** 用户放弃验证。 */
+  function cancel(): void {
+    challenge.value = null
+    pending = null
+  }
+
+  return { sending, challenge, send, answer, cancel }
+}

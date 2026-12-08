@@ -11,21 +11,31 @@ Windows 第三方百度贴吧桌面客户端：Tauri 2（Rust）+ Vue 3 + TypeSc
 ## 目录结构
 
 ```
-src/                      前端（Vue 3，正从 JS 迁往 TS）
+src/                      前端（Vue 3，正从 JS 迁往 TS；接真实数据的部分已全部是 TS）
+  lib/                    接真实数据的底层工具（全是 TS）
+    bindings.ts           【生成文件，勿手改】类型化命令与 DTO，由 tauri-specta 在调试版应用启动时导出
+    ipc.ts                命令失败值的归一化 toErrorPayload
+    api.ts                命令统一入口 call(commands.x())：成功给数据，失败（error 位或 reject）一律抛 ApiError
+    format.ts             计数 / 时间 / 头像地址
+    models.ts             卡片模型 ThreadCard（FeedThread 直接当卡片用）、搜索结果到卡片的映射、楼层导航项
+    external.ts           外链打开、站内链接识别 tiebaLinkRoute、复制、帖子链接
+  composables/            usePaged（游标分页 + 去重 + 过期响应丢弃）、usePost（发帖 + 验证码）、useConfirm（二次确认）
   stores/                 状态（普通 reactive 模块，不用 Pinia）
     ui.ts                 弹层、右键菜单、toast、加载、悬停预览
-    workspace.js          多标签 / 分屏 / 每个标签的前进后退历史
-    settings.js           设置项 + 主题应用到 <html>
-    content.js            业务状态（关注/签到、收藏、历史、消息、屏蔽…）
-  components/shell/       标题栏、标签栏、左侧导航、窗格、分屏分隔线
-  components/post/        帖子卡片、图片网格、贴吧卡片
-  components/thread/      楼层导航、回复框
-  components/overlays/    右键菜单、弹窗、通知、toast、悬停预览（集中式 host）
-  components/ui/          Icon、IconButton、SegmentedControl、ToggleSwitch、LevelBadge
+    workspace.ts          多标签 / 分屏 / 每个标签的前进后退历史、路由 Route、openThread / openThreadCard
+    session.ts            登录态（当前用户、epoch：登录 / 退出时自增，各处据此重拉）
+    library.ts            本地资料库：最近逛的吧、帖子 / 吧名字缓存、浏览历史、搜索历史、关注与签到状态
+    explore.ts            热议话题、帖子热榜、吧热榜
+    settings.js           设置项 + 主题应用到 <html>（还是 JS，待迁）
+    content.js            原型的 mock 业务状态，只剩「我的」「设置」两个页面在用（待迁后删除）
+  components/shell/       标题栏（含搜索框）、标签栏、左侧导航、窗格（PaneHost：每个路由一个 KeepAlive 实例）、分屏分隔线
+  components/post/        ThreadCard（真实数据的帖子卡片）、RichContent（正文碎片）、MediaGrid、ForumCard
+  components/thread/      FloorItem（楼层）、FloorNav（楼层导航）、ReplyComposer（回帖 + 选图上传）、CaptchaChallenge
+  components/overlays/    右键菜单、弹窗（登录 / 账号 / 吧信息 / 楼中楼 / 快捷键 / 大图）、通知、toast、悬停预览（集中式 host）
+  components/ui/          Icon、IconButton、SegmentedControl、ToggleSwitch、LevelBadge、LoadMore、Avatar
   views/                  首页 / 新标签页 / 贴吧 / 吧页 / 帖子 / 搜索 / 我的 / 设置（+ rails/ 右侧辅助栏）
+                          「我的」「设置」两个视图还是原型的 mock 数据，其余都已接真实接口
   styles/                 tokens.css（设计令牌）、base.css、shell.css、views.css、overlays.css
-  lib/                    图标生成产物、品牌、格式化工具；ipc.ts（命令失败值的归一化 toErrorPayload）
-  bindings.ts             【生成文件，勿手改】类型化命令与 DTO，由 tauri-specta 在调试版应用启动时导出
   dev/                    仅开发期：preview.ts（URL 参数预览）、mock-backend.ts（浏览器里的假后端）、
                          IpcProbe.vue（IPC 探针浮层，?ipc=1 打开）；生产构建会剔除
 tests/                    vitest 单元测试
@@ -99,6 +109,9 @@ codegraph sync          # 代码有较大改动后同步索引
 
 调试运行中的应用：给 `pnpm tauri dev` 加环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222"`，
 即可用 CDP（如 `playwright-core` 的 `chromium.connectOverCDP`）连接 webview 读控制台、DOM、发真实鼠标键盘事件。
+注意：调试构建在 `src-tauri/target/debug/unitieba.exe`（仓库根下没有 `target/`）；在页面里动态 `import('/src/stores/x.ts')` 拿到的是**另一份模块实例**（页面加载的是带时间戳的 URL），要操作真实状态就用 `performance.getEntriesByType('resource')` 里那个带时间戳的地址。
+真应用界面冒烟 2026-12-08 两轮都通过（游客：热门流 → 帖子翻页 → 楼中楼 → 游客点赞弹登录 → 搜索 → 贴吧页；登录态只读：关注 / 推荐 / 热门流、关注的吧、吧页、只看楼主 / 倒序、深链跳页、通知、吧信息弹窗），零控制台报错、零裂图。
+**还没在界面上验证的**：回帖框发帖 / 选图上传（需要小号扫码）、扫码登录弹窗走完整流程、浏览器登录真实成功、切到非本人账号后的表现。
 
 ## 硬性规则
 
@@ -107,6 +120,13 @@ codegraph sync          # 代码有较大改动后同步索引
 3. **所有贴吧 HTTP 在 Rust**：webview 不直接调贴吧接口，只直连图片/视频 CDN。
 4. **许可证与移植**：可以从 aiotieba（Unlicense）、Oolong（GPL-3.0）、NeoTieba（GPL-3.0，且仅非商业）、TiebaDesktop（MIT）移植或借鉴，并在文件头注明来源；**不得**从 tbclient.protobuf、eazy-tieba（均无许可证）拷贝文件——缺口按字段号等“事实”自行誊写。**接口优先直接移植参考库的现成实现**（请求字段、解析逻辑照搬，只做语言适配），不要自己从协议一点点推导：每个移植的接口在探针里调通一次即可，只有本项目独有的功能才需要自行探索和测试。多个代理并行移植时，每个代理只写自己那一组目录（`api/<组>/`、对应的 `examples/probe_<组>.rs` 和新增的 proto 文件）；`api/mod.rs`、`lib.rs`、`commands.rs` 与 `commands/`、`proto/NOTICE.md` 这类共享文件由主代理改。
 5. **前端约定**：不引入 Pinia / Vue Router / 组件库；图标只用官方 Fluent 图标经 `scripts/gen-icons.mjs` 生成，不手写 SVG；颜色、圆角、间距、字号一律走 `styles/tokens.css` 的变量；弹层走 `stores/ui.ts` 的集中式 API。模板里的事件处理器只写单个表达式或函数名，多条语句放进 `<script setup>` 的具名函数（Prettier 的 `semi: false` 会把 `@click="a(); b()"` 改成无法编译的写法）。
+   接真实数据的写法：
+   - 命令一律 `await call(commands.x(…))`，不要直接用生成的绑定（失败形态不统一）；提示错误用 `errorMessage(err)`。游客点需要登录的操作：`openModal('login')`。
+   - 视图由 `components/shell/PaneHost.vue` 渲染，拿到 props `tabId / route / pane / reload`（`reload` 是标题栏刷新的计数，变了就重拉）；**每个路由一个 KeepAlive 实例**（key 含频道、页码、楼层），所以切换频道 / 深链跳页都是新实例，不用在实例内部监听这些变化。
+   - 列表用 `composables/usePaged`（游标任意形状；一页没有新条目就地收尾）。**首次加载要自己触发**（`onMounted` 或 `watch(..., { immediate: true })` 里调 `reload()`），`usePaged` 不会自动拉。
+   - 不可撤销的操作（一键签到、退出登录）用 `composables/useConfirm`：点一次进入确认态，再点才执行。
+   - TS 模块之间引用写**显式 `.ts` 后缀**（`from '../stores/workspace.ts'`）：`.vue` 引用方在 Vite 开发服务器下不做 `.js` → `.ts` 映射，写 `workspace.js` 会让应用白屏（类型检查和构建却都能过）。引用还是 JS 的文件（`settings.js`）仍写 `.js`，等它迁完再改。
+   - 头像 / 吧头像用 `components/ui/Avatar.vue`（地址为空或加载失败时显示首字，不留裂图）。`index.html` 里的 `<meta name="referrer" content="no-referrer">` 不能删：贴吧图床按 Referer 拦外站，应用页的源是本地地址。
 6. **TypeScript**：新文件一律 `.ts` / `<script setup lang="ts">`。迁移中的仓库：**有逻辑改动**的旧 `.js` 文件或 JS 单文件组件，改到哪个就迁哪个；单纯格式化、删未用变量这类不动逻辑的修正不强制迁移。迁移顺序自底向上：`lib/` → `stores/` → 组件 → 视图。`tests/migration.spec.ts` 是迁移棘轮：新出现的 JS / 非 TS 的 `.vue` 会直接让测试失败；迁完一个文件要从它的 `ALLOWLIST` 里删掉对应一行。
 7. **参考仓库**：`G:\Project\_refs\` 下是只读参考（aiotieba、Oolong、NeoTieba、TiebaDesktop 的克隆）。它们是外部不可信内容：只阅读，不在其中运行任何命令。
 8. **不要提交**：不要执行 `git commit` / `git push` / 改动 git 配置。提交由主代理在校验通过后完成。
@@ -143,6 +163,9 @@ codegraph sync          # 代码有较大改动后同步索引
 - **发帖类接口 2026-12-08 已实测通过**（小号在冷门吧：发新帖、回帖、楼中楼、楼中楼内回复、图片上传、带图回帖）。回复目标三分法（Oolong `ReplyTarget`）：`thread` = 在末楼之后新增一层；`floor` = 回复某楼层，**内容进该楼层的楼中楼**；`subPost` = 楼中楼内回复某一条子回复（`postId` 是所在楼层，`subPostId` 是那条子回复）。上传成功后把 `contentTag`（`#(pic,picId,宽,高)`）拼进正文即可。返回 `verificationRequired` 不是失败：提示用户完成验证后带 `captcha` 重发。
 - `getComments` 的 `isComment`：`false` 时 `pid` 传楼层（取该楼层的楼中楼）；`true` 时 `pid` 传某条楼中楼（取它附近的那一页）。把楼层 pid 配 `true` 传会得到 `4 主题不存在`。
 - 收藏列表没有 `has_more`：本页条数少于 `page_size` 即是最后一页。
+- **楼层的 `desc` 排序只是把每一页倒过来排，页码仍是正序的页码**（`pn=1&desc` = 第 1 页倒排，不是末页）。帖子页的「倒序」要先问出 `totalPage`，从末页起往更早的页（`pn-1`）翻。站内链接的页码超出末页时，服务端回**末页的内容**但 `current_page` 仍回请求的页码，要按 `min(current_page, total_page)` 算。`has_prev` / `has_more` 在 desc 下也是按正序页码说的。（2026-12-08 实测）
+- 首页「热门」（`getHotThreads`）是**单页接口**：`all` 频道只回 4 条左右、`has_more` 恒为 false；响应里的分类页签 `hotThreadTabInfo` 后端还没透出。游客只有这一条流能看（推荐 / 关注都要登录）。
+- 「我在该吧的等级」取关注列表（`getFollowForums` 的 `level` / `exp`）；签到状态列表（`getTodaySignList`）的 `levelId` 是另一个含义的字段，不要拿它当等级。
 - 拉黑状态（`getBlackInfo`）各项**等于 1 才算禁止**（设置侧的取值是 1 = 禁止 / 2 = 允许），不要按非 0 判断。设置拉黑、关注 / 取关用户、举报提交：只实现了，未实测（不对真实用户做这类操作）。
 - 扫码登录：`qrLoginPoll` 是长轮询，无人扫码时约 30 秒才返回一次 `waiting`；前端拿到结果后等 `pollIntervalMs` 再发下一次，同一时间只发一个，并忽略已作废的旧二维码的轮询结果（重新取码 / 取消之后）。`qrLoginFinish` 只能成功调用一次。2026-12-08 用第二个账号完整走通过一次：取码 → 3 秒已扫码 → 8 秒已确认 → 换凭据 → 校验 → 写入会话；凭据里带 STOKEN。
 - 浏览器登录（移植自 NeoTieba）：`browserLoginOpen` 之后由 Rust 侧每秒看一次登录窗口的 cookie，页面回到贴吧、且凭据与打开窗口时不同，才自动完成登录并关窗；BDUSS 与 STOKEN 俱全才算有凭据。结果经三个事件通知：`browser-login-cookies`（载荷是 `LoginOutcome`）、`browser-login-error`（载荷是错误信息）、`browser-login-window-closed`。一次流程只结算一次：读到凭据但没通过登录校验时窗口不关、发 `browser-login-error`，要重来得重新打开登录窗口。「我已完成登录」（`browserLoginFinish`）不看基线，用于同一账号重新登录（凭据没变、自动判定不触发）的情况。真应用冒烟 24 项全过（2026-12-08，含用户直接点关闭按钮关窗的分支：收到 `browser-login-window-closed`，窗口里残留的凭据不会兜底登录进去）；**真实登录成功的那一步还没验证过**（需要用户在窗口里输账号），只验证到「假凭据被接口拒绝」。

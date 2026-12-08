@@ -1,26 +1,114 @@
-<script setup>
-import { computed, watch } from 'vue'
+<script setup lang="ts">
+import { computed, watch, type PropType } from 'vue'
+import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import IconButton from '../components/ui/IconButton.vue'
-import PostCard from '../components/post/PostCard.vue'
+import ThreadCard from '../components/post/ThreadCard.vue'
+import LoadMore from '../components/ui/LoadMore.vue'
 import HotTopics from './rails/HotTopics.vue'
 import RecentForums from './rails/RecentForums.vue'
 import HotBoard from './rails/HotBoard.vue'
-import { navigate } from '../stores/workspace.js'
-import { feed, refreshFeed } from '../stores/content.js'
+import { call } from '../lib/api'
+import { commands, type FeedThread } from '../bindings'
+import { usePaged } from '../composables/usePaged'
+import { session } from '../stores/session'
+import { navigate, type Pane, type Route } from '../stores/workspace.ts'
+import { openModal } from '../stores/ui'
 import { settings } from '../stores/settings.js'
-import { HOME_CHANNELS } from '../lib/data.js'
 
-const props = defineProps({ tabId: String, route: Object, pane: String, reload: Number })
-
-const channel = computed({
-  get: () => props.route.channel || 'following',
-  set: (v) => navigate({ ...props.route, channel: v }, { tabId: props.tabId, replace: true })
+const props = defineProps({
+  tabId: String,
+  route: { type: Object as PropType<Route>, required: true },
+  pane: String as PropType<Pane>,
+  reload: Number
 })
-const list = computed(() => feed(channel.value))
+
+const CHANNELS = [
+  { value: 'following', label: '关注' },
+  { value: 'recommended', label: '推荐' },
+  { value: 'hot', label: '热门' }
+]
+
+const channel = computed(() => {
+  const value = props.route.channel
+  return value === 'recommended' || value === 'hot' ? value : 'following'
+})
+const channelModel = computed({
+  get: () => channel.value,
+  set: (value: string) => navigate({ ...props.route, channel: value }, { tabId: props.tabId, replace: true })
+})
+
+/** 翻页游标：推荐流用页码；关注流用上一页带回的 pageTag 和请求时间戳。 */
+interface Cursor {
+  page: number
+  tag: string
+  at: number
+}
+
+interface Page {
+  items: FeedThread[]
+  hasMore: boolean
+  pageTag: string
+  requestUnix: number
+}
+
+/** 关注流和推荐流都要登录态；游客只有热门流能看。 */
+const needLogin = computed(() => channel.value !== 'hot' && session.ready && !session.user)
+
+/** 标题栏刷新之后，下一次拉推荐流首页时换一批。 */
+let fresh = false
+
+async function fetchPage(cursor: Cursor): Promise<Page> {
+  const empty: Page = { items: [], hasMore: false, pageTag: '', requestUnix: 0 }
+  if (needLogin.value) return empty
+  if (channel.value === 'following') {
+    // 关注的人回复了某帖时，卡片打开的是那个帖子
+    const data = await call(commands.getUserlike(cursor.tag, cursor.at))
+    return {
+      items: data.items.map((item) => item.thread),
+      hasMore: data.page.hasMore,
+      pageTag: data.page.pageTag,
+      requestUnix: data.page.requestUnix
+    }
+  }
+  const refresh = channel.value === 'recommended' && cursor.page === 1 && fresh
+  const data = await call(
+    channel.value === 'hot' ? commands.getHotThreads(null) : commands.getPersonalized(cursor.page, refresh)
+  )
+  if (cursor.page === 1) fresh = false
+  return { ...empty, items: data.items, hasMore: data.page.hasMore }
+}
+
+const {
+  items,
+  loading,
+  error,
+  hasMore,
+  loaded,
+  loadMore,
+  reload: reloadList
+} = usePaged<Page, FeedThread, Cursor>({
+  head: () => ({ page: 1, tag: '', at: 0 }),
+  fetch: fetchPage,
+  next: (page, cursor) => (page.hasMore ? { page: cursor.page + 1, tag: page.pageTag, at: page.requestUnix } : null),
+  items: (page) => page.items,
+  key: (item) => item.id
+})
+
+const state = computed(() => {
+  if (loading.value || !loaded.value) return 'loading'
+  if (error.value) return 'error'
+  return hasMore.value ? 'more' : 'end'
+})
+
+// 登录 / 退出后重新拉：关注流从「请登录」变成真实列表
+watch([() => session.ready, () => session.epoch], () => void reloadList(), { immediate: true })
 watch(
   () => props.reload,
-  () => refreshFeed()
+  () => {
+    fresh = true
+    void reloadList()
+  }
 )
 
 const styleOpts = [
@@ -34,7 +122,7 @@ const styleOpts = [
     <div class="page-duo" :class="{ 'has-rail': !settings.rightRailCollapsed }">
       <div class="page-col">
         <div class="pv-head home-head">
-          <SegmentedControl v-model="channel" :options="HOME_CHANNELS" />
+          <SegmentedControl v-model="channelModel" :options="CHANNELS" />
           <div class="pv-tools">
             <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
             <IconButton
@@ -44,8 +132,29 @@ const styleOpts = [
             />
           </div>
         </div>
-        <PostCard v-for="t in list" :key="t.id" :thread="t" :layout="settings.feedStyle" />
-        <div class="end">— 已经到底啦 —</div>
+
+        <ThreadCard v-for="card in items" :key="card.id" :card="card" :layout="settings.feedStyle" />
+
+        <div v-if="needLogin" class="empty feed-state">
+          <Icon name="user" :size="30" />
+          <b>{{ channel === 'following' ? '登录后查看你关注的用户的动态' : '登录后查看为你推荐的帖子' }}</b>
+          <span>登录后还可以回复、点赞、收藏和签到</span>
+          <div class="feed-actions">
+            <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
+            <button v-if="channel !== 'hot'" class="btn" type="button" @click="channelModel = 'hot'">先看看热门</button>
+          </div>
+        </div>
+        <LoadMore v-else-if="items.length" :state="state" @more="loadMore" @retry="loadMore">
+          <template #error>{{ error }}</template>
+        </LoadMore>
+        <div v-else-if="state === 'loading'" class="empty feed-state"><span class="spinner"></span>加载中…</div>
+        <div v-else-if="state === 'error'" class="empty feed-state">
+          <Icon name="info" :size="28" />
+          <b>加载失败</b>
+          <span>{{ error }}</span>
+          <button class="btn" type="button" @click="loadMore">重试</button>
+        </div>
+        <div v-else class="empty feed-state"><span>这里还没有内容</span></div>
       </div>
       <aside v-if="!settings.rightRailCollapsed" class="rail-col">
         <RecentForums />
@@ -61,10 +170,21 @@ const styleOpts = [
   align-items: center;
   padding-bottom: 14px;
 }
-.end {
-  text-align: center;
-  color: var(--text-4);
-  font-size: var(--fs-xs);
-  padding: 28px 0;
+.feed-state {
+  min-height: 320px;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
+.feed-state b {
+  font-size: var(--fs-md);
+  color: var(--text-1);
+}
+.feed-state span:not(.spinner) {
+  color: var(--text-3);
+}
+.feed-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
 }
 </style>

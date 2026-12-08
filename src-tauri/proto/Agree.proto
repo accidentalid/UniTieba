@@ -3,5 +3,8 @@ syntax = "proto3";
 
 message Agree {
     int64 agree_num = 1;
+    // 2 / 3 两个字段号与 Oolong、TiebaDesktop 的 Agree.proto 一致（前者只有 1 和 4）
+    int32 has_agree = 2;
+    int32 agree_type = 3;
     int64 disagree_num = 4;
 }

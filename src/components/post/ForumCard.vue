@@ -1,41 +1,70 @@
-<script setup>
-import { computed } from 'vue'
+<script setup lang="ts">
+/* 吧卡片：头像、吧名、我的等级、签到。关注列表不带头像也不带会员数，有就显示。 */
+import { computed, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
+import Avatar from '../ui/Avatar.vue'
 import LevelBadge from '../ui/LevelBadge.vue'
-import { forumState, signForum } from '../../stores/content.js'
-import { navigate } from '../../stores/workspace.js'
+import { expOf, isSigned, isSigning, levelOf, library, signOne, type ForumRef } from '../../stores/library'
+import { formatCount } from '../../lib/format'
+import { errorMessage } from '../../lib/api'
+import { toast } from '../../stores/ui'
+import { session } from '../../stores/session'
+import { navigate } from '../../stores/workspace.ts'
 
-const props = defineProps({ forum: { type: Object, required: true } })
-const st = computed(() => forumState(props.forum.id))
+const props = defineProps({
+  forum: { type: Object as PropType<ForumRef>, required: true },
+  /** 会员数（吧热榜有，关注列表没有）；0 表示不显示。 */
+  members: { type: Number, default: 0 }
+})
+
+const level = computed(() => levelOf(props.forum.id))
+/** 登录且今日签到状态已加载，才显示签到相关的界面。 */
+const signable = computed(() => !!session.user && library.signed !== null)
+const signed = computed(() => isSigned(props.forum.id))
+
+/** 副标题：会员数 > 我的经验值 > 通用提示。 */
+const meta = computed(() => {
+  const exp = expOf(props.forum.id)
+  if (props.members) return `${formatCount(props.members)} 关注`
+  if (exp !== undefined) return `${formatCount(exp)} 经验`
+  return ''
+})
+
+function go() {
+  navigate({ view: 'bar', forumId: props.forum.id })
+}
+
+async function sign() {
+  try {
+    await signOne(props.forum.id, props.forum.name)
+    toast(`${props.forum.name} 签到成功`, { icon: 'signIn' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
 </script>
 
 <template>
-  <div
-    class="fcard"
-    role="button"
-    tabindex="0"
-    data-ctx="forum"
-    :data-id="forum.id"
-    @click="navigate({ view: 'bar', forumId: forum.id })"
-    @keydown.enter="navigate({ view: 'bar', forumId: forum.id })"
-  >
-    <img :src="forum.avatar" alt="" draggable="false" />
+  <div class="fcard" role="button" tabindex="0" data-ctx="forum" :data-id="forum.id" @click="go" @keydown.enter="go">
+    <Avatar :src="forum.avatar" :name="forum.name" :size="48" :radius="12" />
     <div class="grow">
       <div class="fc-name">
-        <span class="nm">{{ forum.displayName }}</span>
-        <LevelBadge :level="forum.level" :show-title="false" />
+        <span class="nm">{{ forum.name }}</span>
+        <LevelBadge v-if="level !== undefined" :level="level" :show-title="false" />
       </div>
-      <div class="fc-xp"><i :style="{ width: (forum.xp / forum.xpMax) * 100 + '%' }" /></div>
-      <div class="fc-meta">{{ forum.title }} · {{ forum.members }} 关注</div>
+      <div class="fc-meta">
+        <span v-if="signable && signed" class="ok"><Icon name="check" :size="12" />今日已签到</span>
+        <span v-else>{{ meta }}</span>
+      </div>
     </div>
     <button
-      class="btn btn-xs"
-      :class="st.signed ? 'btn-success' : 'btn-soft'"
+      v-if="signable && !signed"
+      class="btn btn-xs btn-soft"
       type="button"
-      :disabled="st.signed || st.signing"
-      @click.stop="signForum(forum.id)"
+      :disabled="isSigning(forum.id)"
+      @click.stop="sign"
     >
-      <Icon :name="st.signed ? 'check' : 'signIn'" :size="13" />{{ st.signed ? '已签' : '签到' }}
+      <Icon name="signIn" :size="13" />签到
     </button>
   </div>
 </template>
@@ -44,5 +73,11 @@ const st = computed(() => forumState(props.forum.id))
 .nm {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.fc-meta .ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--success);
 }
 </style>

@@ -85,6 +85,13 @@ pub struct ThreadMeta {
     pub collect_num: i64,
     /// 是否分享帖（分享帖的首楼内容本轮不解析）。
     pub is_share: bool,
+    /// 是否精华帖。
+    pub is_good: bool,
+    /// 是否置顶帖。
+    pub is_top: bool,
+    /// 当前账号是否已收藏（登录态才有意义；`collect_status` 非 0 即已收藏，
+    /// 与 Oolong `ThreadRepository` 的判定一致）。
+    pub is_favorited: bool,
     /// 首楼正文内容碎片（对照 aiotieba `Thread_p.contents`；分享帖为空）。
     pub contents: Vec<ContentFragment>,
 }
@@ -126,6 +133,8 @@ pub struct Post {
     pub sign: String,
     /// 点赞数。
     pub agree: i64,
+    /// 当前账号是否已点赞（登录态才有意义）。
+    pub has_agree: bool,
     /// 点踩数。
     pub disagree: i64,
     /// 楼中楼数。
@@ -277,6 +286,9 @@ fn parse_thread_detail(res: tb::PbPageResIdl) -> Result<ThreadDetail, TiebaError
             .map_or(0, |agree| agree.disagree_num),
         collect_num: i64::from(thread_proto.collect_num),
         is_share,
+        is_good: thread_proto.is_good != 0,
+        is_top: thread_proto.is_top != 0,
+        is_favorited: thread_proto.collect_status != 0,
         contents: first_floor_contents,
     };
 
@@ -345,6 +357,10 @@ fn build_post(post: &tb::Post, users: &HashMap<i64, UserCard>, thread_author_id:
         text,
         sign,
         agree: post.agree.as_ref().map_or(0, |agree| agree.agree_num),
+        has_agree: post
+            .agree
+            .as_ref()
+            .is_some_and(|agree| agree.has_agree == 1),
         disagree: post.agree.as_ref().map_or(0, |agree| agree.disagree_num),
         reply_num: i64::from(post.sub_post_number),
         create_time: i64::from(post.time),
@@ -509,6 +525,7 @@ mod tests {
             agree: Some(tb::Agree {
                 agree_num: 5,
                 disagree_num: 0,
+                ..tb::Agree::default()
             }),
             content: vec![
                 tb::PbContent {
@@ -588,6 +605,7 @@ mod tests {
                 agree: Some(tb::Agree {
                     agree_num: 66,
                     disagree_num: 1,
+                    ..tb::Agree::default()
                 }),
                 is_share_thread: 0,
                 origin_thread_info: Some(tb::thread_info::OriginThreadInfo {

@@ -8,21 +8,15 @@ import TabStrip from './TabStrip.vue'
 import TabsPopover from '../overlays/TabsPopover.vue'
 import NotificationsPopover from '../overlays/NotificationsPopover.vue'
 import SplitPicker from '../overlays/SplitPicker.vue'
-import {
-  ws,
-  back,
-  forward,
-  reload,
-  canBack,
-  canForward,
-  toggleSplit,
-  openThread,
-  navigate
-} from '../../stores/workspace.js'
+import { ws, back, forward, reload, canBack, canForward, toggleSplit, navigate } from '../../stores/workspace.ts'
 import { isDark, toggleTheme, toggleNav, navOpen } from '../../stores/settings.js'
 import { ui, togglePopover, openModal, toast } from '../../stores/ui'
-import { unreadCount, content, clearSearchHistory, pushSearchHistory } from '../../stores/content.js'
-import { CURRENT_USER, HOT_TOPICS, FORUMS, THREADS } from '../../lib/data.js'
+import { clearSearchHistory, pushSearchHistory, recentForums, rememberForum, searchHistory } from '../../stores/library'
+import { loadTopics, topics } from '../../stores/explore'
+import { session } from '../../stores/session'
+import { avatarUrl } from '../../lib/format'
+import { call } from '../../lib/api'
+import { commands, type ForumSearchItem, type TopicItem } from '../../bindings'
 
 /* ---------- 搜索 ---------- */
 
@@ -30,6 +24,14 @@ const q = ref('')
 const input = ref<HTMLInputElement | null>(null)
 const open = ref(false)
 const forced = ref(false)
+
+/** 联想词与匹配的吧（搜索贴吧接口的精确 + 模糊结果）。 */
+const suggestions = ref<string[]>([])
+const forumMatches = ref<ForumSearchItem[]>([])
+let searchTimer = 0
+
+const kw = computed(() => q.value.trim())
+const hotTopics = computed(() => topics.value.slice(0, 5))
 
 function openField() {
   forced.value = true
@@ -45,12 +47,6 @@ function blurSearch() {
   input.value?.blur()
 }
 
-const kw = computed(() => q.value.trim().toLowerCase())
-const forumMatches = computed(() => FORUMS.filter((f) => f.displayName.toLowerCase().includes(kw.value)).slice(0, 3))
-const threadMatches = computed(() =>
-  THREADS.filter((t) => !t.isPinned && t.title.toLowerCase().includes(kw.value)).slice(0, 5)
-)
-
 watch(
   () => ui.searchFocus,
   async () => {
@@ -61,8 +57,38 @@ watch(
   }
 )
 
+// 输入停顿 250ms 再联想，少发一些无用请求
+watch(kw, (word) => {
+  clearTimeout(searchTimer)
+  if (!word) {
+    suggestions.value = []
+    forumMatches.value = []
+    return
+  }
+  searchTimer = window.setTimeout(() => void runSuggest(word), 250)
+})
+
+async function runSuggest(word: string): Promise<void> {
+  try {
+    const [words, forums] = await Promise.all([call(commands.searchSuggest(word)), call(commands.searchForums(word))])
+    if (kw.value !== word) return // 输入已经变了，这批结果过期
+    suggestions.value = words
+    forumMatches.value = [forums.exact, ...forums.fuzzy]
+      .filter((item): item is ForumSearchItem => item !== null)
+      .slice(0, 3)
+  } catch {
+    // 联想失败不影响「搜索」这一项；在浏览器里联调（没有后端）也会走到这里
+    if (kw.value === word) {
+      suggestions.value = []
+      forumMatches.value = []
+    }
+  }
+}
+
 function onFocus() {
   open.value = true
+  // 空状态里的热议话题：第一次展开时拉一次
+  if (!topics.value.length) loadTopics().catch(() => undefined)
 }
 function resetSearch() {
   q.value = ''
@@ -77,15 +103,18 @@ function go(text?: string) {
   resetSearch()
   input.value?.blur()
 }
-function goForum(f: { id: string }) {
-  navigate({ view: 'bar', forumId: f.id })
+function goForum(forum: ForumSearchItem) {
+  rememberForum({ id: forum.forumId, name: forum.forumName, avatar: forum.avatar })
+  navigate({ view: 'bar', forumId: forum.forumId })
   resetSearch()
 }
-function goTopic(t: { threadId?: string; query?: string }) {
-  if (t.threadId) openThread(t.threadId)
-  else if (t.query) go(t.query)
-  else return
+function goRecent(forum: { id: number; name: string; avatar: string }) {
+  navigate({ view: 'bar', forumId: forum.id })
   resetSearch()
+}
+function goTopic(topic: TopicItem) {
+  // 话题没有独立的接口：按话题名搜帖子
+  go(topic.topicName)
 }
 
 /* ---------- 窗口控制 ----------
@@ -182,47 +211,53 @@ onBeforeUnmount(() => {
                 搜索历史
                 <button class="btn btn-ghost btn-xs" type="button" @click="clearSearchHistory()">清空</button>
               </div>
-              <button v-for="h in content.searchHistory" :key="h" class="pop-item" type="button" @click="go(h)">
+              <button v-for="h in searchHistory" :key="h" class="pop-item" type="button" @click="go(h)">
                 <Icon name="history" :size="16" class="muted" />
                 <span class="grow">{{ h }}</span>
               </button>
-              <div v-if="!content.searchHistory.length" class="empty" style="padding: 18px">暂无搜索历史</div>
-              <div class="pop-section">热议话题</div>
-              <button
-                v-for="t in HOT_TOPICS.slice(0, 5)"
-                :key="t.rank"
-                class="pop-item"
-                type="button"
-                @click="goTopic(t)"
-              >
-                <span class="rank num">{{ t.rank }}</span>
-                <span class="grow">{{ t.title }}</span>
-                <span class="badge" :class="'badge-' + t.badgeType">{{ t.badge }}</span>
-              </button>
+              <div v-if="!searchHistory.length" class="empty" style="padding: 18px">暂无搜索历史</div>
+              <template v-if="recentForums.length">
+                <div class="pop-section">常逛的吧</div>
+                <button
+                  v-for="f in recentForums.slice(0, 4)"
+                  :key="f.id"
+                  class="pop-item"
+                  type="button"
+                  @click="goRecent(f)"
+                >
+                  <img :src="f.avatar" alt="" style="width: 18px; height: 18px; border-radius: 4px" />
+                  <span class="grow">{{ f.name }}</span>
+                </button>
+              </template>
+              <template v-if="hotTopics.length">
+                <div class="pop-section">热议话题</div>
+                <button v-for="(t, i) in hotTopics" :key="t.topicId" class="pop-item" type="button" @click="goTopic(t)">
+                  <span class="rank num">{{ i + 1 }}</span>
+                  <span class="grow">{{ t.topicName }}</span>
+                  <span class="badge" :class="t.tag === 1 ? 'badge-new' : 'badge-hot'">{{
+                    t.tag === 1 ? '新' : '热'
+                  }}</span>
+                </button>
+              </template>
             </template>
             <template v-else>
               <button class="pop-item" type="button" @click="go()">
                 <Icon name="search" :size="16" class="muted" />
-                <span class="grow">搜索“{{ q.trim() }}”</span>
+                <span class="grow">搜索“{{ kw }}”</span>
               </button>
               <template v-if="forumMatches.length">
                 <div class="pop-section">贴吧</div>
-                <button v-for="f in forumMatches" :key="f.id" class="pop-item" type="button" @click="goForum(f)">
+                <button v-for="f in forumMatches" :key="f.forumId" class="pop-item" type="button" @click="goForum(f)">
                   <img :src="f.avatar" alt="" style="width: 18px; height: 18px; border-radius: 4px" />
-                  <span class="grow">{{ f.displayName }}</span>
+                  <span class="grow">{{ f.forumNameShow || f.forumName }}</span>
+                  <span class="muted num">{{ f.postNum }} 帖</span>
                 </button>
               </template>
-              <template v-if="threadMatches.length">
-                <div class="pop-section">帖子</div>
-                <button
-                  v-for="t in threadMatches"
-                  :key="t.id"
-                  class="pop-item"
-                  type="button"
-                  @click="goTopic({ threadId: t.id })"
-                >
-                  <Icon name="comment" :size="16" class="muted" />
-                  <span class="grow">{{ t.title }}</span>
+              <template v-if="suggestions.length">
+                <div class="pop-section">联想词</div>
+                <button v-for="s in suggestions.slice(0, 6)" :key="s" class="pop-item" type="button" @click="go(s)">
+                  <Icon name="search" :size="16" class="muted" />
+                  <span class="grow">{{ s }}</span>
                 </button>
               </template>
             </template>
@@ -260,11 +295,10 @@ onBeforeUnmount(() => {
         </Transition>
       </div>
 
-      <button v-if="ui.loggedOut" class="btn btn-sm tb-login" type="button" @click="openModal('login')">登录</button>
+      <button v-if="!session.user" class="btn btn-sm tb-login" type="button" @click="openModal('login')">登录</button>
       <div v-else class="tb-pop-anchor" data-popover-root>
-        <button class="tb-avatar" type="button" title="通知与账号" @click="togglePopover('notifications')">
-          <img :src="CURRENT_USER.avatar" alt="" />
-          <span v-if="unreadCount" class="tb-badge num">{{ unreadCount }}</span>
+        <button class="tb-avatar" type="button" :title="session.user.name" @click="togglePopover('notifications')">
+          <img :src="avatarUrl(session.user.portrait)" alt="" />
         </button>
         <Transition name="pop">
           <NotificationsPopover v-if="ui.popover === 'notifications'" />
@@ -332,5 +366,9 @@ onBeforeUnmount(() => {
 .pop-item:nth-of-type(2) .rank,
 .pop-item:nth-of-type(3) .rank {
   color: var(--hot);
+}
+.muted {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 </style>

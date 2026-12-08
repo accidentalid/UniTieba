@@ -53,7 +53,11 @@ function mockGetThreads(args: { fname: string; page: number; pageSize: number; s
     createTime: stamp - secondsAgo(t.time),
     lastTime: stamp - secondsAgo(t.time) + (t.replyCount ?? 0) * 60,
     authorId: 0,
-    authorName: t.author ?? ''
+    authorName: t.author ?? '',
+    // 原型数据没有头像 portrait / 摘要 / 缩略图：给可直接渲染的空值
+    authorPortrait: '',
+    summary: t.excerpt ?? '',
+    thumbnails: []
   }))
   if (sort === 'hot') all.sort((a, b) => b.replyNum - a.replyNum)
   const start = (page - 1) * pageSize

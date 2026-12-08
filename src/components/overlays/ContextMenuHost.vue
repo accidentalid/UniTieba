@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { ui, closeCtx, toast, openModal } from '../../stores/ui'
@@ -12,20 +12,23 @@ import {
   closeTab,
   closeOthers,
   createTab
-} from '../../stores/workspace.js'
-import {
-  toggleFavorite,
-  toggleArchive,
-  thread,
-  forum,
-  forumState,
-  followForum,
-  signForum,
-  removeRecentForum,
-  content
-} from '../../stores/content.js'
+} from '../../stores/workspace.ts'
+import { forumOf, isFollowed, isSigned, isSigning, removeRecentForum, setFollowed, signOne } from '../../stores/library'
+import { errorMessage } from '../../lib/api'
+import { copyText, threadUrl } from '../../lib/external'
 
-const el = ref(null)
+interface CtxItem {
+  label: string
+  icon: string
+  hint?: string
+  danger?: boolean
+  disabled?: boolean
+  on: () => unknown
+}
+
+const SEP = { sep: true }
+
+const el = ref<HTMLElement | null>(null)
 const pos = ref({ x: 0, y: 0 })
 
 watch(
@@ -45,70 +48,90 @@ watch(
   { flush: 'post' }
 )
 
-const SEP = { sep: true }
+// data-ctx 元素上的 data-id 经 dataset 读出来是字符串，id 一律是数字
+const ctxId = (value: unknown): number => Number(value)
 
-const items = computed(() => {
+async function toggleFollow(fid: number) {
+  const forum = forumOf(fid)
+  if (!forum) return
+  const on = !isFollowed(fid)
+  try {
+    await setFollowed(forum, on)
+    toast(on ? `已关注 ${forum.name}` : `已取消关注 ${forum.name}`, { icon: on ? 'checkCircle' : 'info' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
+async function sign(fid: number) {
+  const forum = forumOf(fid)
+  if (!forum) return
+  try {
+    await signOne(fid, forum.name)
+    toast(`${forum.name} 签到成功`, { icon: 'signIn' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
+async function copyLink(tid: number) {
+  const ok = await copyText(threadUrl(tid))
+  toast(ok ? '链接已复制' : '复制失败', { icon: ok ? 'copy' : 'info' })
+}
+
+const items = computed<(CtxItem | { sep: boolean })[]>(() => {
   const c = ui.ctx
   if (!c) return []
   const { kind, data } = c
-  const out = []
+  const out: (CtxItem | { sep: boolean })[] = []
   if (kind === 'thread') {
-    const t = thread(data.id)
-    if (!t) return out
-    const fav = !!content.threads[t.id].favoriteAt
-    const arc = !!content.threads[t.id].archivedAt
-    out.push({ label: '打开', icon: 'comment', on: () => openThread(t.id) })
+    const tid = ctxId(data.id)
+    if (!tid) return out
+    out.push({ label: '打开', icon: 'comment', on: () => openThread(tid) })
     out.push({
       label: '在另一侧窗格打开',
       icon: 'sideOpen',
       hint: 'Shift 点击',
-      on: () => openSide({ view: 'thread', threadId: t.id })
+      on: () => openSide({ view: 'thread', threadId: tid })
     })
-    out.push({ label: '在新标签页打开', icon: 'newTab', hint: 'Ctrl 点击', on: () => openThread(t.id, { ctrl: true }) })
-    out.push(SEP)
-    out.push({
-      label: fav ? '取消收藏' : '收藏帖子',
-      icon: fav ? 'favoriteFilled' : 'favorite',
-      on: () => toggleFavorite(t.id)
-    })
-    out.push({ label: arc ? '删除离线归档' : '离线归档', icon: 'archive', on: () => toggleArchive(t.id) })
-    out.push({ label: '加入集锦…', icon: 'collections', on: () => openModal('collections', { threadId: t.id }) })
-    out.push({ label: '分享…', icon: 'share', on: () => openModal('share', { threadId: t.id }) })
-    out.push(SEP)
-    out.push({ label: '复制链接', icon: 'link', on: () => toast('链接已复制', { icon: 'copy' }) })
-    out.push({
-      label: '举报',
-      icon: 'flag',
-      danger: true,
-      on: () => toast('已收到举报，我们会尽快处理', { icon: 'flag' })
-    })
-  } else if (kind === 'forum') {
-    const f = forum(data.id)
-    if (!f) return out
-    const st = forumState(f.id)
-    out.push({ label: '打开贴吧', icon: 'navForums', on: () => navigate({ view: 'bar', forumId: f.id }) })
     out.push({
       label: '在新标签页打开',
       icon: 'newTab',
-      on: () => createTab(ws.focused, { view: 'bar', forumId: f.id })
+      hint: 'Ctrl 点击',
+      on: () => openThread(tid, { ctrl: true })
+    })
+    out.push(SEP)
+    out.push({ label: '复制链接', icon: 'link', on: () => copyLink(tid) })
+  } else if (kind === 'forum') {
+    const fid = ctxId(data.id)
+    const forum = forumOf(fid)
+    if (!fid || !forum) return out
+    const followed = isFollowed(fid)
+    out.push({ label: '打开贴吧', icon: 'navForums', on: () => navigate({ view: 'bar', forumId: fid }) })
+    out.push({
+      label: '在新标签页打开',
+      icon: 'newTab',
+      on: () => createTab(ws.focused, { view: 'bar', forumId: fid })
     })
     out.push(SEP)
     out.push({
-      label: st.followed ? '取消关注' : '关注贴吧',
-      icon: st.followed ? 'checkCircle' : 'plus',
-      on: () => followForum(f.id, !st.followed)
+      label: followed ? '取消关注' : '关注贴吧',
+      icon: followed ? 'checkCircle' : 'plus',
+      on: () => toggleFollow(fid)
     })
-    if (!st.signed) out.push({ label: '签到', icon: 'signIn', on: () => signForum(f.id) })
-    out.push({ label: '查看吧信息与吧规', icon: 'info', on: () => openModal('barInfo', { forumId: f.id }) })
+    if (!isSigned(fid)) {
+      out.push({ label: '签到', icon: 'signIn', disabled: isSigning(fid), on: () => sign(fid) })
+    }
+    out.push({ label: '查看吧信息', icon: 'info', on: () => openModal('barInfo', { forumId: fid }) })
     if (data.from === 'nav') {
       out.push(SEP)
-      out.push({ label: '从侧栏移除', icon: 'delete', on: () => removeRecentForum(f.id) })
+      out.push({ label: '从侧栏移除', icon: 'delete', on: () => removeRecentForum(fid) })
     }
   } else if (kind === 'tab') {
     const t = ws.tabs.find((x) => x.id === data.id)
     if (!t) return out
     const target = t.pane === 'left' ? 'right' : 'left'
-    out.push({ label: '重新加载', icon: 'refresh', hint: 'Ctrl R', on: () => (t.reload++, true) })
+    out.push({ label: '重新加载', icon: 'refresh', hint: 'Ctrl R', on: () => void (t.reload++, true) })
     out.push({ label: '复制标签页', icon: 'copy', on: () => duplicateTab(t.id) })
     out.push({
       label: t.pane === 'left' ? '移到右侧窗格' : '移到左侧窗格',
@@ -122,9 +145,9 @@ const items = computed(() => {
   return out
 })
 
-function click(it) {
+function click(it: CtxItem) {
   closeCtx()
-  it.on && it.on()
+  void it.on()
 }
 </script>
 
@@ -133,7 +156,7 @@ function click(it) {
     <Transition name="ctx">
       <div v-if="ui.ctx && items.length" ref="el" class="ctx-menu" :style="{ left: pos.x + 'px', top: pos.y + 'px' }">
         <template v-for="(it, i) in items" :key="i">
-          <div v-if="it.sep" class="ctx-sep" />
+          <div v-if="'sep' in it" class="ctx-sep" />
           <button
             v-else
             class="ctx-item"

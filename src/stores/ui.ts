@@ -6,7 +6,7 @@ import { reactive } from 'vue'
 export type PopoverName = 'tabs' | 'notifications' | 'split'
 
 /** 与 ModalHost.vue 的 META 表保持一致 */
-export type ModalType = 'login' | 'account' | 'barInfo' | 'subReply' | 'hotkeys' | 'share' | 'collections' | 'lightbox'
+export type ModalType = 'login' | 'account' | 'barInfo' | 'subReply' | 'hotkeys' | 'lightbox'
 
 export type CtxKind = 'thread' | 'forum' | 'tab'
 
@@ -50,7 +50,6 @@ export interface UiState {
   hoverPreview: HoverPreviewState | null
   searchFocus: number
   appWidth: number
-  loggedOut: boolean
 }
 
 let seq = 1
@@ -65,8 +64,7 @@ export const ui = reactive<UiState>({
   refreshing: false, // titlebar refresh spinner
   hoverPreview: null, // { src, x, y }
   searchFocus: 0, // bump to focus the titlebar search (Ctrl+K)
-  appWidth: typeof window !== 'undefined' ? window.innerWidth : 1280, // live width of the app frame (ResizeObserver in App.vue)
-  loggedOut: false // prototype: 退出登录后标题栏显示「登录」按钮，登录成功后恢复
+  appWidth: typeof window !== 'undefined' ? window.innerWidth : 1280 // live width of the app frame (ResizeObserver in App.vue)
 })
 
 export function togglePopover(name: PopoverName): void {

@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 
+use crate::api::feeds::{summary_of, thumbnails_of};
 use crate::consts::LEGACY_VERSION;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
@@ -97,6 +98,12 @@ pub struct ThreadBrief {
     pub author_id: i64,
     /// 作者展示名：昵称优先，没有昵称时用用户名（与 aiotieba 的 `show_name` 一致）。
     pub author_name: String,
+    /// 作者头像 portrait 标识（取不到为空串，前端拼头像地址）。
+    pub author_portrait: String,
+    /// 摘要（首楼文本；没有首楼内容时取 `rich_abstract`）。
+    pub summary: String,
+    /// 缩略图地址（图片帖的图片；视频帖为封面）。
+    pub thumbnails: Vec<String>,
 }
 
 /// 吧主题帖列表页。
@@ -189,11 +196,8 @@ fn parse_thread_page(res: tb::FrsPageResIdl) -> Result<ThreadPage, TiebaError> {
 
     // 响应里 thread 内嵌的 author 通常只剩 id，完整用户信息在 user_list 中，按 user.id 建索引
     // （与 aiotieba 的解析方式一致）。
-    let user_names: HashMap<i64, String> = data
-        .user_list
-        .iter()
-        .map(|user| (user.id, display_name(user)))
-        .collect();
+    let users: HashMap<i64, &tb::User> =
+        data.user_list.iter().map(|user| (user.id, user)).collect();
 
     let threads: Vec<ThreadBrief> = data
         .thread_list
@@ -201,9 +205,9 @@ fn parse_thread_page(res: tb::FrsPageResIdl) -> Result<ThreadPage, TiebaError> {
         .map(|thread| {
             // user_list 里找不到作者时退回 thread 内嵌的 author
             let embedded = thread.author.as_ref().filter(|a| a.id == thread.author_id);
-            let author_name = user_names
-                .get(&thread.author_id)
-                .cloned()
+            let listed = users.get(&thread.author_id).copied().or(embedded);
+            let author_name = listed
+                .map(display_name)
                 .or_else(|| embedded.map(display_name))
                 .unwrap_or_default();
             ThreadBrief {
@@ -218,6 +222,9 @@ fn parse_thread_page(res: tb::FrsPageResIdl) -> Result<ThreadPage, TiebaError> {
                 last_time: i64::from(thread.last_time_int),
                 author_id: thread.author_id,
                 author_name,
+                author_portrait: listed.map_or_else(String::new, |user| user.portrait.clone()),
+                summary: summary_of(thread),
+                thumbnails: thumbnails_of(thread),
             }
         })
         .collect();

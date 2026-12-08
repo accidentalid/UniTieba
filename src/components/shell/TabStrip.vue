@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import TabItem from './TabItem.vue'
-import { ws, tabsIn, activateTab, closeTab, moveTab, newTab } from '../../stores/workspace.js'
+import { ws, tabsIn, activateTab, closeTab, moveTab, newTab } from '../../stores/workspace.ts'
 import { openCtx } from '../../stores/ui'
 
 const strip = ref(null)

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import PaneHost from './PaneHost.vue'
 import SplitDivider from './SplitDivider.vue'
-import { ws, newTab } from '../../stores/workspace.js'
+import { ws, newTab } from '../../stores/workspace.ts'
 import { BRAND } from '../../lib/brand.js'
 
 // every tab is closable; with none left the stage shows the idle splash

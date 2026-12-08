@@ -1,97 +1,261 @@
-<script setup>
-import { computed, ref } from 'vue'
+<script setup lang="ts">
+/* 楼中楼面板：某一层楼里的全部回复（分页拉取），可在里面回复这一层或某条回复。 */
+import { computed, nextTick, onMounted, ref, watch, type PropType } from 'vue'
 import Icon from '../../ui/Icon.vue'
-import { thread, addReply } from '../../../stores/content.js'
-import { settings } from '../../../stores/settings.js'
+import LevelBadge from '../../ui/LevelBadge.vue'
+import RichContent from '../../post/RichContent.vue'
+import LoadMore from '../../ui/LoadMore.vue'
+import CaptchaChallenge from '../../thread/CaptchaChallenge.vue'
+import { call, errorMessage } from '../../../lib/api'
+import {
+  commands,
+  type AgreeTarget,
+  type CaptchaAnswer,
+  type Comment,
+  type CommentPage,
+  type PostOutcome,
+  type ReplyTarget
+} from '../../../bindings'
+import { avatarUrl, formatCount, formatTime } from '../../../lib/format'
+import { usePaged } from '../../../composables/usePaged'
+import { usePost, type Posted } from '../../../composables/usePost'
+import { session } from '../../../stores/session'
+import { toast } from '../../../stores/ui'
 
 const props = defineProps({
-  threadId: { type: String, required: true },
-  floor: { type: Number, required: true },
-  narrative: { type: Boolean, default: false }
+  threadId: { type: Number, required: true },
+  /** 楼层 pid。 */
+  postId: { type: Number, required: true },
+  floor: { type: Number, default: 0 },
+  /** 楼层正文摘要（面板顶部引用）。 */
+  excerpt: { type: String, default: '' },
+  narrative: { type: Boolean, default: false },
+  /** 打开后直接聚焦输入框。 */
+  focus: { type: Boolean, default: false },
+  /** 要高亮 / 滚过去的那条楼中楼（从楼层预览里点进来时）。 */
+  highlightId: { type: Number, default: null },
+  /** 发出一条回复后的回调。 */
+  onPosted: { type: Function as PropType<() => void>, default: null }
 })
-const t = computed(() => thread(props.threadId))
-const f = computed(() => t.value && t.value.floors.find((x) => x.floor === props.floor))
 
-/** Chain of sub-replies connected through replyToId, starting from the anchor floor's replies. */
+/** 回复要带的吧 id / 吧名：楼中楼接口第 1 页会带回。 */
+const forumId = ref(0)
+const forumName = ref('')
+const listEl = ref<HTMLElement | null>(null)
+
+const { items, loading, error, hasMore, loaded, loadMore, reload } = usePaged<CommentPage, Comment, number>({
+  head: () => 1,
+  // isComment=false：pid 是楼层，取这一层的楼中楼
+  fetch: async (page) => {
+    const data = await call(commands.getComments(props.threadId, props.postId, page, false, 'asc'))
+    forumId.value = data.forum.id
+    forumName.value = data.forum.name
+    return data
+  },
+  // 第 1 页服务端回的 current_page 是 0，页码按自己请求的数往后推
+  next: (page, cursor) => (page.page.hasMore ? cursor + 1 : null),
+  items: (page) => page.comments,
+  key: (comment) => comment.id
+})
+
+const state = computed(() => {
+  if (loading.value || !loaded.value) return 'loading'
+  if (error.value) return 'error'
+  return hasMore.value ? 'more' : 'end'
+})
+
+/** 叙事线：只看这条对话（互相回复的部分）；null 表示不过滤。 */
 const chain = computed(() => {
-  const list = f.value ? f.value.subposts : []
-  if (!props.narrative) return list
-  const ids = new Set()
-  for (const s of list) if (s.replyToId) ids.add(s.replyToId)
-  // keep every sub-reply that is part of any reply relation (either side)
-  return list.filter((s) => s.replyToId || ids.has(s.id))
+  if (!props.narrative) return null
+  const replied = new Set(items.value.filter((c) => c.replyToUserId !== 0).map((c) => c.replyToUserId))
+  return new Set(items.value.filter((c) => c.replyToUserId !== 0 || replied.has(c.authorId)).map((c) => c.id))
 })
-const replyingTo = ref(null)
-const text = ref('')
+const shown = computed(() => (chain.value ? items.value.filter((c) => chain.value?.has(c.id)) : items.value))
 
-function reply(s) {
-  replyingTo.value = s
+function name(comment: Comment): string {
+  return comment.author.nickName || comment.author.userName
 }
-function send() {
-  if (!text.value.trim() || !t.value) return
-  addReply(props.threadId, props.floor, text.value, replyingTo.value ? replyingTo.value.author : null)
+
+/** 被回复者的名字；直接回复楼层或认不出来时为空串。 */
+function replyTo(comment: Comment): string {
+  if (comment.replyToUserId === 0) return ''
+  const target = items.value.find((c) => c.author.userId === comment.replyToUserId)?.author
+  return target ? target.nickName || target.userName : ''
+}
+
+function setComment(id: number, patch: Partial<Comment>): void {
+  items.value = items.value.map((comment) => (comment.id === id ? { ...comment, ...patch } : comment))
+}
+
+async function like(comment: Comment) {
+  if (!session.user) {
+    toast('登录后才能点赞', { icon: 'info' })
+    return
+  }
+  const on = !comment.hasAgree
+  // 乐观更新：失败再回滚
+  setComment(comment.id, { hasAgree: on, agree: comment.agree + (on ? 1 : -1) })
+  try {
+    const target: AgreeTarget = { comment: { threadId: props.threadId, postId: comment.id } }
+    const result = await call(commands.agree(target, on ? 'like' : 'undo'))
+    setComment(comment.id, { agree: result.score })
+  } catch (err) {
+    setComment(comment.id, { hasAgree: comment.hasAgree, agree: comment.agree })
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
+/* ---------- 回复 ---------- */
+const replyingTo = ref<Comment | null>(null)
+const text = ref('')
+const composerInput = ref<HTMLInputElement | null>(null)
+const { sending, challenge, send, answer, cancel } = usePost()
+
+onMounted(() => {
+  void reload()
+  if (props.focus) nextTick(() => composerInput.value?.focus())
+})
+
+// 从楼层预览里点了某条楼中楼进来：滚到它并高亮
+watch(loaded, async (done) => {
+  if (!done || props.highlightId === null) return
+  await nextTick()
+  const el = listEl.value?.querySelector<HTMLElement>(`.sr[data-id="${props.highlightId}"]`)
+  if (el) {
+    el.scrollIntoView({ block: 'center' })
+    el.classList.add('is-target')
+  }
+})
+
+function reply(comment: Comment) {
+  replyingTo.value = comment
+  composerInput.value?.focus()
+}
+
+function request(captcha: CaptchaAnswer | null): Promise<PostOutcome> {
+  // 回复某条楼中楼 → 定向回复它；否则是回复这一层（进它的楼中楼）
+  const to = replyingTo.value
+  const target: ReplyTarget = to
+    ? { subPost: { postId: props.postId, subPostId: to.id, replyUserId: to.authorId } }
+    : { floor: { postId: props.postId, replyUserId: null } }
+  return call(
+    commands.addPost(
+      {
+        forumId: forumId.value,
+        forumName: forumName.value,
+        threadId: props.threadId,
+        target,
+        content: text.value.trim()
+      },
+      captcha
+    )
+  )
+}
+
+function finish(outcome: Posted): void {
   text.value = ''
   replyingTo.value = null
+  if (outcome.notice) toast(outcome.notice, { icon: 'info', duration: 4000 })
+  void reload()
+  props.onPosted?.()
+}
+
+async function submit() {
+  if (!text.value.trim() || sending.value) return
+  let outcome: Posted | null
+  try {
+    outcome = await send(request)
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info', duration: 4000 })
+    return
+  }
+  // null：服务端要验证码，输入后重发
+  if (outcome) finish(outcome)
+}
+
+async function onCaptcha(code: string) {
+  try {
+    const outcome = await answer(code)
+    if (outcome) finish(outcome)
+    else toast('验证码不正确，请再试一次', { icon: 'info' })
+  } catch (err) {
+    cancel()
+    toast(errorMessage(err), { icon: 'info', duration: 4000 })
+  }
 }
 </script>
 
 <template>
-  <div v-if="f" class="modal-body">
+  <div class="modal-body">
     <div class="sr-floor">
-      <img class="avatar" :src="f.avatar" alt="" style="width: 32px; height: 32px" />
-      <div class="grow">
-        <b>{{ f.author }}</b>
-        <span class="muted">#{{ f.floor }} · {{ f.time }}</span>
-        <div class="sr-quote">{{ f.text }}</div>
-      </div>
+      <span class="muted">#{{ floor }} · 楼中楼</span>
+      <div class="sr-quote">{{ excerpt }}</div>
     </div>
     <div v-if="narrative" class="sr-note">
       <Icon name="spark" :size="14" />已聚焦这条对话叙事线（高亮为互相回复的部分）
     </div>
 
-    <div class="sr-list">
-      <div v-for="s in chain" :key="s.id" class="sr" :class="{ 'is-chain': narrative && s.replyToId }">
-        <img class="avatar" :src="s.avatar" alt="" style="width: 26px; height: 26px" />
+    <div ref="listEl" class="sr-list">
+      <div
+        v-for="c in shown"
+        :key="c.id"
+        class="sr"
+        :data-id="c.id"
+        :class="{ 'is-chain': narrative && c.replyToUserId !== 0 }"
+      >
+        <img class="avatar" :src="avatarUrl(c.author.portrait)" alt="" style="width: 26px; height: 26px" />
         <div class="grow">
           <div class="sr-head">
-            <b :class="{ op: s.isOp }">{{ s.author }}</b>
-            <span v-if="s.isOp" class="badge badge-op">楼主</span>
-            <span class="muted">{{ s.time }}</span>
-            <button class="sr-reply" type="button" @click="reply(s)">回复</button>
+            <b :class="{ op: c.isThreadAuthor }">{{ name(c) }}</b>
+            <LevelBadge :level="c.author.level" :show-title="false" />
+            <span v-if="c.isThreadAuthor" class="badge badge-op">楼主</span>
+            <span class="muted">{{ formatTime(c.createTime) }}</span>
+            <button class="sr-reply" type="button" @click="reply(c)">回复</button>
           </div>
-          <div v-if="s.replyToAuthor" class="sr-to">
-            回复 <b>{{ s.replyToAuthor }}</b>
+          <div v-if="replyTo(c)" class="sr-to">
+            回复 <b>{{ replyTo(c) }}</b>
           </div>
-          <div class="sr-text selectable">{{ s.text }}</div>
+          <RichContent class="sr-text" :contents="c.contents" />
+          <button class="sr-like" :class="{ 'is-on': c.hasAgree }" type="button" @click="like(c)">
+            <Icon :name="c.hasAgree ? 'thumbFilled' : 'thumb'" :size="13" /><span class="num">{{
+              formatCount(c.agree)
+            }}</span>
+          </button>
         </div>
       </div>
-      <div v-if="!chain.length" class="empty" style="padding: 24px">还没有楼中楼回复</div>
+
+      <LoadMore v-if="shown.length" :state="state" @more="loadMore" @retry="loadMore">
+        <template #error>{{ error }}</template>
+      </LoadMore>
+      <div v-else-if="state === 'loading'" class="sr-state"><span class="spinner"></span>加载中…</div>
+      <div v-else-if="state === 'error'" class="sr-state">
+        {{ error }}
+        <button class="btn btn-ghost btn-xs" type="button" @click="loadMore">重试</button>
+      </div>
+      <div v-else class="sr-state">还没有楼中楼回复</div>
     </div>
 
-    <div v-if="settings.enableReply" class="sr-composer">
+    <div v-if="session.user" class="sr-composer">
       <div v-if="replyingTo" class="sr-to-tag">
-        回复 <b>{{ replyingTo.author }}</b><button
-          class="icon-btn icon-btn-sm"
-          type="button"
-          @click="replyingTo = null"
-        >
+        回复 <b>{{ name(replyingTo) }}</b>
+        <button class="icon-btn icon-btn-sm" type="button" @click="replyingTo = null">
           <Icon name="closeSm" :size="12" />
         </button>
       </div>
       <div class="input">
-        <input v-model="text" placeholder="写下你的回复…" @keydown.enter="send" />
-        <button class="btn btn-primary btn-sm" type="button" :disabled="!text.trim()" @click="send">
+        <input ref="composerInput" v-model="text" placeholder="写下你的回复…" @keydown.enter="submit" />
+        <button class="btn btn-primary btn-sm" type="button" :disabled="!text.trim() || sending" @click="submit">
           <Icon name="send" :size="14" />回复
         </button>
       </div>
+      <CaptchaChallenge v-if="challenge" :challenge="challenge" @submit="onCaptcha" @cancel="cancel" />
     </div>
+    <div v-else class="sr-guest">登录后才能回复</div>
   </div>
 </template>
 
 <style scoped>
 .sr-floor {
-  display: flex;
-  gap: 10px;
   padding: 10px 12px;
   border-radius: var(--radius-md);
   background: var(--bg-sunken);
@@ -108,7 +272,6 @@ function send() {
 .muted {
   color: var(--text-3);
   font-size: var(--fs-xs);
-  margin-left: 6px;
 }
 .grow {
   flex: 1;
@@ -142,6 +305,9 @@ function send() {
 .sr.is-chain {
   background: var(--accent-soft);
 }
+.sr.is-target {
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
 .sr-head {
   display: flex;
   align-items: center;
@@ -173,11 +339,34 @@ function send() {
   line-height: 1.6;
   margin-top: 2px;
 }
+.sr-like {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.sr-like.is-on {
+  color: var(--accent);
+}
+.sr-state {
+  padding: 18px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
 .sr-composer {
   margin-top: 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.sr-guest {
+  margin-top: 10px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }
 .sr-to-tag {
   display: inline-flex;

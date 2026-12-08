@@ -1,66 +1,74 @@
-<script setup>
-import { computed } from 'vue'
-import LevelBadge from '../../components/ui/LevelBadge.vue'
-import { forumState, signForum } from '../../stores/content.js'
+<script setup lang="ts">
+import { computed, type PropType } from 'vue'
+import { formatCount } from '../../lib/format'
+import { isSigned, isSigning, levelOf, signOne } from '../../stores/library'
+import { session } from '../../stores/session'
+import { openModal, toast } from '../../stores/ui'
+import { errorMessage } from '../../lib/api'
+import type { ForumDetail } from '../../bindings'
 
-const props = defineProps({ forum: { type: Object, required: true } })
-const st = computed(() => forumState(props.forum.id))
+const props = defineProps({ forum: { type: Object as PropType<ForumDetail>, required: true } })
+
+/** 本吧等级随「今日签到状态」下发（关注了的吧才有）。 */
+const level = computed(() => levelOf(props.forum.fid))
+const signed = computed(() => isSigned(props.forum.fid))
+const signing = computed(() => isSigning(props.forum.fid))
+
+async function sign() {
+  if (!session.user) {
+    openModal('login')
+    return
+  }
+  try {
+    await signOne(props.forum.fid, props.forum.fname)
+    toast(`${props.forum.fname} 签到成功`, { icon: 'signIn' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
 </script>
 
 <template>
   <section class="rp">
-    <div class="rp-title"><span>我的吧等级</span><LevelBadge :level="forum.level" :title="forum.title" /></div>
-    <div class="xp"><i :style="{ width: (forum.xp / forum.xpMax) * 100 + '%' }" /></div>
-    <div class="xp-text num">{{ forum.xp }} / {{ forum.xpMax }} 经验</div>
+    <div class="rp-title"><span>我的吧等级</span></div>
     <div class="rows">
       <div class="row">
-        <span>本吧等级</span><b class="num">Lv{{ forum.level }}</b>
+        <span>本吧等级</span>
+        <button v-if="!session.user" class="link" type="button" @click="openModal('login')">登录后查看</button>
+        <b v-else class="num">{{ level ? `Lv${level}` : '关注后可查看' }}</b>
       </div>
       <div class="row">
-        <span>连续签到</span><b class="num">{{ st.signed ? '8 天' : '7 天' }}</b>
+        <span>所属分类</span><b>{{ forum.category || '—' }}</b>
       </div>
       <div class="row">
-        <span>本吧帖子</span><b class="num">{{ forum.postTotal }}</b>
+        <span>本吧帖子</span><b class="num">{{ formatCount(forum.postNum) }}</b>
+      </div>
+      <div class="row">
+        <span>吧成员</span><b class="num">{{ formatCount(forum.memberNum) }}</b>
       </div>
     </div>
     <button
       class="btn btn-sm sign"
-      :class="st.signed && 'btn-success'"
+      :class="{ 'btn-success': signed }"
       type="button"
-      :disabled="st.signed || st.signing"
-      @click="signForum(forum.id)"
+      :disabled="signed || signing"
+      @click="sign"
     >
-      {{ st.signed ? '今日已签到' : '签到 +8 经验' }}
+      {{ signed ? '今日已签到' : '签到' }}
     </button>
   </section>
 </template>
 
 <style scoped>
-.xp {
-  margin: 8px 0 4px;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--bg-subtle);
-  overflow: hidden;
-}
-.xp i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  border-radius: 3px;
-}
-.xp-text {
-  font-size: var(--fs-2xs);
-  color: var(--text-3);
-}
 .rows {
-  margin: 10px 0;
+  margin: 4px 0 10px;
   display: flex;
   flex-direction: column;
 }
 .row {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   padding: 5px 0;
   font-size: var(--fs-xs);
   color: var(--text-3);
@@ -68,6 +76,10 @@ const st = computed(() => forumState(props.forum.id))
 .row b {
   color: var(--text-1);
   font-weight: 600;
+}
+.link {
+  font-size: var(--fs-xs);
+  color: var(--accent);
 }
 .sign {
   width: 100%;

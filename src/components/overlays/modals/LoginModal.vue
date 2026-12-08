@@ -1,111 +1,211 @@
-<script setup>
-import { ref, computed, watch } from 'vue'
+<script setup lang="ts">
+/* 登录弹窗：扫码登录、浏览器登录、BDUSS 三种方式。
+ *
+ * 扫码：qrLoginStart 拿二维码 → qrLoginPoll 长轮询（同一时间只发一个）→ 手机确认后 qrLoginFinish。
+ * 浏览器登录：browserLoginOpen 打开独立的登录窗口，结果经三个原生事件回来；
+ *   页面停在登录页没自动完成时，用户可以点「我已完成登录」手动收尾（browserLoginFinish）。 */
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import Icon from '../../ui/Icon.vue'
 import SegmentedControl from '../../ui/SegmentedControl.vue'
-import { ui, closeModal, toast } from '../../../stores/ui'
-import { CURRENT_USER } from '../../../lib/data.js'
+import { closeModal, toast } from '../../../stores/ui'
+import { adoptLogin, loginWithBduss } from '../../../stores/session'
+import { call, errorMessage } from '../../../lib/api'
+import { commands, type LoginOutcome } from '../../../bindings'
 import { BRAND } from '../../../lib/brand.js'
 
-const method = ref('qr') // qr | password | bduss
+type Method = 'qr' | 'browser' | 'bduss'
+
+const method = ref<Method>('qr')
 const methods = [
   { value: 'qr', label: '扫码登录' },
-  { value: 'password', label: '账号登录' },
+  { value: 'browser', label: '浏览器登录' },
   { value: 'bduss', label: 'BDUSS' }
 ]
 const agreed = ref(false)
 const busy = ref(false)
-const qrStage = ref('waiting') // waiting | scanned
 
-/* ---------- 模拟二维码与验证码：固定算法生成的图案，仅用于原型 ---------- */
-const seed = ref(7)
-const SIZE = 25
-const qrRects = computed(() => {
-  let s = seed.value * 9301 + 49297
-  const rnd = () => {
-    s = (s * 9301 + 49297) % 233280
-    return s / 233280
-  }
-  const on = []
-  const isFinder = (x, y) => (x < 8 && y < 8) || (x >= SIZE - 8 && y < 8) || (x < 8 && y >= SIZE - 8)
-  const isLogo = (x, y) => Math.abs(x - 12) <= 2 && Math.abs(y - 12) <= 2
-  for (let y = 0; y < SIZE; y++) {
-    for (let x = 0; x < SIZE; x++) {
-      if (isFinder(x, y) || isLogo(x, y)) continue
-      if (rnd() < 0.46) on.push([x, y])
-    }
-  }
-  // three finder patterns
-  for (const [ox, oy] of [
-    [0, 0],
-    [SIZE - 7, 0],
-    [0, SIZE - 7]
-  ]) {
-    for (let i = 0; i < 7; i++) {
-      for (let j = 0; j < 7; j++) {
-        const edge = i === 0 || i === 6 || j === 0 || j === 6
-        const core = i >= 2 && i <= 4 && j >= 2 && j <= 4
-        if (edge || core) on.push([ox + j, oy + i])
-      }
-    }
-  }
-  return on
-})
-const CAPTCHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-const tilts = [-9, 7, -5, 11]
-const captchaChars = computed(() =>
-  Array.from({ length: 4 }, (_, i) => CAPTCHA[(seed.value * 7 + i * 13 + 5) % CAPTCHA.length])
-)
-
-watch(method, () => {
-  qrStage.value = 'waiting'
-})
-
-/* ---------- 表单 ---------- */
-const username = ref('')
-const password = ref('')
-const showPwd = ref(false)
-const captcha = ref('')
-const bduss = ref('')
-
-function needAgree() {
+function needAgree(): boolean {
   if (agreed.value) return true
   toast('请先阅读并同意用户协议和隐私政策', { icon: 'info' })
   return false
 }
 
-/** 登录成功（原型：直接回到已登录状态） */
-function finish() {
+function finish(user: { name: string }): void {
   busy.value = false
-  ui.loggedOut = false
+  stopAll()
   closeModal()
-  toast(`登录成功，欢迎回来，${CURRENT_USER.name}`, { icon: 'checkCircle' })
+  toast(`登录成功，欢迎回来，${user.name}`, { icon: 'checkCircle' })
 }
 
-function submit() {
+function fail(err: unknown): void {
+  busy.value = false
+  toast(errorMessage(err), { icon: 'info', duration: 4000 })
+}
+
+/* ---------- 扫码登录 ---------- */
+const qrImage = ref('')
+const qrStage = ref<'loading' | 'waiting' | 'scanned' | 'expired'>('loading')
+let pollTimer = 0
+let expireTimer = 0
+let pollIntervalMs = 2000
+// 弹窗关掉 / 重新取码之后，旧轮询的结果不再作数
+let qrRun = 0
+
+function pngDataUrl(bytes: number[]): string {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.slice(i, i + chunk))
+  return `data:image/png;base64,${btoa(binary)}`
+}
+
+function stopQr(): void {
+  qrRun += 1
+  clearTimeout(pollTimer)
+  clearTimeout(expireTimer)
+}
+
+async function startQr(): Promise<void> {
+  if (!needAgree()) return
+  stopQr()
+  const run = qrRun
+  qrStage.value = 'loading'
+  try {
+    const view = await call(commands.qrLoginStart())
+    if (run !== qrRun) return
+    qrImage.value = pngDataUrl(view.imagePng)
+    pollIntervalMs = view.pollIntervalMs
+    qrStage.value = 'waiting'
+    // 服务端给了有效期：到点还没扫就算失效
+    expireTimer = window.setTimeout(() => {
+      if (run === qrRun && qrStage.value === 'waiting') {
+        stopQr()
+        qrStage.value = 'expired'
+      }
+    }, view.validSecs * 1000)
+    await poll(run)
+  } catch (err) {
+    if (run === qrRun) fail(err)
+  }
+}
+
+async function poll(run: number): Promise<void> {
+  try {
+    const status = await call(commands.qrLoginPoll())
+    if (run !== qrRun) return
+    if (status === 'confirmed') {
+      busy.value = true
+      finish(adoptLogin(await call(commands.qrLoginFinish())))
+      return
+    }
+    if (status === 'expired') {
+      qrStage.value = 'expired'
+      return
+    }
+    qrStage.value = status
+    pollTimer = window.setTimeout(() => void poll(run), pollIntervalMs)
+  } catch (err) {
+    if (run === qrRun) fail(err)
+  }
+}
+
+/* ---------- 浏览器登录 ---------- */
+const browserStage = ref<'idle' | 'opened'>('idle')
+let browserActive = false
+let unlisteners: UnlistenFn[] = []
+
+async function listenBrowser(): Promise<void> {
+  if (unlisteners.length) return
+  unlisteners = [
+    await listen<LoginOutcome>('browser-login-cookies', (event) => finish(adoptLogin(event.payload))),
+    await listen<string>('browser-login-error', (event) =>
+      toast(`登录没成功：${event.payload}`, { icon: 'info', duration: 4000 })
+    ),
+    await listen<null>('browser-login-window-closed', () => {
+      browserActive = false
+      browserStage.value = 'idle'
+    })
+  ]
+}
+
+async function openBrowser(): Promise<void> {
   if (busy.value || !needAgree()) return
-  if (method.value === 'password' && !username.value.trim()) {
-    toast('请输入账号', { icon: 'info' })
+  busy.value = true
+  try {
+    await listenBrowser()
+    await call(commands.browserLoginOpen())
+    browserActive = true
+    browserStage.value = 'opened'
+  } catch (err) {
+    fail(err)
     return
   }
-  if (method.value === 'password' && !password.value) {
-    toast('请输入密码', { icon: 'info' })
+  busy.value = false
+}
+
+/** 用户确认已在登录窗口完成登录：读 cookie 收尾，成功时后端会再发登录成功事件。 */
+async function finishBrowser(): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await call(commands.browserLoginFinish())
+  } catch (err) {
+    fail(err)
     return
   }
-  if (method.value === 'bduss' && !bduss.value.trim()) {
+  busy.value = false
+}
+
+/* ---------- BDUSS ---------- */
+const bduss = ref('')
+
+async function submitBduss(): Promise<void> {
+  if (busy.value || !needAgree()) return
+  const value = bduss.value.trim()
+  if (!value) {
     toast('请粘贴 BDUSS', { icon: 'info' })
     return
   }
   busy.value = true
-  setTimeout(finish, 900)
+  try {
+    finish(await loginWithBduss(value))
+  } catch (err) {
+    fail(err)
+    return
+  }
+  // 凭据不留在前端内存里
+  bduss.value = ''
 }
 
-/** 扫码登录在原型里没法真扫：点一下模拟“手机已扫码并确认” */
-function simulateScan() {
-  if (busy.value || qrStage.value !== 'waiting' || !needAgree()) return
-  qrStage.value = 'scanned'
-  busy.value = true
-  setTimeout(finish, 1100)
+/* ---------- 生命周期 ---------- */
+function stopAll(): void {
+  stopQr()
+  if (browserActive) {
+    browserActive = false
+    void call(commands.browserLoginCancel()).catch(() => undefined)
+  }
 }
+
+// 打开弹窗默认停在扫码页：同意协议后自动取码；没同意时先勾协议
+watch(
+  [method, agreed],
+  ([current, ok]) => {
+    if (current === 'qr' && ok && !qrImage.value) void startQr()
+  },
+  { immediate: true }
+)
+
+onMounted(() => {
+  if (isTauri()) void listenBrowser().catch(() => undefined)
+})
+onBeforeUnmount(() => {
+  stopAll()
+  // 扫码登录的轮询状态留在 Rust 侧：关窗时作废
+  if (isTauri()) void call(commands.qrLoginCancel()).catch(() => undefined)
+  for (const unlisten of unlisteners) unlisten()
+  unlisteners = []
+})
 </script>
 
 <template>
@@ -123,71 +223,47 @@ function simulateScan() {
     <!-- 扫码登录 -->
     <div v-if="method === 'qr'" class="login-pane">
       <div class="qr-box" :class="{ 'is-scanned': qrStage === 'scanned' }">
-        <svg class="qr" viewBox="0 0 25 25" shape-rendering="crispEdges" role="img" aria-label="登录二维码">
-          <rect v-for="([x, y], i) in qrRects" :key="i" class="qr-m" :x="x" :y="y" width="1" height="1" />
-        </svg>
-        <span class="qr-logo"><Icon name="brandChat" :size="14" /></span>
-        <Transition name="fade">
-          <div v-if="qrStage === 'scanned'" class="qr-done">
-            <Icon name="checkCircle" :size="30" /><span>扫描成功</span>
-          </div>
-        </Transition>
+        <img v-if="qrImage" class="qr" :src="qrImage" alt="登录二维码" />
+        <span v-if="qrImage" class="qr-logo"><Icon name="brandChat" :size="14" /></span>
+        <div v-if="qrStage === 'loading'" class="qr-state"><span class="spinner"></span></div>
+        <div v-else-if="qrStage === 'scanned'" class="qr-state qr-done">
+          <Icon name="checkCircle" :size="30" /><span>扫描成功，请在手机上确认</span>
+        </div>
+        <div v-else-if="qrStage === 'expired'" class="qr-state">
+          <Icon name="info" :size="26" /><span>二维码已失效</span>
+        </div>
       </div>
       <p class="login-tip"><Icon name="qrCode" :size="16" />打开百度 App，依次点「我的 → 扫一扫」</p>
       <div class="login-links">
-        <button type="button" class="link" @click="seed++">刷新二维码</button>
-        <button type="button" class="link" @click="simulateScan">演示：模拟手机扫码</button>
+        <button type="button" class="link" @click="startQr">刷新二维码</button>
       </div>
     </div>
 
-    <!-- 账号登录 -->
-    <form v-else-if="method === 'password'" class="login-pane login-form" @submit.prevent="submit()">
-      <label class="input">
-        <Icon name="user" :size="16" />
-        <input v-model="username" placeholder="用户名 / 手机号" autocomplete="username" spellcheck="false" />
-      </label>
-      <label class="input">
-        <Icon name="lock" :size="16" />
-        <input
-          v-model="password"
-          :type="showPwd ? 'text' : 'password'"
-          placeholder="密码"
-          autocomplete="current-password"
-        />
-        <button
-          class="input-suffix"
-          type="button"
-          :title="showPwd ? '隐藏密码' : '显示密码'"
-          @click.prevent="showPwd = !showPwd"
-        >
-          <Icon :name="showPwd ? 'eyeOff' : 'eye'" :size="16" />
-        </button>
-      </label>
-      <div class="login-captcha">
-        <label class="input grow">
-          <Icon name="shieldCheck" :size="16" />
-          <input v-model="captcha" placeholder="验证码" maxlength="4" autocomplete="off" spellcheck="false" />
-        </label>
-        <button class="captcha" type="button" title="看不清？换一张" @click="seed++">
-          <i
-            v-for="(c, i) in captchaChars"
-            :key="seed + '-' + i"
-            :style="{ transform: 'rotate(' + tilts[i] + 'deg)' }"
-            >{{ c }}</i
-          >
-        </button>
-      </div>
-      <button class="btn btn-primary login-submit" type="submit" :disabled="busy">
-        <span v-if="busy" class="btn-spinner" />{{ busy ? '登录中…' : '登录' }}
+    <!-- 浏览器登录 -->
+    <div v-else-if="method === 'browser'" class="login-pane browser-pane">
+      <p class="login-desc">
+        会打开一个独立的登录窗口（百度账号的官方登录页），可以用账号密码、短信或第三方方式登录。
+        登录成功并回到贴吧后，这里会自动完成。
+      </p>
+      <button
+        v-if="browserStage !== 'opened'"
+        class="btn btn-primary login-submit"
+        type="button"
+        :disabled="busy"
+        @click="openBrowser"
+      >
+        <span v-if="busy" class="btn-spinner" />打开登录窗口
       </button>
-      <div class="login-links">
-        <button type="button" class="link">忘记密码</button>
-        <button type="button" class="link">注册账号</button>
-      </div>
-    </form>
+      <template v-else>
+        <p class="login-desc">登录窗口已经打开。在那里完成登录后如果这里一直没反应，点下面这个按钮。</p>
+        <button class="btn btn-primary login-submit" type="button" :disabled="busy" @click="finishBrowser">
+          <span v-if="busy" class="btn-spinner" />我已完成登录
+        </button>
+      </template>
+    </div>
 
     <!-- BDUSS -->
-    <form v-else class="login-pane login-form" @submit.prevent="submit()">
+    <form v-else class="login-pane login-form" @submit.prevent="submitBduss">
       <label class="input">
         <Icon name="key" :size="16" />
         <input v-model="bduss" placeholder="粘贴 BDUSS" autocomplete="off" spellcheck="false" />
@@ -197,7 +273,7 @@ function simulateScan() {
         的值。第三方客户端常用这种方式登录，凭据只保存在本机。
       </p>
       <button class="btn btn-primary login-submit" type="submit" :disabled="busy">
-        <span v-if="busy" class="btn-spinner" />{{ busy ? '登录中…' : '登录' }}
+        <span v-if="busy" class="btn-spinner" />登录
       </button>
     </form>
 
@@ -263,13 +339,10 @@ function simulateScan() {
   display: block;
   width: 100%;
   height: 100%;
-  color: var(--text-1);
+  image-rendering: pixelated;
   transition:
     filter var(--dur-2),
     opacity var(--dur-2);
-}
-.qr-m {
-  fill: currentColor;
 }
 .is-scanned .qr {
   filter: blur(2px);
@@ -288,18 +361,27 @@ function simulateScan() {
   background: var(--bg-surface);
   color: var(--accent);
   box-shadow: 0 0 0 1px var(--stroke);
+  pointer-events: none;
 }
-.qr-done {
+.qr-state {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  text-align: center;
   font-size: var(--fs-sm);
   font-weight: 600;
+  color: var(--text-2);
+}
+.qr-done {
   color: var(--success);
+  background: transparent;
 }
 .login-tip {
   display: flex;
@@ -315,6 +397,16 @@ function simulateScan() {
   text-align: left;
   line-height: 1.6;
 }
+.login-desc {
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.browser-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .login-links {
   display: flex;
   justify-content: center;
@@ -329,7 +421,7 @@ function simulateScan() {
   color: var(--accent);
 }
 
-/* 账号 / BDUSS */
+/* BDUSS */
 .login-form {
   display: flex;
   flex-direction: column;
@@ -341,35 +433,6 @@ function simulateScan() {
 }
 .login-form .input input {
   font-size: var(--fs-md);
-}
-.input-suffix {
-  display: grid;
-  place-items: center;
-  color: var(--text-3);
-}
-.input-suffix:hover {
-  color: var(--text-1);
-}
-.login-captcha {
-  display: flex;
-  gap: 10px;
-}
-.captcha {
-  width: 96px;
-  height: 36px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-sunken);
-  box-shadow: inset 0 0 0 1px var(--stroke);
-  font-size: 16px;
-  font-weight: 700;
-  font-style: italic;
-  color: var(--text-2);
-  user-select: none;
 }
 .login-submit {
   margin-top: 4px;

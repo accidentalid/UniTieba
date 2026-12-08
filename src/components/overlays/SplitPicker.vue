@@ -11,7 +11,7 @@ import {
   swapPanes,
   resetRatio,
   closeSplit
-} from '../../stores/workspace.js'
+} from '../../stores/workspace.ts'
 import { closePopover } from '../../stores/ui'
 
 function pick(id) {

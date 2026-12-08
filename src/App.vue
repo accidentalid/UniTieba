@@ -19,12 +19,18 @@ import {
   toggleSplit,
   activateTab,
   tabsIn
-} from './stores/workspace.js'
+} from './stores/workspace.ts'
 import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
 import { navOpen, toggleNav } from './stores/settings.js'
+import { refreshUser } from './stores/session'
 
 const frame = ref<HTMLElement | null>(null)
 let frameObserver: ResizeObserver | null = null
+
+onMounted(() => {
+  // 启动时向后端确认当前账号（登录态相关的列表会跟着 session 变化自动加载）
+  void refreshUser()
+})
 
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement | null
@@ -96,7 +102,11 @@ function onCtxMenu(e: MouseEvent) {
   if (!el || !el.dataset.ctx) return
   // data-ctx-from tells the menu where the item was invoked (e.g. the nav rail adds "从侧栏移除")
   // data-ctx 只由本仓模板写成 'forum' / 'thread'（'tab' 走 openCtx 直调），这里收窄为联合类型
-  openCtx(el.dataset.ctx as CtxKind, e, { id: el.dataset.id, from: el.dataset.ctxFrom || undefined })
+  openCtx(el.dataset.ctx as CtxKind, e, {
+    id: el.dataset.id,
+    title: el.dataset.title || undefined,
+    from: el.dataset.ctxFrom || undefined
+  })
 }
 
 onMounted(() => {

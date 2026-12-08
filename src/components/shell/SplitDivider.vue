@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import Icon from '../ui/Icon.vue'
-import { setRatio, resetRatio, swapPanes, closeSplit } from '../../stores/workspace.js'
+import { setRatio, resetRatio, swapPanes, closeSplit } from '../../stores/workspace.ts'
 
 const el = ref(null)
 const dragging = ref(false)

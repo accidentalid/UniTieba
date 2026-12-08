@@ -1,7 +1,7 @@
-<script setup>
-import { ref, computed, watch, nextTick } from 'vue'
+<script setup lang="ts">
+import { ref, computed, watch, nextTick, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
-import LevelBadge from '../ui/LevelBadge.vue'
+import type { FloorNavForum, FloorNavItem } from '../../lib/models'
 
 /* Neotieba-style floor navigator, pinned to the right edge of the pane.
    · idle: a column of hairline dashes, one per floor, laid out like a minimap
@@ -9,17 +9,25 @@ import LevelBadge from '../ui/LevelBadge.vue'
    · hover: a pop-out panel listing the floors around the cursor
      (avatar · N 楼 · excerpt). The current floor is emphasised, the row under
      the pointer is highlighted, clicking a row jumps to that floor. */
+
+interface Geo {
+  tops: Record<string, number>
+  contentH: number
+  viewH: number
+}
+
 const props = defineProps({
-  items: { type: Array, default: () => [] }, // the rendered floors in document order: { key, floor, mine, author, avatar, isOp, text }
-  geo: { type: Object, default: () => ({ tops: {}, contentH: 0, viewH: 0 }) }, // measured by the thread view
+  items: { type: Array as PropType<FloorNavItem[]>, default: () => [] },
+  geo: { type: Object as PropType<Geo>, default: () => ({ tops: {}, contentH: 0, viewH: 0 }) }, // measured by the thread view
   current: { type: String, default: '' }, // key of the floor currently in view
-  forum: { type: Object, default: null },
-  total: { type: Number, default: 0 } // replies the thread claims to have → page indicator
+  forum: { type: Object as PropType<FloorNavForum | null>, default: null },
+  total: { type: Number, default: 0 }, // replies the thread claims to have → page indicator
+  pageSize: { type: Number, default: 30 } // same page size the thread view fetches with
 })
-const emit = defineEmits(['jump', 'top'])
-const opOnly = defineModel('opOnly', { type: Boolean })
-const reverse = defineModel('reverse', { type: Boolean })
-const noImg = defineModel('noImg', { type: Boolean })
+const emit = defineEmits<{ jump: [item: FloorNavItem]; top: [] }>()
+const opOnly = defineModel<boolean>('opOnly')
+const reverse = defineModel<boolean>('reverse')
+const noImg = defineModel<boolean>('noImg')
 
 /* geometry, in px */
 const TOP = 64 // keep clear of the sticky tool bar
@@ -27,10 +35,9 @@ const BOTTOM = 24
 const MIN_GAP = 7 // dashes thinner than this get dropped (the current floor is always kept)
 const WIN = 10 // rows in the pop-out list
 const ROW = 30
-const PAGE_SIZE = 20
 
 const rulerH = computed(() => Math.max(0, (props.geo.viewH || 0) - TOP - BOTTOM))
-const yOf = (key) => TOP + ((props.geo.tops[key] || 0) / Math.max(1, props.geo.contentH)) * rulerH.value
+const yOf = (key: string): number => TOP + ((props.geo.tops[key] || 0) / Math.max(1, props.geo.contentH)) * rulerH.value
 
 const dashes = computed(() => {
   const list = props.items
@@ -42,9 +49,9 @@ const dashes = computed(() => {
 const open = ref(false)
 const hoverKey = ref('')
 const cursorY = ref(0)
-const panelEl = ref(null)
+const panelEl = ref<HTMLElement | null>(null)
 const panelH = ref(0)
-let closeTimer = 0
+let closeTimer: ReturnType<typeof setTimeout> | undefined
 
 const hoverIdx = computed(() =>
   Math.max(
@@ -69,9 +76,9 @@ watch([open, rows], () => {
   })
 })
 
-function keyAtY(y) {
+function keyAtY(y: number): string {
   const target = ((y - TOP) / Math.max(1, rulerH.value)) * props.geo.contentH
-  let best = props.items[0]
+  let best: FloorNavItem | undefined
   let bestD = Infinity
   for (const it of props.items) {
     const d = Math.abs((props.geo.tops[it.key] || 0) - target)
@@ -80,10 +87,10 @@ function keyAtY(y) {
       best = it
     }
   }
-  return best ? best.key : ''
+  return best?.key ?? ''
 }
 
-function onOver() {
+function onOver(): void {
   clearTimeout(closeTimer)
   if (!open.value) {
     open.value = true
@@ -93,33 +100,32 @@ function onOver() {
     }
   }
 }
-function onOut(e) {
+function onOut(e: MouseEvent): void {
   // only leave when the pointer actually exits the navigator (ruler + panel)
-  if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return
+  const current = e.currentTarget as HTMLElement | null
+  if (e.relatedTarget instanceof Node && current?.contains(e.relatedTarget)) return
   clearTimeout(closeTimer)
   closeTimer = setTimeout(() => {
     open.value = false
   }, 140)
 }
-function onMove(e) {
+function onMove(e: MouseEvent): void {
   // only the ruler drives the position; inside the panel the rows highlight themselves
-  if (!e.target.closest('.fnav-zone')) return
-  const y = e.clientY - e.currentTarget.getBoundingClientRect().top
+  const target = e.target as Element | null
+  if (!target?.closest('.fnav-zone')) return
+  const y = e.clientY - (e.currentTarget as HTMLElement).getBoundingClientRect().top
   cursorY.value = y
   const k = keyAtY(y)
   if (k) hoverKey.value = k
 }
 
-const curItem = computed(() => props.items.find((it) => it.key === props.current) || null)
+const curItem = computed(() => props.items.find((it) => it.key === props.current) ?? null)
 const curLabel = computed(() => (curItem.value ? (curItem.value.mine ? '新楼' : `${curItem.value.floor} 楼`) : '—'))
-const pages = computed(() => Math.max(1, Math.ceil(props.total / PAGE_SIZE)))
+const pages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)))
 const page = computed(() =>
-  Math.min(
-    pages.value,
-    Math.max(1, Math.ceil((curItem.value && curItem.value.floor ? curItem.value.floor : 1) / PAGE_SIZE))
-  )
+  Math.min(pages.value, Math.max(1, Math.ceil((curItem.value ? curItem.value.floor : 1) / props.pageSize)))
 )
-const excerpt = (text) =>
+const excerpt = (text: string): string =>
   String(text || '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -190,9 +196,9 @@ const excerpt = (text) =>
         </div>
 
         <div v-if="forum" class="fnav-me">
-          <LevelBadge :level="forum.level" :title="forum.title" />
-          <div class="xp"><i :style="{ width: (forum.xp / forum.xpMax) * 100 + '%' }" /></div>
-          <span class="xp-text num">{{ forum.xp }} / {{ forum.xpMax }}</span>
+          <img v-if="forum.avatar" class="avatar" :src="forum.avatar" alt="" />
+          <span class="fnav-forum">{{ forum.name }}</span>
+          <span v-if="forum.level !== null" class="num">Lv{{ forum.level }}</span>
         </div>
       </div>
     </Transition>
@@ -329,22 +335,18 @@ const excerpt = (text) =>
   padding: 6px 8px 4px;
   border-top: 1px solid var(--stroke);
 }
-.xp {
+.fnav-me .avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+.fnav-forum {
   flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--bg-subtle);
+  min-width: 0;
   overflow: hidden;
-}
-.xp i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  border-radius: 2px;
-}
-.xp-text {
-  font-size: var(--fs-2xs);
-  color: var(--text-3);
+  text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 </style>

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
-import { navigate, openThread } from '../stores/workspace.js'
+import { navigate, openThread } from '../stores/workspace.ts'
 import {
   content,
   favorites,

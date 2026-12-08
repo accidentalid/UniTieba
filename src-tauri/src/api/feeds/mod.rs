@@ -104,19 +104,6 @@ pub struct FeedPage {
 fn feed_thread_from_pb(thread: &tb::ThreadInfo) -> FeedThread {
     let author = thread.author.as_ref();
     let forum = thread.forum_info.as_ref();
-    // 缩略图：图片帖取 media 里的图；一张图都没有时（视频帖）用视频封面兜底
-    let mut thumbnails: Vec<String> = thread
-        .media
-        .iter()
-        .map(pick_thumbnail)
-        .filter(|url| !url.is_empty())
-        .collect();
-    if thumbnails.is_empty()
-        && let Some(video) = thread.video_info.as_ref()
-        && !video.thumbnail_url.is_empty()
-    {
-        thumbnails.push(video.thumbnail_url.clone());
-    }
     FeedThread {
         // 信息流里 thread_id 才是帖子 id（多数时候与 id 相同）
         id: if thread.thread_id != 0 {
@@ -130,8 +117,8 @@ fn feed_thread_from_pb(thread: &tb::ThreadInfo) -> FeedThread {
         } else {
             thread.title.clone()
         },
-        summary: first_post_text(thread),
-        thumbnails,
+        summary: summary_of(thread),
+        thumbnails: thumbnails_of(thread),
         forum: FeedForum {
             id: forum.map_or(thread.fid, |forum| {
                 if forum.id != 0 { forum.id } else { thread.fid }
@@ -161,6 +148,24 @@ fn feed_thread_from_pb(thread: &tb::ThreadInfo) -> FeedThread {
     }
 }
 
+/// 帖子卡片的缩略图：图片帖取 media 里的图；一张图都没有时（视频帖）用视频封面兜底。
+/// 信息流与吧内帖子列表共用。
+pub(crate) fn thumbnails_of(thread: &tb::ThreadInfo) -> Vec<String> {
+    let mut thumbnails: Vec<String> = thread
+        .media
+        .iter()
+        .map(pick_thumbnail)
+        .filter(|url| !url.is_empty())
+        .collect();
+    if thumbnails.is_empty()
+        && let Some(video) = thread.video_info.as_ref()
+        && !video.thumbnail_url.is_empty()
+    {
+        thumbnails.push(video.thumbnail_url.clone());
+    }
+    thumbnails
+}
+
 /// 图片的缩略图地址：优先中图，没有时用小图。
 fn pick_thumbnail(media: &tb::Media) -> String {
     if media.big_pic.is_empty() {
@@ -179,10 +184,14 @@ fn display_name(user: &tb::User) -> String {
     }
 }
 
-/// 首楼文本（帖子没有标题时它就是标题的兜底）。
-/// 复用帖子内容解析：表情、图片等非文本碎片不计入，避免摘要里混进 `image_emoticon…` 代码。
-fn first_post_text(thread: &tb::ThreadInfo) -> String {
-    fragments_text(&build_fragments(&thread.first_post_content))
+/// 帖子卡片的摘要：首楼文本（帖子没有标题时它就是标题的兜底）；
+/// 响应里没有首楼内容时退回 `rich_abstract`（Oolong 的吧内列表取的就是它）。
+/// 两种都复用帖子内容解析：表情、图片等非文本碎片不计入，避免摘要里混进 `image_emoticon…` 代码。
+pub(crate) fn summary_of(thread: &tb::ThreadInfo) -> String {
+    if !thread.first_post_content.is_empty() {
+        return fragments_text(&build_fragments(&thread.first_post_content));
+    }
+    fragments_text(&build_fragments(&thread.rich_abstract))
 }
 
 #[cfg(test)]

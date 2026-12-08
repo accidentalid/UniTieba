@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import Icon from '../ui/Icon.vue'
-import { ws, activeTab, current, routeKey, saveScroll, loadScroll, focusPane, newTab } from '../../stores/workspace.js'
+import { ws, activeTab, current, routeKey, saveScroll, loadScroll, focusPane, newTab } from '../../stores/workspace.ts'
 import { VIEWS } from '../../views/index.js'
 
 const props = defineProps({ pane: { type: String, required: true } })

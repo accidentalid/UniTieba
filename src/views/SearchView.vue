@@ -1,49 +1,70 @@
-<script setup>
-import { ref, computed, watch } from 'vue'
+<script setup lang="ts">
+/* 搜索页：帖子（分页 + 排序）、贴吧、用户。贴吧和用户是一次性返回的精确 + 模糊结果。 */
+import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
-import PostCard from '../components/post/PostCard.vue'
-import ForumCard from '../components/post/ForumCard.vue'
-import { searchThreads, searchForums, content, pushSearchHistory, clearSearchHistory } from '../stores/content.js'
-import { navigate, openThread } from '../stores/workspace.js'
+import ThreadCard from '../components/post/ThreadCard.vue'
+import LoadMore from '../components/ui/LoadMore.vue'
+import { call, errorMessage } from '../lib/api'
+import {
+  commands,
+  type ForumSearchItem,
+  type SearchPage,
+  type SearchSort,
+  type ThreadSearchItem,
+  type UserSearchItem
+} from '../bindings'
+import { cardFromSearch, type ThreadCard as ThreadCardModel } from '../lib/models'
+import { avatarUrl, formatCount } from '../lib/format'
+import { usePaged } from '../composables/usePaged'
+import { pushSearchHistory, rememberForum, searchHistory } from '../stores/library'
+import { loadTopics, topics } from '../stores/explore'
+import { navigate, type Pane, type Route } from '../stores/workspace.ts'
 import { settings } from '../stores/settings.js'
-import { HOT_TOPICS, MOCK_USERS } from '../lib/data.js'
 
-const props = defineProps({ tabId: String, route: Object, pane: String })
-
-const q = ref(props.route.q || '')
-const cat = ref(props.route.cat || 'all')
+type Cat = 'all' | 'thread' | 'forum' | 'user'
 const cats = [
   { value: 'all', label: '全部' },
   { value: 'thread', label: '帖子' },
   { value: 'forum', label: '贴吧' },
   { value: 'user', label: '用户' }
 ]
-const kw = computed(() => (props.route.q || '').trim())
-const lower = computed(() => kw.value.toLowerCase())
-const results = computed(() => searchThreads(kw.value, cat.value))
-const forumRes = computed(() => searchForums(kw.value))
-const userRes = computed(() =>
-  MOCK_USERS.filter((u) => u.name.toLowerCase().includes(lower.value) || u.bio.includes(kw.value))
-)
-const showThreads = computed(() => (cat.value === 'all' || cat.value === 'thread') && results.value.length)
-const showForums = computed(() => (cat.value === 'all' || cat.value === 'forum') && forumRes.value.length)
-const showUsers = computed(() => (cat.value === 'all' || cat.value === 'user') && userRes.value.length)
-const empty = computed(
-  () => kw.value && cat.value !== 'thread' && !showThreads.value && !showForums.value && !showUsers.value
-)
+const sorts = [
+  { value: 'relevant', label: '相关' },
+  { value: 'newest', label: '最新' },
+  { value: 'oldest', label: '最早' }
+]
+const PAGE_SIZE = 20
+
+const props = defineProps({
+  tabId: String,
+  route: { type: Object as PropType<Route>, required: true },
+  pane: String as PropType<Pane>,
+  reload: Number
+})
+
+const q = ref(props.route.q ?? '')
+const sort = ref<SearchSort>('relevant')
+
+const kw = computed(() => (props.route.q ?? '').trim())
+const cat = computed<Cat>(() => {
+  const value = props.route.cat
+  return value === 'thread' || value === 'forum' || value === 'user' ? value : 'all'
+})
+const catModel = computed({
+  get: () => cat.value,
+  set: (value: string) => navigate({ view: 'search', q: kw.value, cat: value }, { tabId: props.tabId, replace: true })
+})
+
+const showThreads = computed(() => cat.value === 'all' || cat.value === 'thread')
+const showForums = computed(() => (cat.value === 'all' || cat.value === 'forum') && forums.value.length > 0)
+const showUsers = computed(() => (cat.value === 'all' || cat.value === 'user') && users.value.length > 0)
 
 watch(
   () => props.route.q,
-  (v) => (q.value = v || '')
+  (value) => (q.value = value ?? '')
 )
-watch(
-  () => props.route.cat,
-  (v) => (cat.value = v || 'all')
-)
-watch(cat, (v) => {
-  if (kw.value) navigate({ view: 'search', q: kw.value, cat: v }, { tabId: props.tabId, replace: true })
-})
+onMounted(() => loadTopics().catch(() => undefined))
 
 function submit() {
   const s = q.value.trim()
@@ -51,14 +72,93 @@ function submit() {
   pushSearchHistory(s)
   navigate({ view: 'search', q: s, cat: 'all' }, { tabId: props.tabId })
 }
-function goH(h) {
-  q.value = h
-  submit()
+function goHistory(word: string) {
+  pushSearchHistory(word)
+  navigate({ view: 'search', q: word, cat: 'all' }, { tabId: props.tabId })
 }
-function goTopic(t) {
-  if (t.threadId) openThread(t.threadId)
-  else goH(t.query)
+
+/* ---------- 贴吧 / 用户 ---------- */
+const forums = shallowRef<ForumSearchItem[]>([])
+const users = shallowRef<UserSearchItem[]>([])
+const sideError = ref('')
+
+async function loadSide(): Promise<void> {
+  forums.value = []
+  users.value = []
+  try {
+    const [forumResult, userResult] = await Promise.all([
+      call(commands.searchForums(kw.value)),
+      call(commands.searchUsers(kw.value))
+    ])
+    // 精确匹配排在最前，后面跟模糊结果
+    forums.value = [forumResult.exact, ...forumResult.fuzzy].filter((item): item is ForumSearchItem => item !== null)
+    users.value = [userResult.exact, ...userResult.fuzzy].filter((item): item is UserSearchItem => item !== null)
+  } catch (err) {
+    sideError.value = errorMessage(err)
+  }
 }
+
+function goForum(forum: ForumSearchItem) {
+  rememberForum({ id: forum.forumId, name: forum.forumName, avatar: forum.avatar })
+  navigate({ view: 'bar', forumId: forum.forumId })
+}
+
+function goUser(user: UserSearchItem) {
+  navigate({ view: 'profile', userId: user.id })
+}
+
+/* ---------- 帖子 ---------- */
+/** 同一个帖子可能命中多层：每个帖子只留第一条命中，记下它的 pid 用来定位。 */
+const hitPid = new Map<number, number>()
+
+const {
+  items: hits,
+  loading,
+  error,
+  hasMore,
+  loaded,
+  loadMore,
+  reload: reloadList
+} = usePaged<SearchPage<ThreadSearchItem>, ThreadCardModel, number>({
+  head: () => 1,
+  fetch: (page) => call(commands.searchThreads(kw.value, page, PAGE_SIZE, sort.value)),
+  next: (page, cursor) => (page.hasMore ? cursor + 1 : null),
+  items: (page) => {
+    const out: ThreadCardModel[] = []
+    for (const hit of page.items) {
+      if (out.some((card) => card.id === hit.tid)) continue
+      if (hit.pid && !hitPid.has(hit.tid)) hitPid.set(hit.tid, hit.pid)
+      out.push(cardFromSearch(hit))
+    }
+    return out
+  },
+  key: (card) => card.id
+})
+
+const state = computed(() => {
+  if (loading.value || !loaded.value) return 'loading'
+  if (error.value) return 'error'
+  return hasMore.value ? 'more' : 'end'
+})
+const empty = computed(() => kw.value && loaded.value && !hits.value.length && !showForums.value && !showUsers.value)
+
+async function reset(): Promise<void> {
+  hitPid.clear()
+  await Promise.all([reloadList(), loadSide()])
+}
+
+onMounted(() => void reset())
+watch(
+  () => props.reload,
+  () => void reset()
+)
+// 排序变了从头再搜
+watch(sort, () => {
+  hitPid.clear()
+  void reloadList()
+})
+
+const hotTopics = computed(() => topics.value.slice(0, 10))
 </script>
 
 <template>
@@ -83,17 +183,9 @@ function goTopic(t) {
         <template v-if="!kw">
           <div class="sec-head">
             <h2>搜索历史</h2>
-            <button
-              v-if="content.searchHistory.length"
-              class="btn btn-ghost btn-xs"
-              type="button"
-              @click="clearSearchHistory()"
-            >
-              清空
-            </button>
           </div>
-          <div v-if="content.searchHistory.length" class="sv-chips">
-            <button v-for="h in content.searchHistory" :key="h" class="chip" type="button" @click="goH(h)">
+          <div v-if="searchHistory.length" class="sv-chips">
+            <button v-for="h in searchHistory" :key="h" class="chip" type="button" @click="goHistory(h)">
               <Icon name="history" :size="14" />{{ h }}
             </button>
           </div>
@@ -102,53 +194,87 @@ function goTopic(t) {
           <div class="sec-head"><h2>大家都在搜</h2></div>
           <ol class="sv-topics">
             <li
-              v-for="t in HOT_TOPICS"
-              :key="t.rank"
+              v-for="(t, i) in hotTopics"
+              :key="t.topicId"
               role="button"
               tabindex="0"
-              @click="goTopic(t)"
-              @keydown.enter="goTopic(t)"
+              @click="goHistory(t.topicName)"
+              @keydown.enter="goHistory(t.topicName)"
             >
-              <span class="topic-rank num">{{ t.rank }}</span>
-              <span class="topic-title">{{ t.title }}</span>
-              <span class="badge" :class="'badge-' + t.badgeType">{{ t.badge }}</span>
-              <span class="topic-heat num">{{ t.heat }}</span>
+              <span class="topic-rank num">{{ i + 1 }}</span>
+              <span class="topic-title">{{ t.topicName }}</span>
+              <span class="badge" :class="t.tag === 1 ? 'badge-new' : 'badge-hot'">{{
+                t.tag === 1 ? '新' : '热'
+              }}</span>
+              <span class="topic-heat num">{{ formatCount(t.discussNum) }} 讨论</span>
             </li>
           </ol>
         </template>
 
         <template v-else>
           <div class="sticky-bar">
-            <SegmentedControl v-model="cat" :options="cats" />
+            <SegmentedControl v-model="catModel" :options="cats" />
             <span class="spacer" />
-            <span class="muted num">{{ results.length }} 帖子 · {{ forumRes.length }} 贴吧</span>
+            <SegmentedControl v-if="showThreads" v-model="sort" :options="sorts" />
           </div>
 
           <template v-if="showForums">
             <div class="sec-head"><h2>贴吧</h2></div>
-            <div class="fgrid sv-fgrid">
-              <ForumCard v-for="f in forumRes" :key="f.id" :forum="f" />
-            </div>
+            <button v-for="f in forums" :key="f.forumId" class="sv-forum" type="button" @click="goForum(f)">
+              <img class="avatar" :src="f.avatar" alt="" style="width: 44px; height: 44px; border-radius: 12px" />
+              <span class="grow">
+                <b>{{ f.forumNameShow || f.forumName }}</b>
+                <span class="muted num">{{ formatCount(f.postNum) }} 帖子 · {{ formatCount(f.concernNum) }} 关注</span>
+                <span v-if="f.slogan || f.intro" class="sv-forum-intro">{{ f.slogan || f.intro }}</span>
+              </span>
+              <Icon name="chevronRight" :size="16" />
+            </button>
           </template>
-          <template v-if="showThreads">
-            <div class="sec-head"><h2>帖子</h2></div>
-            <PostCard v-for="t in results" :key="t.id" :thread="t" :layout="settings.feedStyle" />
-          </template>
+
           <template v-if="showUsers">
             <div class="sec-head"><h2>用户</h2></div>
-            <div class="users">
-              <div v-for="u in userRes" :key="u.id" class="user">
-                <img class="avatar" :src="u.avatar" alt="" style="width: 40px; height: 40px" />
-                <div class="grow">
-                  <b>{{ u.name }}</b>
-                  <div class="muted">{{ u.id }} · 粉丝 {{ u.fans }}</div>
-                  <div class="bio">{{ u.bio }}</div>
-                </div>
-                <button class="btn btn-sm" type="button">关注</button>
-              </div>
-            </div>
+            <button v-for="u in users" :key="u.id" class="sv-user" type="button" @click="goUser(u)">
+              <img class="avatar" :src="avatarUrl(u.portrait)" alt="" style="width: 40px; height: 40px" />
+              <span class="grow">
+                <b>{{ u.nickName || u.name }}</b>
+                <span v-if="u.intro" class="sv-user-intro">{{ u.intro }}</span>
+                <span class="muted num">粉丝 {{ formatCount(u.fansNum) }}</span>
+              </span>
+            </button>
           </template>
-          <div v-if="empty" class="empty"><Icon name="search" :size="32" />没有找到与“{{ kw }}”相关的内容</div>
+
+          <template v-if="showThreads">
+            <div v-if="hits.length" class="sec-head">
+              <h2>帖子</h2>
+            </div>
+            <ThreadCard
+              v-for="card in hits"
+              :key="card.id"
+              :card="card"
+              :post-id="hitPid.get(card.id)"
+              :layout="settings.feedStyle"
+            />
+          </template>
+
+          <div v-if="sideError" class="empty sv-note">
+            <Icon name="info" :size="24" />
+            <span>贴吧 / 用户没搜出来：{{ sideError }}</span>
+            <button class="btn btn-ghost btn-xs" type="button" @click="loadSide">重试</button>
+          </div>
+          <LoadMore v-if="showThreads && hits.length" :state="state" @more="loadMore" @retry="loadMore">
+            <template #error>{{ error }}</template>
+          </LoadMore>
+          <div v-else-if="showThreads && state === 'loading' && !showForums && !showUsers" class="empty sv-note">
+            <span class="spinner"></span>搜索中…
+          </div>
+          <div v-else-if="showThreads && state === 'error' && !hits.length" class="empty sv-note">
+            <Icon name="info" :size="24" />
+            <span>{{ error }}</span>
+            <button class="btn btn-ghost btn-xs" type="button" @click="loadMore">重试</button>
+          </div>
+          <div v-else-if="empty" class="empty sv-note">
+            <Icon name="search" :size="32" />没有找到与“{{ kw }}”相关的内容
+          </div>
         </template>
       </div>
     </div>
@@ -213,34 +339,43 @@ function goTopic(t) {
 .sv-topics li:hover .topic-title {
   color: var(--accent);
 }
-.sv-fgrid {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+.sv-note {
+  padding: 40px 24px;
+  gap: 10px;
+  font-size: var(--fs-sm);
 }
-.muted {
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-.users {
-  display: flex;
-  flex-direction: column;
-}
-.user {
+.sv-forum,
+.sv-user {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 0;
+  width: 100%;
+  padding: 12px 4px;
+  text-align: left;
   border-bottom: 1px solid var(--stroke);
+  font-size: var(--fs-sm);
+}
+.sv-forum:hover b,
+.sv-user:hover b {
+  color: var(--accent);
 }
 .grow {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
-.user b {
-  font-size: var(--fs-sm);
-}
-.bio {
+.sv-forum-intro,
+.sv-user-intro {
   font-size: var(--fs-xs);
   color: var(--text-2);
-  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.muted {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }
 </style>

@@ -1,16 +1,25 @@
-<script setup>
-import { ref } from 'vue'
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/ui/Icon.vue'
-import { recentForums } from '../stores/content.js'
-import { navigate, openSearch } from '../stores/workspace.js'
-import { HOT_TOPICS } from '../lib/data.js'
+import { library } from '../stores/library'
+import { navigate, openSearch } from '../stores/workspace.ts'
+import { loadTopics, topics } from '../stores/explore'
 import { BRAND } from '../lib/brand.js'
+import type { TopicItem } from '../bindings'
 
-defineProps({ tabId: String, route: Object, pane: String })
+defineProps({ tabId: String, route: Object, pane: String, reload: Number })
 const q = ref('')
+
+const recent = computed(() => library.recent.slice(0, 8))
+const hotTopics = computed(() => topics.value.slice(0, 6))
+
+onMounted(() => loadTopics().catch(() => undefined))
 
 function search() {
   if (q.value.trim()) openSearch(q.value.trim())
+}
+function goTopic(topic: TopicItem) {
+  openSearch(topic.topicName)
 }
 </script>
 
@@ -26,25 +35,25 @@ function search() {
         <span class="kbd">Ctrl K</span>
       </div>
 
-      <div class="sec-head"><h2>常逛的吧</h2></div>
-      <div class="nt-forums">
+      <div v-if="recent.length" class="sec-head"><h2>常逛的吧</h2></div>
+      <div v-if="recent.length" class="nt-forums">
         <button
-          v-for="f in recentForums.slice(0, 8)"
+          v-for="f in recent"
           :key="f.id"
           class="chip nt-chip"
           type="button"
           @click="navigate({ view: 'bar', forumId: f.id })"
         >
-          <img :src="f.avatar" alt="" style="width: 20px; height: 20px; border-radius: 6px" />{{ f.displayName }}
+          <img :src="f.avatar" alt="" style="width: 20px; height: 20px; border-radius: 6px" />{{ f.name }}
         </button>
       </div>
 
-      <div class="sec-head"><h2>热议话题</h2></div>
+      <div v-if="hotTopics.length" class="sec-head"><h2>热议话题</h2></div>
       <ol class="nt-topics">
-        <li v-for="t in HOT_TOPICS.slice(0, 6)" :key="t.rank">
-          <span class="topic-rank num">{{ t.rank }}</span>
-          <span class="topic-title">{{ t.title }}</span>
-          <span class="badge" :class="'badge-' + t.badgeType">{{ t.badge }}</span>
+        <li v-for="(t, i) in hotTopics" :key="t.topicId" @click="goTopic(t)">
+          <span class="topic-rank num">{{ i + 1 }}</span>
+          <span class="topic-title">{{ t.topicName }}</span>
+          <span class="badge" :class="t.tag === 1 ? 'badge-new' : 'badge-hot'">{{ t.tag === 1 ? '新' : '热' }}</span>
         </li>
       </ol>
     </div>

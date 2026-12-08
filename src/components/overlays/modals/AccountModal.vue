@@ -1,48 +1,59 @@
-<script setup>
-import { computed } from 'vue'
+<script setup lang="ts">
+/* 账号弹窗：当前账号、切换账号、退出登录。 */
+import { computed, ref } from 'vue'
 import Icon from '../../ui/Icon.vue'
+import { useConfirm } from '../../../composables/useConfirm'
 import ToggleSwitch from '../../ui/ToggleSwitch.vue'
-import { CURRENT_USER, MOCK_USERS } from '../../../lib/data.js'
-import { ui, toast, closeModal, openModal } from '../../../stores/ui'
+import { closeModal, openModal, toast } from '../../../stores/ui'
+import { logout, session } from '../../../stores/session'
 import { settings } from '../../../stores/settings.js'
+import { avatarUrl } from '../../../lib/format'
+import { errorMessage } from '../../../lib/api'
 
-const others = computed(() => MOCK_USERS.filter((u) => u.id !== CURRENT_USER.id))
+const user = computed(() => session.user)
+const busy = ref(false)
 
-/** 原型里的退出：标题栏换成「登录」按钮，并直接弹出登录框 */
-function logout() {
+function switchAccount(): void {
   closeModal()
-  ui.loggedOut = true
-  toast('已退出登录', { icon: 'info' })
-  setTimeout(() => openModal('login'), 320)
+  openModal('login')
 }
+
+async function performLogout(): Promise<void> {
+  busy.value = true
+  try {
+    const cleared = await logout()
+    closeModal()
+    toast(cleared ? '已退出登录' : '已退出登录（本机保存的凭据没能清除，重启后可能仍是登录态）', {
+      icon: 'info',
+      duration: cleared ? 2400 : 5000
+    })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info', duration: 4000 })
+  } finally {
+    busy.value = false
+  }
+}
+
+/** 退出会清掉本机保存的凭据：点一次进入确认，再点才退出。 */
+const { confirming, run: doLogout } = useConfirm(performLogout)
 </script>
 
 <template>
   <div class="modal-body">
-    <div class="acct-current">
-      <img class="avatar" :src="CURRENT_USER.avatar" alt="" style="width: 52px; height: 52px" />
+    <div v-if="user" class="acct-current">
+      <img class="avatar" :src="avatarUrl(user.portrait)" alt="" style="width: 52px; height: 52px" />
       <div class="grow">
-        <b style="font-size: var(--fs-lg)">{{ CURRENT_USER.name }}</b>
-        <div class="muted">{{ CURRENT_USER.id }} · 贴吧龄 {{ CURRENT_USER.age }} · 获赞 {{ CURRENT_USER.likes }}</div>
+        <b style="font-size: var(--fs-lg)">{{ user.name }}</b>
+        <div class="muted">UID {{ user.uid }}</div>
       </div>
       <span class="badge badge-op">当前账号</span>
     </div>
-
-    <div class="pop-section" style="padding-left: 0">切换账号（原型演示）</div>
-    <div class="acct-list">
-      <button
-        v-for="u in others"
-        :key="u.id"
-        class="pop-item acct"
-        type="button"
-        @click="toast(`已切换到 ${u.name}（原型）`, { icon: 'user' })"
-      >
-        <img class="avatar" :src="u.avatar" alt="" style="width: 32px; height: 32px" />
-        <span class="grow">
-          <b>{{ u.name }}</b>
-          <span class="muted">{{ u.id }} · 粉丝 {{ u.fans }}</span>
-        </span>
-      </button>
+    <div v-else class="acct-current">
+      <span class="acct-guest"><Icon name="user" :size="24" /></span>
+      <div class="grow">
+        <b style="font-size: var(--fs-lg)">还没有登录</b>
+        <div class="muted">登录后可以回复、点赞、收藏和签到</div>
+      </div>
     </div>
 
     <div class="pop-section" style="padding-left: 0; margin-top: 14px">隐私</div>
@@ -55,11 +66,20 @@ function logout() {
     </div>
 
     <div class="acct-actions">
-      <button class="btn btn-sm" type="button" @click="openModal('login')">
-        <Icon name="user" :size="15" />登录其他账号
+      <button class="btn btn-sm" type="button" @click="switchAccount">
+        <Icon name="user" :size="15" />{{ user ? '登录其他账号' : '登录' }}
       </button>
-      <button class="btn btn-sm btn-ghost acct-logout" type="button" @click="logout">
-        <Icon name="exit" :size="15" />退出登录
+      <button
+        v-if="user"
+        class="btn btn-sm btn-ghost acct-logout"
+        :class="{ 'is-confirm': confirming }"
+        type="button"
+        :disabled="busy"
+        @click="doLogout"
+      >
+        <span v-if="busy" class="btn-spinner" /><Icon v-else name="exit" :size="15" />{{
+          confirming ? '确认退出？会清除本机保存的登录' : '退出登录'
+        }}
       </button>
     </div>
   </div>
@@ -79,18 +99,14 @@ function logout() {
   color: var(--text-3);
   margin-top: 2px;
 }
-.acct-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.acct {
-  height: auto;
-  padding: 8px 10px;
-}
-.acct .muted {
-  display: block;
-  font-size: var(--fs-xs);
+.acct-guest {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  color: var(--text-3);
 }
 .row {
   display: flex;
@@ -109,6 +125,17 @@ function logout() {
 }
 .acct-logout {
   color: var(--danger, #d13438);
+}
+.acct-logout.is-confirm {
+  color: var(--hot);
+}
+.btn-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
 }
 .muted {
   color: var(--text-3);

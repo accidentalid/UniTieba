@@ -14,8 +14,7 @@ function resetUi(): void {
     refreshing: false,
     hoverPreview: null,
     searchFocus: 0,
-    appWidth: 1280,
-    loggedOut: false
+    appWidth: 1280
   })
 }
 
@@ -49,7 +48,7 @@ describe('closeOverlays', () => {
   })
 
   it('有关闭任何一层时返回 true，并清空该层状态', () => {
-    openCtx('thread', ctxEvent(), { id: 't-edg' })
+    openCtx('thread', ctxEvent(), { id: 11269521961 })
     expect(ui.ctx?.kind).toBe('thread')
     expect(closeOverlays()).toBe(true)
     expect(ui.ctx).toBe(null)
@@ -64,9 +63,9 @@ describe('closeOverlays', () => {
   })
 
   it('多层同时存在时一次全部关闭，返回 true', () => {
-    openCtx('forum', ctxEvent(), { id: 'csgo' })
+    openCtx('forum', ctxEvent(), { id: 9806637 })
     togglePopover('notifications')
-    openModal('share', { threadId: 't-edg' })
+    openModal('subReply', { threadId: 11269521961 })
     expect(closeOverlays()).toBe(true)
     expect(ui.ctx).toBe(null)
     expect(ui.popover).toBe(null)
@@ -77,16 +76,16 @@ describe('closeOverlays', () => {
 
 describe('openModal / closeModal / openCtx / closeCtx', () => {
   it('openModal 合并 props，closeModal 清空', () => {
-    openModal('share', { threadId: 't-edg' })
-    expect(ui.modal).toEqual({ type: 'share', threadId: 't-edg' })
+    openModal('subReply', { threadId: 11269521961 })
+    expect(ui.modal).toEqual({ type: 'subReply', threadId: 11269521961 })
     closeModal()
     expect(ui.modal).toBe(null)
   })
 
   it('openCtx 记录坐标并关闭已打开的弹层', () => {
     togglePopover('tabs')
-    openCtx('tab', new MouseEvent('contextmenu', { clientX: 11, clientY: 22 }), { id: 'home' })
-    expect(ui.ctx).toEqual({ kind: 'tab', x: 11, y: 22, data: { id: 'home' } })
+    openCtx('tab', new MouseEvent('contextmenu', { clientX: 11, clientY: 22 }), { id: 7 })
+    expect(ui.ctx).toEqual({ kind: 'tab', x: 11, y: 22, data: { id: 7 } })
     expect(ui.popover).toBe(null)
     closeCtx()
     expect(ui.ctx).toBe(null)

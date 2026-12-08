@@ -1,12 +1,14 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
-import { recentForums, touchForum } from '../../stores/content.js'
-import { navigate } from '../../stores/workspace.js'
+import { library, touchForum } from '../../stores/library'
+import { navigate } from '../../stores/workspace.ts'
+import type { ForumRef } from '../../stores/library'
 
-const list = computed(() => recentForums.value.slice(0, 10))
-function go(id) {
-  touchForum(id)
-  navigate({ view: 'bar', forumId: id })
+const list = computed(() => library.recent.slice(0, 10))
+
+function go(forum: ForumRef) {
+  touchForum(forum)
+  navigate({ view: 'bar', forumId: forum.id })
 }
 </script>
 
@@ -14,9 +16,9 @@ function go(id) {
   <section class="rp">
     <div class="rp-title"><span>快速切吧</span></div>
     <div class="grid">
-      <button v-for="f in list" :key="f.id" class="cell" type="button" :title="f.displayName" @click="go(f.id)">
+      <button v-for="f in list" :key="f.id" class="cell" type="button" :title="f.name" @click="go(f)">
         <img :src="f.avatar" alt="" draggable="false" />
-        <span>{{ f.displayName.replace('吧', '') }}</span>
+        <span>{{ f.name.replace('吧', '') }}</span>
       </button>
     </div>
   </section>

@@ -59,6 +59,8 @@ pub struct Comment {
     pub floor: i64,
     /// 点赞数。
     pub agree: i64,
+    /// 当前账号是否已点赞（登录态才有意义）。
+    pub has_agree: bool,
     /// 点踩数。
     pub disagree: i64,
     /// 创建时间（Unix 秒）。
@@ -152,6 +154,8 @@ pub(crate) struct RawComment {
     pub contents: Vec<ContentFragment>,
     /// 点赞数。
     pub agree: i64,
+    /// 当前账号是否已点赞。
+    pub has_agree: bool,
     /// 点踩数。
     pub disagree: i64,
     /// 创建时间（Unix 秒）。
@@ -224,6 +228,7 @@ pub(crate) fn parse_sub_post(sub: &tb::SubPostList) -> RawComment {
         reply_to_user_id,
         contents,
         agree: sub.agree.as_ref().map_or(0, |agree| agree.agree_num),
+        has_agree: sub.agree.as_ref().is_some_and(|agree| agree.has_agree == 1),
         disagree: sub.agree.as_ref().map_or(0, |agree| agree.disagree_num),
         create_time: i64::from(sub.time),
     }
@@ -266,6 +271,7 @@ pub(crate) fn finish_comment(
         contents: raw.contents,
         text,
         agree: raw.agree,
+        has_agree: raw.has_agree,
         disagree: raw.disagree,
         create_time: raw.create_time,
         author,
@@ -447,6 +453,7 @@ mod tests {
             agree: Some(tb::Agree {
                 agree_num: 3,
                 disagree_num: 1,
+                ..tb::Agree::default()
             }),
             ..Default::default()
         }

@@ -1,37 +1,40 @@
-<script setup>
-import { computed } from 'vue'
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
 import SegmentedControl from '../../components/ui/SegmentedControl.vue'
-import { HOT_THREADS } from '../../lib/data.js'
-import { content } from '../../stores/content.js'
-import { openThread } from '../../stores/workspace.js'
+import { BANG_TABS, loadThreadBang, threadBang } from '../../stores/explore'
+import { openThreadCard } from '../../stores/workspace.ts'
+import { formatCount } from '../../lib/format'
 
-const list = computed(() => HOT_THREADS[content.hotRankType] || [])
-const opts = [
-  { value: 'views', label: '浏览' },
-  { value: 'likes', label: '点赞' }
-]
+const tab = ref<string>(BANG_TABS[0].value)
+const list = computed(() => (threadBang(tab.value) ?? []).slice(0, 8))
+
+// 榜单是单页接口：拉不到就不显示这一栏
+onMounted(() => loadThreadBang(tab.value).catch(() => undefined))
+watch(tab, (code) => loadThreadBang(code).catch(() => undefined))
 </script>
 
 <template>
-  <section class="rp">
+  <section v-if="list.length" class="rp">
     <div class="rp-title">
       <span>热门榜单</span>
       <SegmentedControl
-        v-model="content.hotRankType"
-        :options="opts"
+        v-model="tab"
+        :options="[...BANG_TABS]"
         style="transform: scale(0.86); transform-origin: right center"
       />
     </div>
-    <button v-for="it in list" :key="it.rank" class="rp-item board" type="button" @click="openThread(it.threadId)">
-      <span class="topic-rank num">{{ it.rank }}</span>
+    <button v-for="(card, i) in list" :key="card.id" class="rp-item board" type="button" @click="openThreadCard(card)">
+      <span class="topic-rank num">{{ i + 1 }}</span>
       <img
-        :src="it.cover"
+        v-if="card.thumbnails[0]"
+        :src="card.thumbnails[0]"
         alt=""
         style="width: 44px; height: 32px; border-radius: 6px; object-fit: cover; flex-shrink: 0"
+        draggable="false"
       />
       <span class="grow">
-        <span class="tag">{{ it.tag }}</span>
-        <span class="stat num">{{ it.stat }}</span>
+        <span class="tag">{{ card.title || card.summary }}</span>
+        <span class="stat num">{{ card.forum.name }} · {{ formatCount(card.viewNum) }} 浏览</span>
       </span>
     </button>
   </section>

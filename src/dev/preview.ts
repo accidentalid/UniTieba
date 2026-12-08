@@ -5,7 +5,7 @@ import { createApp } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { settings } from '../stores/settings.js'
 import { ui } from '../stores/ui'
-import { ws, navigate, enableSplit, createTab } from '../stores/workspace.js'
+import { ws, navigate, enableSplit, createTab, type ViewName } from '../stores/workspace.ts'
 import IpcProbe from './IpcProbe.vue'
 import { installMockBackend } from './mock-backend'
 
@@ -54,21 +54,22 @@ export function applyPreviewParams(): void {
   const accent = getNonEmpty('accent')
   if (accent) settings.accentPreset = accent
 
-  // ?login=1 直接弹出登录框；?logout=1 模拟已退出登录（标题栏显示「登录」）
+  // ?login=1 直接弹出登录框
   if (p.get('login') === '1') ui.modal = { type: 'login' }
-  if (p.get('logout') === '1') ui.loggedOut = true
 
+  // 深链接里的 id 都是数字（tid / fid）
+  const id = (key: string): number | undefined => {
+    const value = Number(p.get(key))
+    return Number.isInteger(value) && value > 0 ? value : undefined
+  }
   const view = p.get('view')
   const home = ws.tabs[0]
-  if (view === 'bar') navigate({ view: 'bar', forumId: p.get('forum') || 'csgo' }, { replace: true })
+  if (view === 'bar') navigate({ view: 'bar', forumId: id('forum') ?? 0 }, { replace: true })
   else if (view === 'thread')
-    navigate(
-      { view: 'thread', threadId: p.get('id') || 't-edg', floor: Number(p.get('floor')) || undefined },
-      { replace: true }
-    )
-  else if (view === 'search') navigate({ view: 'search', q: p.get('q') || '康康', cat: 'all' }, { replace: true })
+    navigate({ view: 'thread', threadId: id('id') ?? 0, floor: Number(p.get('floor')) || undefined }, { replace: true })
+  else if (view === 'search') navigate({ view: 'search', q: p.get('q') || '', cat: 'all' }, { replace: true })
   else if (view === 'home') navigate({ view: 'home', channel: p.get('channel') || 'following' }, { replace: true })
-  else if (view && view !== 'newtab') navigate({ view }, { replace: true })
+  else if (view && view !== 'newtab') navigate({ view: view as ViewName }, { replace: true })
   else if (view === 'newtab' && home) {
     ws.tabs.splice(0, 1)
     createTab('left', { view: 'newtab' }, { activate: true })
@@ -79,6 +80,6 @@ export function applyPreviewParams(): void {
   const side = p.get('side')
   if (side || p.get('split') === '1') {
     enableSplit()
-    if (side) createTab('right', { view: 'thread', threadId: side }, { activate: true, focus: false })
+    if (side) createTab('right', { view: 'thread', threadId: Number(side) || 0 }, { activate: true, focus: false })
   }
 }
