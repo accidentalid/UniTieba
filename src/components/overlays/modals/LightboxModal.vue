@@ -1,50 +1,69 @@
-<script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 import Icon from '../../ui/Icon.vue'
-import { closeModal } from '../../../stores/ui'
-import { ARTWORK } from '../../../lib/assets.js'
+import { closeModal, toast } from '../../../stores/ui'
+import { copyText, openExternal } from '../../../lib/external'
 
 const props = defineProps({
-  images: { type: Array, default: () => [] },
+  images: { type: Array as PropType<string[]>, default: () => [] },
   index: { type: Number, default: 0 }
 })
+
 const i = ref(props.index)
 const scale = ref(1)
 const rot = ref(0)
-const list = computed(() => (props.images.length ? props.images : Object.values(ARTWORK)))
-const src = computed(() => list.value[i.value])
+const list = computed(() => props.images.filter(Boolean))
+const src = computed(() => list.value[i.value] ?? '')
 const hasMany = computed(() => list.value.length > 1)
 
-function go(d) {
+function go(d: number) {
   if (!hasMany.value) return
   i.value = (i.value + d + list.value.length) % list.value.length
   scale.value = 1
   rot.value = 0
 }
-function zoom(f) {
+
+function zoom(f: number) {
   scale.value = Math.min(4, Math.max(0.4, Math.round(scale.value * f * 10) / 10))
 }
-function onKey(e) {
+
+function openOrigin() {
+  if (src.value) openExternal(src.value)
+}
+
+async function copyLink() {
+  if (!src.value) return
+  const ok = await copyText(src.value)
+  toast(ok ? '已复制图片链接' : '复制失败', { icon: ok ? 'check' : 'info' })
+}
+
+function onKey(e: KeyboardEvent) {
   if (e.key === 'ArrowLeft') go(-1)
   else if (e.key === 'ArrowRight') go(1)
   else if (e.key === '+' || e.key === '=') zoom(1.25)
   else if (e.key === '-') zoom(0.8)
   else if (e.key.toLowerCase() === 'r') rot.value = (rot.value + 90) % 360
 }
-function onWheel(e) {
+
+function onWheel(e: WheelEvent) {
   zoom(e.deltaY < 0 ? 1.08 : 0.925)
 }
+
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 watch(
   () => props.images,
-  () => (i.value = props.index)
+  () => {
+    i.value = Math.min(Math.max(0, props.index), Math.max(0, list.value.length - 1))
+    scale.value = 1
+    rot.value = 0
+  }
 )
 </script>
 
 <template>
   <div class="lb" @wheel.prevent="onWheel">
-    <img class="lb-img" :src="src" :style="{ transform: `scale(${scale}) rotate(${rot}deg)` }" alt="" />
+    <img v-if="src" class="lb-img" :src="src" :style="{ transform: `scale(${scale}) rotate(${rot}deg)` }" alt="" />
     <button v-if="hasMany" class="icon-btn lb-nav prev" type="button" @click="go(-1)">
       <Icon name="chevronLeft" :size="22" />
     </button>
@@ -62,7 +81,12 @@ watch(
       <button class="icon-btn" type="button" title="旋转 (R)" @click="rot = (rot + 90) % 360">
         <Icon name="rotateRight" :size="18" />
       </button>
-      <button class="icon-btn" type="button" title="保存图片"><Icon name="download" :size="18" /></button>
+      <button class="icon-btn" type="button" title="复制图片链接" :disabled="!src" @click="copyLink">
+        <Icon name="copy" :size="18" />
+      </button>
+      <button class="icon-btn" type="button" title="在浏览器打开原图" :disabled="!src" @click="openOrigin">
+        <Icon name="download" :size="18" />
+      </button>
       <template v-if="hasMany">
         <span class="lb-sep" />
         <span class="num lb-count">{{ i + 1 }} / {{ list.length }}</span>

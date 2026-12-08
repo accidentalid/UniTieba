@@ -63,10 +63,10 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        // 浏览器登录的窗口不恢复上次的位置和大小：它每次都该居中弹出
+        // 只保存并恢复主窗口的位置和大小；浏览器登录、安全验证等临时弹窗每次居中弹出，不写入状态文件
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .skip_initial_state(api::login_browser::WINDOW_LABEL)
+                .with_filter(|label| label == MAIN_WINDOW_LABEL)
                 .build(),
         )
         .invoke_handler(builder.invoke_handler())

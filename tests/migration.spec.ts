@@ -18,7 +18,6 @@ const ALLOWLIST = [
   'components/overlays/TabsPopover.vue',
   'components/overlays/ToastHost.vue',
   'components/overlays/modals/HotkeysModal.vue',
-  'components/overlays/modals/LightboxModal.vue',
   'components/post/MediaGrid.vue',
   'components/shell/PaneHost.vue',
   'components/shell/SplitDivider.vue',
