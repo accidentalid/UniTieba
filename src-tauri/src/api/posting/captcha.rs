@@ -35,11 +35,21 @@ pub const VERIFY_PATH: &str = "seccaptcha.baidu.com/v1/webapi/verint/verify";
 pub const BRIDGE_SCRIPT: &str = r#"(function () {
   if (window.__unitiebaCaptcha) return;
   window.__unitiebaCaptcha = true;
-  var VERIFY_PATH = 'seccaptcha.baidu.com/v1/webapi/verint/verify';
+  var VERIFY_HOST = 'seccaptcha.baidu.com';
+  var VERIFY_PREFIX = '/v1/webapi/verint/verify';
   var CALLBACK_PREFIX = 'https://tieba.baidu.com/__unitieba_captcha_done__#';
   var done = false;
+  function isVerifyUrl(url) {
+    try {
+      var parsed = new URL(String(url), window.location.href);
+      return parsed.hostname.toLowerCase() === VERIFY_HOST
+        && (parsed.pathname === VERIFY_PREFIX || parsed.pathname.indexOf(VERIFY_PREFIX + '/') === 0);
+    } catch (e) {
+      return false;
+    }
+  }
   function report(url, body) {
-    if (done || !url || String(url).indexOf(VERIFY_PATH) === -1) return;
+    if (done || !url || !isVerifyUrl(url)) return;
     try {
       var json = JSON.parse(String(body));
       if (!json || json.code !== 0 || !json.data || typeof json.data !== 'object') return;
@@ -135,9 +145,33 @@ pub fn extract_callback_vcode(url: &Url) -> Option<String> {
     validate_passed_data(&decoded)
 }
 
-/// 验证窗口里允许导航到的地址：空白页与 http / https（拒绝 `file:`、`javascript:` 等）。
+fn matches_domain_suffix(domain: &str, suffix: &str) -> bool {
+    domain == suffix
+        || (domain.len() > suffix.len()
+            && domain.ends_with(suffix)
+            && domain.as_bytes()[domain.len() - suffix.len() - 1] == b'.')
+}
+
+fn is_allowed_captcha_host(domain: &str) -> bool {
+    let domain = domain.trim_end_matches('.').to_ascii_lowercase();
+    matches_domain_suffix(&domain, "baidu.com")
+        || matches_domain_suffix(&domain, "bdstatic.com")
+        || matches_domain_suffix(&domain, "bdimg.com")
+        || matches_domain_suffix(&domain, "bcebos.com")
+}
+
+/// 验证窗口里允许导航到的地址：空白页与百度系 / 静态资源 CDN 的 http / https 地址。
 pub fn is_allowed_navigation(url: &Url) -> bool {
-    url.as_str() == "about:blank" || matches!(url.scheme(), "http" | "https")
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(domain)) => is_allowed_captcha_host(domain),
+        _ => false,
+    }
 }
 
 /// 按当前会话构造要写入验证窗口的 cookie（对照 Oolong `BaiduCookies.seed`）：
@@ -280,5 +314,35 @@ mod tests {
         // 普通贴吧页不是回调
         let normal = Url::parse("https://tieba.baidu.com/").unwrap();
         assert!(extract_callback_vcode(&normal).is_none());
+    }
+
+    #[test]
+    fn 验证窗口导航只放行空白页与百度系域名() {
+        assert!(is_allowed_navigation(&Url::parse("about:blank").unwrap()));
+        assert!(is_allowed_navigation(
+            &Url::parse("https://tieba.baidu.com/mo/q/wise-grow-operate/aiCode").unwrap()
+        ));
+        assert!(is_allowed_navigation(
+            &Url::parse("https://seccaptcha.baidu.com/v1/webapi/verint/verify").unwrap()
+        ));
+        assert!(is_allowed_navigation(
+            &Url::parse("https://tb1.bdstatic.com/tb/static-common/widget.js").unwrap()
+        ));
+
+        assert!(!is_allowed_navigation(
+            &Url::parse("https://evil.example/phish").unwrap()
+        ));
+        assert!(!is_allowed_navigation(
+            &Url::parse("https://baidu.com.evil.example/x").unwrap()
+        ));
+        assert!(!is_allowed_navigation(
+            &Url::parse("http://127.0.0.1:8080/").unwrap()
+        ));
+        assert!(!is_allowed_navigation(
+            &Url::parse("file:///C:/Windows/win.ini").unwrap()
+        ));
+        assert!(!is_allowed_navigation(
+            &Url::parse("javascript:alert(1)").unwrap()
+        ));
     }
 }

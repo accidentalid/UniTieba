@@ -309,7 +309,7 @@ async function loadFollowed(isStale: () => boolean): Promise<void> {
   const levels: Record<number, number> = {}
   const exps: Record<number, number> = {}
   for (let page = 1; page <= PAGE_MAX; page++) {
-    const data = await call(commands.getFollowForums(page, 100))
+    const data = await call(commands.getFollowForums(page, 100, null))
     if (isStale()) return
     for (const forum of data.forums) {
       ids.push(forum.fid)

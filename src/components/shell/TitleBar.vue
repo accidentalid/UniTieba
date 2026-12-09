@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import Icon from '../ui/Icon.vue'
+import Avatar from '../ui/Avatar.vue'
 import IconButton from '../ui/IconButton.vue'
 import TabStrip from './TabStrip.vue'
 import TabsPopover from '../overlays/TabsPopover.vue'
@@ -125,7 +126,25 @@ const appWindow = inTauri ? getCurrentWindow() : null
 
 const maximized = ref(false)
 const maximizeLabel = computed(() => (maximized.value ? '向下还原' : '最大化'))
-let unlistenResize: (() => void) | undefined
+type WinBtn = 'min' | 'max' | 'close'
+const hoveredWinBtn = ref<WinBtn | null>(null)
+let unlistenWindow: Array<() => void> = []
+
+function clearWinControlState(): void {
+  hoveredWinBtn.value = null
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active.closest('.win-controls')) {
+    active.blur()
+  }
+}
+
+function onWinBtnLeave(btn: WinBtn): void {
+  if (hoveredWinBtn.value === btn) hoveredWinBtn.value = null
+}
+
+function onWindowStateDrop(): void {
+  hoveredWinBtn.value = null
+}
 
 async function refreshMaximized(): Promise<void> {
   if (!appWindow) return
@@ -141,25 +160,55 @@ async function runWindowAction(action: Promise<void>, failText: string): Promise
   }
 }
 function minimizeWindow(): void {
+  clearWinControlState()
   if (appWindow) void runWindowAction(appWindow.minimize(), '最小化失败')
 }
 function toggleMaximizeWindow(): void {
+  clearWinControlState()
   if (appWindow) void runWindowAction(appWindow.toggleMaximize(), '切换窗口状态失败')
 }
 function closeWindow(): void {
+  clearWinControlState()
   if (appWindow) void runWindowAction(appWindow.close(), '关闭窗口失败')
 }
 
+function onToggleTheme(event: MouseEvent): void {
+  const target = event.currentTarget
+  if (target instanceof HTMLElement) {
+    const rect = target.getBoundingClientRect()
+    toggleTheme({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+    return
+  }
+  toggleTheme({ x: event.clientX, y: event.clientY })
+}
+
 onMounted(async () => {
+  window.addEventListener('blur', onWindowStateDrop)
+  window.addEventListener('pointercancel', onWindowStateDrop)
+  document.addEventListener('visibilitychange', onWindowStateDrop)
   if (!appWindow) return
   await refreshMaximized()
-  // 拖动边缘、双击标题栏、Win + 方向键都会改变窗口状态，统一监听 resize 来刷新图标
-  unlistenResize = await appWindow.onResized(() => {
-    void refreshMaximized()
-  })
+  // 拖动边缘、跨 DPI 屏切换或失焦后刷新最大化状态并清理窗口按钮残余焦点与悬浮态
+  unlistenWindow = await Promise.all([
+    appWindow.onResized(() => {
+      clearWinControlState()
+      void refreshMaximized()
+    }),
+    appWindow.onFocusChanged(() => {
+      clearWinControlState()
+    }),
+    appWindow.onScaleChanged(() => {
+      clearWinControlState()
+      void refreshMaximized()
+    })
+  ])
 })
 onBeforeUnmount(() => {
-  unlistenResize?.()
+  window.removeEventListener('blur', onWindowStateDrop)
+  window.removeEventListener('pointercancel', onWindowStateDrop)
+  document.removeEventListener('visibilitychange', onWindowStateDrop)
+  for (const unlisten of unlistenWindow) unlisten()
+  unlistenWindow = []
 })
 </script>
 
@@ -225,7 +274,7 @@ onBeforeUnmount(() => {
                   type="button"
                   @click="goRecent(f)"
                 >
-                  <img :src="f.avatar" alt="" style="width: 18px; height: 18px; border-radius: 4px" />
+                  <Avatar :src="f.avatar" :name="f.name" :size="18" :radius="4" />
                   <span class="grow">{{ f.name }}</span>
                 </button>
               </template>
@@ -248,7 +297,7 @@ onBeforeUnmount(() => {
               <template v-if="forumMatches.length">
                 <div class="pop-section">贴吧</div>
                 <button v-for="f in forumMatches" :key="f.forumId" class="pop-item" type="button" @click="goForum(f)">
-                  <img :src="f.avatar" alt="" style="width: 18px; height: 18px; border-radius: 4px" />
+                  <Avatar :src="f.avatar" :name="f.forumNameShow || f.forumName" :size="18" :radius="4" />
                   <span class="grow">{{ f.forumNameShow || f.forumName }}</span>
                   <span class="muted num">{{ f.postNum }} 帖</span>
                 </button>
@@ -280,7 +329,7 @@ onBeforeUnmount(() => {
       <IconButton
         :icon="isDark() ? 'sun' : 'moon'"
         :title="isDark() ? '切换到浅色' : '切换到深色'"
-        @click="toggleTheme()"
+        @click="onToggleTheme"
       />
 
       <div class="tb-pop-anchor" data-popover-root>
@@ -298,27 +347,51 @@ onBeforeUnmount(() => {
       <button v-if="!session.user" class="btn btn-sm tb-login" type="button" @click="openModal('login')">登录</button>
       <div v-else class="tb-pop-anchor" data-popover-root>
         <button class="tb-avatar" type="button" :title="session.user.name" @click="togglePopover('notifications')">
-          <img :src="avatarUrl(session.user.portrait)" alt="" />
+          <Avatar :src="avatarUrl(session.user.portrait)" :name="session.user.name" :size="30" :radius="15" />
         </button>
         <Transition name="pop">
           <NotificationsPopover v-if="ui.popover === 'notifications'" />
         </Transition>
       </div>
 
-      <div v-if="inTauri" class="win-controls">
-        <button class="win-btn" type="button" title="最小化" aria-label="最小化" @click="minimizeWindow">
+      <div v-if="inTauri" class="win-controls" @pointerleave="hoveredWinBtn = null">
+        <button
+          class="win-btn"
+          :class="{ 'is-hover': hoveredWinBtn === 'min' }"
+          type="button"
+          title="最小化"
+          aria-label="最小化"
+          @pointerenter="hoveredWinBtn = 'min'"
+          @pointerleave="onWinBtnLeave('min')"
+          @mousedown.prevent
+          @click="minimizeWindow"
+        >
           <Icon name="winMin" :size="14" />
         </button>
         <button
           class="win-btn"
+          :class="{ 'is-hover': hoveredWinBtn === 'max' }"
           type="button"
           :title="maximizeLabel"
           :aria-label="maximizeLabel"
+          @pointerenter="hoveredWinBtn = 'max'"
+          @pointerleave="onWinBtnLeave('max')"
+          @mousedown.prevent
           @click="toggleMaximizeWindow"
         >
           <Icon :name="maximized ? 'winRestore' : 'winMax'" :size="12" />
         </button>
-        <button class="win-btn close" type="button" title="关闭" aria-label="关闭" @click="closeWindow">
+        <button
+          class="win-btn close"
+          :class="{ 'is-hover': hoveredWinBtn === 'close' }"
+          type="button"
+          title="关闭"
+          aria-label="关闭"
+          @pointerenter="hoveredWinBtn = 'close'"
+          @pointerleave="onWinBtnLeave('close')"
+          @mousedown.prevent
+          @click="closeWindow"
+        >
           <Icon name="winClose" :size="14" />
         </button>
       </div>

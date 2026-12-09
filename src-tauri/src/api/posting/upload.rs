@@ -18,6 +18,8 @@
 //!
 //! 图片宽高由调用方传入（前端能直接量出；参考库在客户端解码图片得到）。
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -25,6 +27,9 @@ use crate::error::TiebaError;
 use crate::http::{ApiClient, check_app_error};
 use crate::session::Session;
 use md5::{Digest, Md5};
+
+/// 分块上传默认块大小（512_000 字节，对齐 Oolong `ImageUploader.DEFAULT_CHUNK_SIZE`）。
+pub const DEFAULT_CHUNK_SIZE: usize = 512_000;
 
 /// 接口路径（App 表单主机）。
 const UPLOAD_PATH: &str = "/c/s/uploadPicture";
@@ -63,6 +68,20 @@ pub struct ImageUpload {
     pub save_origin: bool,
 }
 
+/// 前端直接送原图 Base64，由 Rust 端识别魔数、EXIF 旋正并决定无损直通或转码 JPEG。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RawImageUpload {
+    /// 原始图片文件字节的 Base64 编码。
+    pub bytes_base64: String,
+    /// 目标吧名（`small_flow_fname` 字段；可空）。
+    pub forum_name: String,
+    /// 水印类型。
+    pub watermark: PictureWatermark,
+    /// 是否按原图标准保留（≤ 10 MB 传原图，否则 ≤ 5 MB）。
+    pub save_origin: bool,
+}
+
 /// 上传成功的图片：直接可用于发帖内容。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -79,25 +98,112 @@ pub struct UploadedImage {
     pub content_tag: String,
 }
 
+/// 从 Base64 原文件字节预处理（直通 GIF/PNG/JPEG 或转换/缩放为 JPEG）并分块上传。
+pub async fn upload_raw_image(
+    client: &ApiClient,
+    session: &Session,
+    raw: RawImageUpload,
+) -> Result<UploadedImage, TiebaError> {
+    let decoded = BASE64_STANDARD
+        .decode(raw.bytes_base64.trim())
+        .map_err(|_| TiebaError::InvalidInput("图片 Base64 数据格式错误".to_owned()))?;
+    let save_origin = raw.save_origin;
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        super::image_prep::prepare_for_upload(&decoded, save_origin)
+    })
+    .await
+    .map_err(|err| TiebaError::Storage(format!("图片预处理任务中断: {err}")))??;
+
+    upload_image(
+        client,
+        session,
+        ImageUpload {
+            bytes: prepared.bytes,
+            width: prepared.width,
+            height: prepared.height,
+            forum_name: raw.forum_name,
+            watermark: raw.watermark,
+            save_origin: raw.save_origin,
+        },
+    )
+    .await
+}
+
 /// 上传图片（需登录态；游客由服务端返回未登录错误）。
+/// 小于等于 `DEFAULT_CHUNK_SIZE` 走单块表单；大图自动按 512000 字节分块上传。
 pub async fn upload_image(
     client: &ApiClient,
     session: &Session,
     image: ImageUpload,
 ) -> Result<UploadedImage, TiebaError> {
-    let form = build_upload_form(session, &image)?;
-    let value = client
-        .app_multipart(UPLOAD_PATH, &form, FILE_FIELD, &image.bytes)
-        .await?;
-    parse_upload_response(&value, image.width, image.height)
+    if image.bytes.len() <= DEFAULT_CHUNK_SIZE {
+        let form = build_upload_form(session, &image)?;
+        let value = client
+            .app_multipart(UPLOAD_PATH, &form, FILE_FIELD, &image.bytes)
+            .await?;
+        return parse_upload_response(&value, image.width, image.height);
+    }
+
+    let chunks = build_chunk_forms(session, &image, DEFAULT_CHUNK_SIZE)?;
+    let mut last_value = Value::Null;
+    for (form, slice) in chunks {
+        last_value = client
+            .app_multipart(UPLOAD_PATH, &form, FILE_FIELD, slice)
+            .await?;
+    }
+    parse_upload_response(&last_value, image.width, image.height)
 }
 
-/// 构造上传的文本字段（纯函数）：业务字段 + 凭据（经 [`Session::cred_form`]）。
+/// 构造单块上传文本字段（纯函数）：业务字段 + 凭据（经 [`Session::cred_form`]）。
 /// 公共参数的补全与 App 盐签名由 [`ApiClient::app_multipart`] 统一完成。
 /// 公开给 `probe_posting` 做 dry-run。
 pub fn build_upload_form(
     session: &Session,
     image: &ImageUpload,
+) -> Result<Vec<(String, String)>, TiebaError> {
+    build_chunk_form_with_resource(session, image, &md5_upper_hex(&image.bytes), 1, true)
+}
+
+/// 单个上传分块的 `(表单字段列表, 分块字节切片)`。
+pub type ChunkForm<'a> = (Vec<(String, String)>, &'a [u8]);
+
+/// 构造多块上传序列（纯函数）：`resourceId = MD5_UPPER + chunk_size`（对照 Oolong）。
+pub fn build_chunk_forms<'a>(
+    session: &Session,
+    image: &'a ImageUpload,
+    chunk_size: usize,
+) -> Result<Vec<ChunkForm<'a>>, TiebaError> {
+    let chunk_size = chunk_size.max(1);
+    let md5 = md5_upper_hex(&image.bytes);
+    let resource_id = format!("{md5}{chunk_size}");
+    let total = image.bytes.len().div_ceil(chunk_size);
+    let mut out = Vec::with_capacity(total);
+    for (idx, slice) in image.bytes.chunks(chunk_size).enumerate() {
+        let chunk_no = idx + 1;
+        let is_finish = chunk_no == total;
+        let form =
+            build_chunk_form_with_resource(session, image, &resource_id, chunk_no, is_finish)?;
+        out.push((form, slice));
+    }
+    Ok(out)
+}
+
+fn md5_upper_hex(bytes: &[u8]) -> String {
+    let mut hasher = Md5::new();
+    hasher.update(bytes);
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect()
+}
+
+fn build_chunk_form_with_resource(
+    session: &Session,
+    image: &ImageUpload,
+    resource_id: &str,
+    chunk_no: usize,
+    is_finish: bool,
 ) -> Result<Vec<(String, String)>, TiebaError> {
     if image.bytes.is_empty() {
         return Err(TiebaError::InvalidInput("图片内容不能为空".to_owned()));
@@ -114,21 +220,14 @@ pub fn build_upload_form(
         ));
     }
 
-    // Oolong：resourceId 的具体拼法在上层（MD5 + 分块大小）；单块上传取
-    // TiebaDesktop 的 MD5 大写十六进制
-    let mut hasher = Md5::new();
-    hasher.update(&image.bytes);
-    let resource_id: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02X}"))
-        .collect();
-
     let mut form = vec![
         ("alt".to_owned(), "json".to_owned()),
-        ("resourceId".to_owned(), resource_id),
-        ("chunkNo".to_owned(), "1".to_owned()),
-        ("isFinish".to_owned(), "1".to_owned()),
+        ("resourceId".to_owned(), resource_id.to_owned()),
+        ("chunkNo".to_owned(), chunk_no.to_string()),
+        (
+            "isFinish".to_owned(),
+            if is_finish { "1" } else { "0" }.to_owned(),
+        ),
         ("is_bjh".to_owned(), "0".to_owned()),
         ("size".to_owned(), image.bytes.len().to_string()),
         ("width".to_owned(), image.width.to_string()),
@@ -379,5 +478,27 @@ mod tests {
             parse_upload_response(&json!({"error_code": "0", "picId": "p"}), 1, 1),
             Err(TiebaError::Decode(_))
         ));
+    }
+
+    #[test]
+    fn 多块上传切片与finish标志正确() {
+        let mut case = image();
+        case.bytes = vec![0xAA; 1005];
+        let chunks = build_chunk_forms(&logged_session(), &case, 400).expect("chunks");
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(chunks[0].1.len(), 400);
+        assert_eq!(chunks[1].1.len(), 400);
+        assert_eq!(chunks[2].1.len(), 205);
+        assert_eq!(find(&chunks[0].0, "chunkNo"), Some("1"));
+        assert_eq!(find(&chunks[0].0, "isFinish"), Some("0"));
+        assert_eq!(find(&chunks[1].0, "chunkNo"), Some("2"));
+        assert_eq!(find(&chunks[1].0, "isFinish"), Some("0"));
+        assert_eq!(find(&chunks[2].0, "chunkNo"), Some("3"));
+        assert_eq!(find(&chunks[2].0, "isFinish"), Some("1"));
+        assert!(find(&chunks[0].0, "resourceId").unwrap().ends_with("400"));
+        assert_eq!(
+            find(&chunks[0].0, "resourceId"),
+            find(&chunks[2].0, "resourceId")
+        );
     }
 }

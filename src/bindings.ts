@@ -45,8 +45,10 @@ export const commands = {
 	getFans: (uid: number, page: number, options?: InvokeOptions) => typedError<UserListPage, ErrorPayload>(__TAURI_INVOKE("get_fans", { uid, page }, options)),
 	/**  取吧详情（吧页头部）。`fid` 与 `fname` 至少给一个，`fid` 优先。 */
 	getForumDetail: (fname: string | null, fid: number | null, options?: InvokeOptions) => typedError<ForumDetail, ErrorPayload>(__TAURI_INVOKE("get_forum_detail", { fname, fid }, options)),
-	/**  取当前登录账号关注的吧。游客态返回 `unauthorized`。 */
-	getFollowForums: (page: number, pageSize: number, options?: InvokeOptions) => typedError<FollowedForumsPage, ErrorPayload>(__TAURI_INVOKE("get_follow_forums", { page, pageSize }, options)),
+	/**  取指定用户（省略时为当前登录账号）关注的吧。省略 uid 且处于游客态时返回 `unauthorized`。 */
+	getFollowForums: (page: number, pageSize: number, uid: number | null, options?: InvokeOptions) => typedError<FollowedForumsPage, ErrorPayload>(__TAURI_INVOKE("get_follow_forums", { page, pageSize, uid }, options)),
+	/**  获取指定贴吧发帖可选的吧内分区列表。 */
+	getForumTabs: (fname: string, options?: InvokeOptions) => typedError<ThreadTab[], ErrorPayload>(__TAURI_INVOKE("get_forum_tabs", { fname }, options)),
 	/**  全吧搜索帖子。 */
 	searchThreads: (word: string, page: number, pageSize: number, sort: SearchSort, options?: InvokeOptions) => typedError<SearchPage<ThreadSearchItem>, ErrorPayload>(__TAURI_INVOKE("search_threads", { word, page, pageSize, sort }, options)),
 	/**  搜索吧（精确匹配 + 模糊列表）。 */
@@ -113,7 +115,12 @@ export const commands = {
 	getBlackInfo: (uid: number, options?: InvokeOptions) => typedError<BlacklistPermissions, ErrorPayload>(__TAURI_INVOKE("get_black_info", { uid }, options)),
 	/**  举报入口：服务端为举报某一层（`pid`）准备的网页地址。 */
 	getReportUrl: (pid: number, options?: InvokeOptions) => typedError<ReportInfo, ErrorPayload>(__TAURI_INVOKE("get_report_url", { pid }, options)),
-	/**  当前登录的账号；游客为 null。 */
+	/**  下载网络图片并写入系统剪贴板（先过 `net::validate_url` 安全校验，支持 PNG/JPEG/GIF/WebP）。 */
+	copyImage: (url: string, options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("copy_image", { url }, options)),
+	/**
+	 *  当前登录的账号；若本地已保存凭据但启动校验尚未完成（或此前断网未校验成），
+	 *  会等待/重试校验一次后再返回，避免界面启动抢跑把已登录用户误判为游客。
+	 */
 	getCurrentUser: (options?: InvokeOptions) => typedError<SelfInfo | null, ErrorPayload>(__TAURI_INVOKE("get_current_user", undefined, options)),
 	/**  用 BDUSS 登录：校验凭据并取回本人信息与 tbs。错误信息不回显 BDUSS。 */
 	loginWithBduss: (bduss: string, options?: InvokeOptions) => typedError<LoginOutcome, ErrorPayload>(__TAURI_INVOKE("login_with_bduss", { bduss }, options)),
@@ -164,6 +171,8 @@ export const commands = {
 	createThread: (input: NewThreadInput, captcha: CaptchaAnswer | null, options?: InvokeOptions) => typedError<PostOutcome, ErrorPayload>(__TAURI_INVOKE("create_thread", { input, captcha }, options)),
 	/**  上传一张图片，返回可直接拼进正文的片段 `#(pic,picId,宽,高)`。 */
 	uploadImage: (image: ImageUpload, options?: InvokeOptions) => typedError<UploadedImage, ErrorPayload>(__TAURI_INVOKE("upload_image", { image }, options)),
+	/**  由后端识别图片魔数、EXIF 旋正并完成无损直通或安全转换后分块上传。 */
+	uploadRawImage: (image: RawImageUpload, options?: InvokeOptions) => typedError<UploadedImage, ErrorPayload>(__TAURI_INVOKE("upload_raw_image", { image }, options)),
 	/**
 	 *  打开网页安全验证窗口（移植自 Oolong `CaptchaPage.kt`，用于 `vcode_type == "6"`）。
 	 * 
@@ -175,6 +184,30 @@ export const commands = {
 	captchaClose: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("captcha_close", undefined, options)),
 	/**  取旧式字符验证码图片的字节。地址只认百度系域名（见 [`captcha::captcha_url`]）。 */
 	getCaptchaImage: (url: string, options?: InvokeOptions) => typedError<number[], ErrorPayload>(__TAURI_INVOKE("get_captcha_image", { url }, options)),
+	/**  读取诊断摘要（版本、构建类型、日志目录、记录计数）。 */
+	getDiagnosticsSummary: (options?: InvokeOptions) => typedError<DiagnosticsSummary, ErrorPayload>(__TAURI_INVOKE("get_diagnostics_summary", undefined, options)),
+	/**  列出崩溃与非预期错误记录（最新在前）。 */
+	listDiagnosticRecords: (options?: InvokeOptions) => typedError<DiagnosticRecordBrief[], ErrorPayload>(__TAURI_INVOKE("list_diagnostic_records", undefined, options)),
+	/**  读取一条崩溃或错误记录全文（已脱敏）。 */
+	readDiagnosticRecord: (kind: RecordKind, id: string, options?: InvokeOptions) => typedError<string, ErrorPayload>(__TAURI_INVOKE("read_diagnostic_record", { kind, id }, options)),
+	/**  清空崩溃与错误记录。 */
+	clearDiagnosticRecords: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("clear_diagnostic_records", undefined, options)),
+	/**  读取最近运行日志条目（已脱敏，支持按最低级别筛选）。 */
+	readRecentLogs: (limit: number, minLevel: string | null, options?: InvokeOptions) => typedError<LogEntry[], ErrorPayload>(__TAURI_INVOKE("read_recent_logs", { limit, minLevel }, options)),
+	/**  清空当前及归档运行时日志。 */
+	clearRuntimeLogs: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("clear_runtime_logs", undefined, options)),
+	/**  前端汇报未捕获异常或运行时错误。 */
+	logFrontendError: (input: FrontendErrorInput, options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("log_frontend_error", { input }, options)),
+	/**  更新当前活跃路由标识，用于崩溃/后端报错附带页面上下文。 */
+	setDiagnosticPage: (page: string, options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("set_diagnostic_page", { page }, options)),
+	/**  在系统文件管理器中打开日志目录。 */
+	openLogDir: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("open_log_dir", undefined, options)),
+	/**  打开系统文件夹选择器更改日志与诊断存储位置；取消选择时返回 null。 */
+	chooseLogDir: (options?: InvokeOptions) => typedError<DiagnosticsSummary | null, ErrorPayload>(__TAURI_INVOKE("choose_log_dir", undefined, options)),
+	/**  恢复日志与诊断存储位置为系统默认目录。 */
+	resetLogDir: (options?: InvokeOptions) => typedError<DiagnosticsSummary, ErrorPayload>(__TAURI_INVOKE("reset_log_dir", undefined, options)),
+	/**  打包导出脱敏后的运行日志、崩溃与错误记录到下载目录（不可用时落到日志目录），并定位到该文件。 */
+	exportLogsBundle: (options?: InvokeOptions) => typedError<string, ErrorPayload>(__TAURI_INVOKE("export_logs_bundle", undefined, options)),
 };
 
 /* Types */
@@ -538,6 +571,29 @@ text: string;
 /**  广告跳转链接。 */
 url: string };
 
+export type DiagnosticRecordBrief = {
+	id: string,
+	kind: RecordKind,
+	category: string,
+	title: string,
+	firstTime: string,
+	lastTime: string,
+	count: number,
+};
+
+export type DiagnosticsSummary = {
+	version: string,
+	buildType: string,
+	os: string,
+	arch: string,
+	logDir: string,
+	defaultLogDir: string,
+	isCustomLogDir: boolean,
+	runtimeLogBytes: number,
+	crashCount: number,
+	errorCount: number,
+};
+
 /**  发送给前端的可序列化错误结构（也是前端 `ErrorPayload` 类型的来源）。 */
 export type ErrorPayload = {
 	/**
@@ -587,8 +643,10 @@ export type FeedThread = {
 	title: string,
 	/**  摘要：首楼文本。 */
 	summary: string,
-	/**  缩略图 URL。 */
+	/**  缩略图 URL（列表卡片用）。 */
 	thumbnails: string[],
+	/**  高清/原图预览 URL（大图看图器 / 悬停预览用，与 `thumbnails` 按下标对应）。 */
+	originThumbnails: string[],
 	/**  所在吧。 */
 	forum: FeedForum,
 	/**  作者。 */
@@ -726,6 +784,15 @@ export type ForumSearchResult = {
 	fuzzy: ForumSearchItem[],
 };
 
+export type FrontendErrorInput = {
+	level: string,
+	source: string,
+	kind: string,
+	page: string | null,
+	message: string,
+	stack: string | null,
+};
+
 /**  首页「热门」流的一页：热帖列表 + 服务端下发的频道分类。 */
 export type HotFeedPage = {
 	page: FeedPagination,
@@ -771,6 +838,13 @@ export type ListedUser = {
 	intro: string,
 	/**  查看者是否已关注该用户（has_concerned）。 */
 	followed: boolean,
+};
+
+export type LogEntry = {
+	time: string,
+	level: string,
+	target: string,
+	message: string,
 };
 
 /**  登录结果：本人信息 + 凭据是否已持久化。 */
@@ -1026,6 +1100,20 @@ export type QrStatus =
  */
 "expired";
 
+/**  前端直接送原图 Base64，由 Rust 端识别魔数、EXIF 旋正并决定无损直通或转码 JPEG。 */
+export type RawImageUpload = {
+	/**  原始图片文件字节的 Base64 编码。 */
+	bytesBase64: string,
+	/**  目标吧名（`small_flow_fname` 字段；可空）。 */
+	forumName: string,
+	/**  水印类型。 */
+	watermark: PictureWatermark,
+	/**  是否按原图标准保留（≤ 10 MB 传原图，否则 ≤ 5 MB）。 */
+	saveOrigin: boolean,
+};
+
+export type RecordKind = "crash" | "error";
+
 /**  回复我的页。 */
 export type RepliesPage = {
 	/**  当前页码。 */
@@ -1132,6 +1220,8 @@ export type SearchImage = {
 	smallPic: string,
 	/**  大图。 */
 	bigPic: string,
+	/**  高清/原图（优先 origin_pic / src_pic，缺失时退回 big_pic / small_pic）。 */
+	originPic: string,
 };
 
 /**  帖子搜索结果页。 */
@@ -1288,6 +1378,8 @@ export type ThreadBrief = {
 	summary: string,
 	/**  缩略图地址（图片帖的图片；视频帖为封面）。 */
 	thumbnails: string[],
+	/**  高清/原图预览地址（大图看图器 / 悬停预览用）。 */
+	originThumbnails: string[],
 };
 
 /**  帖子详情（线程看帖页一页的数据）。 */
@@ -1484,8 +1576,10 @@ export type UserContentItem = {
 	title: string,
 	/**  文本内容（内容碎片里文本类的拼接）。 */
 	text: string,
-	/**  图片链接（回复取内容碎片里的图，主题帖取 media 小图）。 */
+	/**  缩略图链接（列表卡片用）。 */
 	images: string[],
+	/**  高清/原图链接（大图预览与复制用，与 `images` 一一对应）。 */
+	originImages: string[],
 	/**  回复数（回复条目为所在主题帖的回复数）。 */
 	replyNum: number,
 	/**  浏览数（回复条目为所在主题帖的浏览数）。 */
@@ -1712,7 +1806,8 @@ export type MockCommandHandlers = {
     getFollowedUsers: (args: { uid: number; page: number }) => UserListPage | Promise<UserListPage>,
     getFans: (args: { uid: number; page: number }) => UserListPage | Promise<UserListPage>,
     getForumDetail: (args: { fname: string | null; fid: number | null }) => ForumDetail | Promise<ForumDetail>,
-    getFollowForums: (args: { page: number; pageSize: number }) => FollowedForumsPage | Promise<FollowedForumsPage>,
+    getFollowForums: (args: { page: number; pageSize: number; uid: number | null }) => FollowedForumsPage | Promise<FollowedForumsPage>,
+    getForumTabs: (args: { fname: string }) => ThreadTab[] | Promise<ThreadTab[]>,
     searchThreads: (args: { word: string; page: number; pageSize: number; sort: SearchSort }) => SearchPage<ThreadSearchItem> | Promise<SearchPage<ThreadSearchItem>>,
     searchForums: (args: { word: string }) => ForumSearchResult | Promise<ForumSearchResult>,
     searchUsers: (args: { word: string }) => UserSearchResult | Promise<UserSearchResult>,
@@ -1741,6 +1836,7 @@ export type MockCommandHandlers = {
     setBlacklist: (args: { uid: number; permissions: BlacklistPermissions }) => WriteResult | Promise<WriteResult>,
     getBlackInfo: (args: { uid: number }) => BlacklistPermissions | Promise<BlacklistPermissions>,
     getReportUrl: (args: { pid: number }) => ReportInfo | Promise<ReportInfo>,
+    copyImage: (args: { url: string }) => null | Promise<null>,
     getCurrentUser: () => SelfInfo | null | Promise<SelfInfo | null>,
     loginWithBduss: (args: { bduss: string }) => LoginOutcome | Promise<LoginOutcome>,
     qrLoginStart: () => QrLoginView | Promise<QrLoginView>,
@@ -1754,9 +1850,22 @@ export type MockCommandHandlers = {
     addPost: (args: { input: ReplyInput; captcha: CaptchaAnswer | null }) => PostOutcome | Promise<PostOutcome>,
     createThread: (args: { input: NewThreadInput; captcha: CaptchaAnswer | null }) => PostOutcome | Promise<PostOutcome>,
     uploadImage: (args: { image: ImageUpload }) => UploadedImage | Promise<UploadedImage>,
+    uploadRawImage: (args: { image: RawImageUpload }) => UploadedImage | Promise<UploadedImage>,
     captchaOpen: (args: { url: string }) => null | Promise<null>,
     captchaClose: () => null | Promise<null>,
     getCaptchaImage: (args: { url: string }) => number[] | Promise<number[]>,
+    getDiagnosticsSummary: () => DiagnosticsSummary | Promise<DiagnosticsSummary>,
+    listDiagnosticRecords: () => DiagnosticRecordBrief[] | Promise<DiagnosticRecordBrief[]>,
+    readDiagnosticRecord: (args: { kind: RecordKind; id: string }) => string | Promise<string>,
+    clearDiagnosticRecords: () => null | Promise<null>,
+    readRecentLogs: (args: { limit: number; minLevel: string | null }) => LogEntry[] | Promise<LogEntry[]>,
+    clearRuntimeLogs: () => null | Promise<null>,
+    logFrontendError: (args: { input: FrontendErrorInput }) => null | Promise<null>,
+    setDiagnosticPage: (args: { page: string }) => null | Promise<null>,
+    openLogDir: () => null | Promise<null>,
+    chooseLogDir: () => DiagnosticsSummary | null | Promise<DiagnosticsSummary | null>,
+    resetLogDir: () => DiagnosticsSummary | Promise<DiagnosticsSummary>,
+    exportLogsBundle: () => string | Promise<string>,
 };
 
 /**
@@ -1795,6 +1904,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_fans": return mockCommandHandler(mockHandlers.getFans, "get_fans", args);
             case "get_forum_detail": return mockCommandHandler(mockHandlers.getForumDetail, "get_forum_detail", args);
             case "get_follow_forums": return mockCommandHandler(mockHandlers.getFollowForums, "get_follow_forums", args);
+            case "get_forum_tabs": return mockCommandHandler(mockHandlers.getForumTabs, "get_forum_tabs", args);
             case "search_threads": return mockCommandHandler(mockHandlers.searchThreads, "search_threads", args);
             case "search_forums": return mockCommandHandler(mockHandlers.searchForums, "search_forums", args);
             case "search_users": return mockCommandHandler(mockHandlers.searchUsers, "search_users", args);
@@ -1823,6 +1933,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "set_blacklist": return mockCommandHandler(mockHandlers.setBlacklist, "set_blacklist", args);
             case "get_black_info": return mockCommandHandler(mockHandlers.getBlackInfo, "get_black_info", args);
             case "get_report_url": return mockCommandHandler(mockHandlers.getReportUrl, "get_report_url", args);
+            case "copy_image": return mockCommandHandler(mockHandlers.copyImage, "copy_image", args);
             case "get_current_user": return mockCommandHandler(mockHandlers.getCurrentUser, "get_current_user", args);
             case "login_with_bduss": return mockCommandHandler(mockHandlers.loginWithBduss, "login_with_bduss", args);
             case "qr_login_start": return mockCommandHandler(mockHandlers.qrLoginStart, "qr_login_start", args);
@@ -1836,9 +1947,22 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "add_post": return mockCommandHandler(mockHandlers.addPost, "add_post", args);
             case "create_thread": return mockCommandHandler(mockHandlers.createThread, "create_thread", args);
             case "upload_image": return mockCommandHandler(mockHandlers.uploadImage, "upload_image", args);
+            case "upload_raw_image": return mockCommandHandler(mockHandlers.uploadRawImage, "upload_raw_image", args);
             case "captcha_open": return mockCommandHandler(mockHandlers.captchaOpen, "captcha_open", args);
             case "captcha_close": return mockCommandHandler(mockHandlers.captchaClose, "captcha_close", args);
             case "get_captcha_image": return mockCommandHandler(mockHandlers.getCaptchaImage, "get_captcha_image", args);
+            case "get_diagnostics_summary": return mockCommandHandler(mockHandlers.getDiagnosticsSummary, "get_diagnostics_summary", args);
+            case "list_diagnostic_records": return mockCommandHandler(mockHandlers.listDiagnosticRecords, "list_diagnostic_records", args);
+            case "read_diagnostic_record": return mockCommandHandler(mockHandlers.readDiagnosticRecord, "read_diagnostic_record", args);
+            case "clear_diagnostic_records": return mockCommandHandler(mockHandlers.clearDiagnosticRecords, "clear_diagnostic_records", args);
+            case "read_recent_logs": return mockCommandHandler(mockHandlers.readRecentLogs, "read_recent_logs", args);
+            case "clear_runtime_logs": return mockCommandHandler(mockHandlers.clearRuntimeLogs, "clear_runtime_logs", args);
+            case "log_frontend_error": return mockCommandHandler(mockHandlers.logFrontendError, "log_frontend_error", args);
+            case "set_diagnostic_page": return mockCommandHandler(mockHandlers.setDiagnosticPage, "set_diagnostic_page", args);
+            case "open_log_dir": return mockCommandHandler(mockHandlers.openLogDir, "open_log_dir", args);
+            case "choose_log_dir": return mockCommandHandler(mockHandlers.chooseLogDir, "choose_log_dir", args);
+            case "reset_log_dir": return mockCommandHandler(mockHandlers.resetLogDir, "reset_log_dir", args);
+            case "export_logs_bundle": return mockCommandHandler(mockHandlers.exportLogsBundle, "export_logs_bundle", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

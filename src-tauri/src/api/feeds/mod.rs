@@ -68,8 +68,10 @@ pub struct FeedThread {
     pub title: String,
     /// 摘要：首楼文本。
     pub summary: String,
-    /// 缩略图 URL。
+    /// 缩略图 URL（列表卡片用）。
     pub thumbnails: Vec<String>,
+    /// 高清/原图预览 URL（大图看图器 / 悬停预览用，与 `thumbnails` 按下标对应）。
+    pub origin_thumbnails: Vec<String>,
     /// 所在吧。
     pub forum: FeedForum,
     /// 作者。
@@ -119,6 +121,7 @@ fn feed_thread_from_pb(thread: &tb::ThreadInfo) -> FeedThread {
         },
         summary: summary_of(thread),
         thumbnails: thumbnails_of(thread),
+        origin_thumbnails: origin_thumbnails_of(thread),
         forum: FeedForum {
             id: forum.map_or(thread.fid, |forum| {
                 if forum.id != 0 { forum.id } else { thread.fid }
@@ -148,31 +151,60 @@ fn feed_thread_from_pb(thread: &tb::ThreadInfo) -> FeedThread {
     }
 }
 
-/// 帖子卡片的缩略图：图片帖取 media 里的图；一张图都没有时（视频帖）用视频封面兜底。
-/// 信息流与吧内帖子列表共用。
-pub(crate) fn thumbnails_of(thread: &tb::ThreadInfo) -> Vec<String> {
-    let mut thumbnails: Vec<String> = thread
+/// 帖子卡片的缩略图与高清预览图：图片帖取 `media`；没有图片（视频帖）时用视频封面兜底。
+fn collect_media_urls(thread: &tb::ThreadInfo, pick: fn(&tb::Media) -> String) -> Vec<String> {
+    let mut urls: Vec<String> = thread
         .media
         .iter()
-        .map(pick_thumbnail)
+        .map(pick)
         .filter(|url| !url.is_empty())
         .collect();
-    if thumbnails.is_empty()
+    if urls.is_empty()
         && let Some(video) = thread.video_info.as_ref()
         && !video.thumbnail_url.is_empty()
     {
-        thumbnails.push(video.thumbnail_url.clone());
+        urls.push(video.thumbnail_url.clone());
     }
-    thumbnails
+    urls
 }
 
-/// 图片的缩略图地址：优先中图，没有时用小图。
+/// 帖子卡片的缩略图（列表网格用）。信息流与吧内帖子列表共用。
+pub(crate) fn thumbnails_of(thread: &tb::ThreadInfo) -> Vec<String> {
+    collect_media_urls(thread, pick_thumbnail)
+}
+
+/// 帖子卡片的高清/原图地址（大图看图器 / 悬停预览用）。
+pub(crate) fn origin_thumbnails_of(thread: &tb::ThreadInfo) -> Vec<String> {
+    collect_media_urls(thread, pick_origin_thumbnail)
+}
+
+fn first_non_empty(candidates: &[&str]) -> String {
+    candidates
+        .iter()
+        .copied()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// 列表卡片缩略图地址：优先中大图（big_pic / src_pic），最后退回小图。
 fn pick_thumbnail(media: &tb::Media) -> String {
-    if media.big_pic.is_empty() {
-        media.small_pic.clone()
-    } else {
-        media.big_pic.clone()
-    }
+    first_non_empty(&[
+        &media.big_pic,
+        &media.src_pic,
+        &media.origin_pic,
+        &media.small_pic,
+    ])
+}
+
+/// 大图浏览 / 悬停预览地址：优先原图（origin_pic），其次 1920 高清图（src_pic），再其次大图/小图。
+fn pick_origin_thumbnail(media: &tb::Media) -> String {
+    first_non_empty(&[
+        &media.origin_pic,
+        &media.src_pic,
+        &media.big_pic,
+        &media.small_pic,
+    ])
 }
 
 /// 用户展示名：昵称优先，没有昵称时用用户名。
@@ -296,12 +328,19 @@ mod tests {
         let mut t = thread();
         t.media = vec![
             tb::Media {
+                origin_pic: "origin.jpg".to_owned(),
+                src_pic: "src1920.jpg".to_owned(),
                 big_pic: "big.jpg".to_owned(),
                 small_pic: "small.jpg".to_owned(),
                 ..tb::Media::default()
             },
             tb::Media {
+                src_pic: "src2.jpg".to_owned(),
                 small_pic: "small2.jpg".to_owned(),
+                ..tb::Media::default()
+            },
+            tb::Media {
+                small_pic: "small3.jpg".to_owned(),
                 ..tb::Media::default()
             },
             tb::Media::default(),
@@ -311,10 +350,22 @@ mod tests {
             ..tb::VideoInfo::default()
         });
         let card = feed_thread_from_pb(&t);
-        // 优先中图、没有中图用小图、空地址丢弃；有图片时不再补视频封面
+        // 卡片优先中大图、没有中图才退回 src/小图；看图器预览优先原图 / src_pic
         assert_eq!(
             card.thumbnails,
-            vec!["big.jpg".to_owned(), "small2.jpg".to_owned()]
+            vec![
+                "big.jpg".to_owned(),
+                "src2.jpg".to_owned(),
+                "small3.jpg".to_owned()
+            ]
+        );
+        assert_eq!(
+            card.origin_thumbnails,
+            vec![
+                "origin.jpg".to_owned(),
+                "src2.jpg".to_owned(),
+                "small3.jpg".to_owned()
+            ]
         );
     }
 

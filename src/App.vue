@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import TitleBar from './components/shell/TitleBar.vue'
 import NavRail from './components/shell/NavRail.vue'
 import WorkStage from './components/shell/WorkStage.vue'
@@ -11,6 +11,8 @@ import HoverPreview from './components/overlays/HoverPreview.vue'
 import {
   ws,
   focusedTab,
+  activeRoute,
+  routeKey,
   back,
   forward,
   closeTab,
@@ -18,11 +20,14 @@ import {
   reload,
   toggleSplit,
   activateTab,
-  tabsIn
+  tabsIn,
+  type Pane,
+  type ViewName
 } from './stores/workspace.ts'
 import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
 import { navOpen, toggleNav } from './stores/settings.ts'
 import { refreshUser } from './stores/session'
+import { syncDiagnosticPage } from './lib/diagnostics'
 
 const frame = ref<HTMLElement | null>(null)
 let frameObserver: ResizeObserver | null = null
@@ -31,6 +36,23 @@ onMounted(() => {
   // 启动时向后端确认当前账号（登录态相关的列表会跟着 session 变化自动加载）
   void refreshUser()
 })
+
+watch(
+  () => {
+    const r = activeRoute(ws.focused)
+    return r ? `${routeKey(r)}@${ws.focused}` : ''
+  },
+  () => {
+    const r = activeRoute(ws.focused)
+    const desc = r
+      ? [r.view, r.forumName || r.forumId, r.threadId, r.userId, r.channel, r.tab, r.section]
+          .filter((v) => v !== undefined && v !== '')
+          .join(':')
+      : '-'
+    syncDiagnosticPage(desc)
+  },
+  { immediate: true }
+)
 
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement | null
@@ -96,17 +118,93 @@ function onPointerDown(e: PointerEvent) {
   if (ui.popover && !target?.closest('[data-popover-root]')) closePopover()
 }
 
+const PAGE_MENU_VIEWS = new Set<ViewName>(['home', 'forums', 'bar', 'search', 'profile'])
+
+function extractReadingBlockText(target: Element | null): string {
+  const rich = target?.closest<HTMLElement>('.fl-text, .sr-text, .th-title')
+  if (rich?.textContent?.trim()) return rich.textContent.trim()
+  const floor = target?.closest<HTMLElement>('.floor')?.querySelector<HTMLElement>('.fl-text')
+  return floor?.textContent?.trim() ?? ''
+}
+
 function onCtxMenu(e: MouseEvent) {
   const target = e.target as Element | null
+  // 可编辑框保留浏览器原生文本菜单（复制/粘贴/剪切/全选）
+  if (target?.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return
+  // 其他区域一律屏蔽 WebView2 默认浏览器菜单
+  e.preventDefault()
+
+  const selected = window.getSelection()?.toString().trim() ?? ''
+
+  // 图片（帖子网格、大图看图器、楼层附图）：支持复制图片/复制链接/打开原图
+  const mediaTarget = target?.closest('img[data-full-src], .lb-img, .mgrid-item')
+  const img =
+    mediaTarget instanceof HTMLImageElement
+      ? mediaTarget
+      : (mediaTarget?.querySelector<HTMLImageElement>('img') ?? null)
+  if (img) {
+    const src = img.dataset.fullSrc || img.currentSrc || img.src
+    if (src) {
+      let gallery: string[] = [src]
+      if (img.dataset.fullList) {
+        try {
+          const parsed: unknown = JSON.parse(img.dataset.fullList)
+          if (Array.isArray(parsed) && parsed.length) {
+            gallery = parsed.filter((x): x is string => typeof x === 'string' && x.length > 0)
+          }
+        } catch {
+          // 忽略坏数据，退回单张
+        }
+      }
+      openCtx('image', e, {
+        src,
+        images: gallery,
+        index: Number(img.dataset.fullIndex ?? 0) || 0,
+        inLightbox: Boolean(img.closest('.lb')),
+        selected: selected || undefined
+      })
+      return
+    }
+  }
+
   const el = target?.closest<HTMLElement>('[data-ctx]')
-  if (!el || !el.dataset.ctx) return
-  // data-ctx-from tells the menu where the item was invoked (e.g. the nav rail adds "从侧栏移除")
-  // data-ctx 只由本仓模板写成 'forum' / 'thread'（'tab' 走 openCtx 直调），这里收窄为联合类型
-  openCtx(el.dataset.ctx as CtxKind, e, {
-    id: el.dataset.id,
-    title: el.dataset.title || undefined,
-    from: el.dataset.ctxFrom || undefined
-  })
+  if (el?.dataset.ctx) {
+    // data-ctx-from tells the menu where the item was invoked (e.g. the nav rail adds "从侧栏移除")
+    openCtx(el.dataset.ctx as CtxKind, e, {
+      id: el.dataset.id,
+      title: el.dataset.title || undefined,
+      from: el.dataset.ctxFrom || undefined,
+      selected: selected || undefined
+    })
+    return
+  }
+
+  const paneEl = target?.closest<HTMLElement>('[data-pane-drop]')
+  if (paneEl) {
+    const pane = (paneEl.dataset.paneDrop === 'right' ? 'right' : 'left') as Pane
+    const route = activeRoute(pane)
+    const view = route?.view
+    if (view === 'thread') {
+      const blockText = selected ? '' : extractReadingBlockText(target)
+      openCtx('threadPage', e, {
+        pane,
+        threadId: route?.threadId,
+        selected: selected || undefined,
+        blockText: blockText || undefined
+      })
+      return
+    }
+    if (view && PAGE_MENU_VIEWS.has(view)) {
+      openCtx('page', e, { pane, selected: selected || undefined })
+      return
+    }
+  }
+
+  if (selected) {
+    openCtx('selection', e, { selected })
+    return
+  }
+  closeCtx()
 }
 
 onMounted(() => {

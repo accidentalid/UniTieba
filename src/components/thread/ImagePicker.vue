@@ -1,19 +1,29 @@
-/* 图片选择区：缩略图 + 「插入图片」按钮。回帖框、发新帖弹窗共用。 * 状态由父组件经 useImages
-持有，这里只负责展示与事件。 */
+/* 图片选择区：缩略图 + 「插入图片」/「原图」开关 / 水印选项。回帖框、发新帖弹窗共用。 */
 <script setup lang="ts">
-import { ref, toRefs } from 'vue'
+import { ref } from 'vue'
 import Icon from '../ui/Icon.vue'
+import type { PictureWatermark } from '../../bindings'
 import { MAX_IMAGES } from '../../composables/useImages'
 
-const props = defineProps<{
-  images: { picId: string; url: string }[]
-  uploading: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    images: { picId: string; url: string }[]
+    uploading: boolean
+    saveOrigin?: boolean
+    watermark?: PictureWatermark
+  }>(),
+  {
+    saveOrigin: false,
+    watermark: 'none'
+  }
+)
+
 const emit = defineEmits<{
   picked: [files: File[]]
   remove: [picId: string]
+  'update:saveOrigin': [value: boolean]
+  'update:watermark': [value: PictureWatermark]
 }>()
-const { images, uploading } = toRefs(props)
 
 const picker = ref<HTMLInputElement | null>(null)
 
@@ -28,12 +38,17 @@ function onPicked(event: Event) {
   input.value = ''
   emit('picked', files)
 }
+
+function onWatermarkChange(event: Event) {
+  const select = event.target as HTMLSelectElement
+  emit('update:watermark', select.value as PictureWatermark)
+}
 </script>
 
 <template>
   <div class="pick">
-    <div v-if="images.length" class="thumbs">
-      <div v-for="image in images" :key="image.picId" class="thumb">
+    <div v-if="props.images.length" class="thumbs">
+      <div v-for="image in props.images" :key="image.picId" class="thumb">
         <img :src="image.url" alt="" draggable="false" />
         <button class="icon-btn icon-btn-sm thumb-del" type="button" title="移除" @click="emit('remove', image.picId)">
           <Icon name="closeSm" :size="12" />
@@ -45,13 +60,28 @@ function onPicked(event: Event) {
       <button
         class="icon-btn icon-btn-sm"
         type="button"
-        title="插入图片"
-        :disabled="images.length >= MAX_IMAGES || uploading"
+        title="插入图片（支持粘贴或拖拽图片）"
+        :disabled="props.images.length >= MAX_IMAGES || props.uploading"
         @click="pick"
       >
         <Icon name="imageAdd" :size="16" />
       </button>
-      <span v-if="uploading" class="pick-note"><span class="mini-spinner"></span>图片上传中…</span>
+      <slot name="before" />
+      <button
+        class="chip opt-chip"
+        :class="{ 'is-on': props.saveOrigin }"
+        type="button"
+        title="上传未压缩原图（GIF/PNG/JPEG 10 MB 内直通）"
+        @click="emit('update:saveOrigin', !props.saveOrigin)"
+      >
+        原图
+      </button>
+      <select class="wm-select" aria-label="图片水印" :value="props.watermark" @change="onWatermarkChange">
+        <option value="none">无水印</option>
+        <option value="forumName">吧名水印</option>
+        <option value="userName">用户名水印</option>
+      </select>
+      <span v-if="props.uploading" class="pick-note"><span class="mini-spinner"></span>图片上传中…</span>
       <slot />
     </div>
   </div>
@@ -85,11 +115,44 @@ function onPicked(event: Event) {
 }
 .tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--stroke);
+}
+.opt-chip {
+  height: 24px;
+  padding: 0 9px;
+  font-size: var(--fs-2xs);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--stroke-strong);
+  color: var(--text-2);
+}
+.opt-chip:hover {
+  background: var(--bg-subtle);
+  color: var(--text-1);
+}
+.opt-chip.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+.wm-select {
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+  outline: none;
+  cursor: pointer;
+}
+.wm-select:hover {
+  background: var(--bg-subtle-hover);
+  color: var(--text-1);
 }
 .pick-note {
   display: inline-flex;
@@ -102,8 +165,8 @@ function onPicked(event: Event) {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
+  border: 2px solid var(--stroke-strong);
+  border-top-color: var(--accent);
   animation: spin 0.7s linear infinite;
 }
 </style>

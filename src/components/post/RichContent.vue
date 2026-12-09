@@ -27,6 +27,9 @@ const inline = computed(() =>
 const images = computed(() =>
   props.contents.flatMap((item) => (item.type === 'image' ? [item.url960 || item.url720 || item.urlOrigin] : []))
 )
+const fullImages = computed(() =>
+  props.contents.flatMap((item) => (item.type === 'image' ? [item.urlOrigin || item.url960 || item.url720] : []))
+)
 const videos = computed(() => props.contents.filter((item): item is Video => item.type === 'video'))
 
 function emojiSrc(id: string, desc: string): string | null {
@@ -94,7 +97,7 @@ function openLink(item: Link, event: MouseEvent): void {
         <!-- tiebaPlus 是广告，不渲染 -->
       </template>
     </p>
-    <MediaGrid v-if="!noImage && images.length" class="rich-media" :images="images" />
+    <MediaGrid v-if="!noImage && images.length" class="rich-media" :images="images" :full-images="fullImages" />
     <VideoPlayer v-for="video in videos" :key="video.src" :video="video" :no-image="noImage" />
   </div>
 </template>

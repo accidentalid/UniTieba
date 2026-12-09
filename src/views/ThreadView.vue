@@ -16,6 +16,7 @@ import {
   type PropType
 } from 'vue'
 import Icon from '../components/ui/Icon.vue'
+import Avatar from '../components/ui/Avatar.vue'
 import LevelBadge from '../components/ui/LevelBadge.vue'
 import FloorNav from '../components/thread/FloorNav.vue'
 import FloorItem from '../components/thread/FloorItem.vue'
@@ -231,10 +232,19 @@ function jumpToTarget(hit: { postId: number; commentId?: number } | null): void 
 const geo = reactive({ tops: {} as Record<string, number>, contentH: 0, viewH: 0 })
 let scroller: HTMLElement | null = null
 let spyTimer = 0
+let scrollRevealTimer = 0
+let lastScrollTop = 0
 let contentObserver: ResizeObserver | null = null
 let viewObserver: ResizeObserver | null = null
 const currentFloor = ref(0)
 const currentKey = ref('') // key of the floor in view (the post's pid)
+const scrolling = ref(false)
+const nearBottom = ref(false)
+const composerEngaged = ref(false)
+const composerHover = ref(false)
+const composerHidden = computed(
+  () => scrolling.value && !composerEngaged.value && !composerHover.value && !nearBottom.value
+)
 
 function measure(): void {
   if (!root.value || !scroller) return
@@ -266,8 +276,29 @@ function runSpy(): void {
   }
 }
 
+function updateScrollBottom(): void {
+  if (!scroller) return
+  nearBottom.value = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 64
+}
+
 /* timer-throttled on purpose: animation frames stop when the window is hidden */
 function onScroll(): void {
+  if (scroller) {
+    const top = scroller.scrollTop
+    const delta = Math.abs(top - lastScrollTop)
+    lastScrollTop = top
+    updateScrollBottom()
+    if (delta >= 3 && !nearBottom.value) {
+      scrolling.value = true
+      clearTimeout(scrollRevealTimer)
+      scrollRevealTimer = window.setTimeout(() => {
+        scrolling.value = false
+      }, 420)
+    } else if (nearBottom.value) {
+      clearTimeout(scrollRevealTimer)
+      scrolling.value = false
+    }
+  }
   if (spyTimer) return
   spyTimer = window.setTimeout(() => {
     spyTimer = 0
@@ -278,6 +309,8 @@ function onScroll(): void {
 onMounted(() => {
   scroller = root.value?.closest<HTMLElement>('.pane-scroll') ?? null
   if (!scroller) return
+  lastScrollTop = scroller.scrollTop
+  updateScrollBottom()
   scroller.addEventListener('scroll', onScroll, { passive: true })
   // images / fonts / resizing change the layout → re-measure
   contentObserver = new ResizeObserver(measure)
@@ -289,14 +322,24 @@ onMounted(() => {
   void reset()
 })
 onActivated(() => {
+  scrolling.value = false
+  if (scroller) {
+    lastScrollTop = scroller.scrollTop
+    updateScrollBottom()
+  }
   measure()
   runSpy()
 })
 onDeactivated(() => {
   clearTimeout(spyTimer)
+  clearTimeout(scrollRevealTimer)
   spyTimer = 0
+  scrollRevealTimer = 0
+  scrolling.value = false
 })
 onBeforeUnmount(() => {
+  clearTimeout(spyTimer)
+  clearTimeout(scrollRevealTimer)
   scroller && scroller.removeEventListener('scroll', onScroll)
   contentObserver?.disconnect()
   viewObserver?.disconnect()
@@ -492,7 +535,7 @@ async function onSent(postId: number): Promise<void> {
             <span v-if="meta.isGood" class="badge badge-good">精</span>{{ meta.title }}
           </h1>
           <div class="th-meta">
-            <img class="avatar" :src="avatarUrl(meta.author.portrait)" alt="" style="width: 40px; height: 40px" />
+            <Avatar :src="avatarUrl(meta.author.portrait)" :name="authorName" :size="40" :radius="20" />
             <div class="grow">
               <div class="th-author">
                 {{ authorName }} <LevelBadge :level="meta.author.level" :show-title="false" />
@@ -577,15 +620,28 @@ async function onSent(postId: number): Promise<void> {
           </div>
           <div v-else-if="loaded" class="empty th-state"><span>这个帖子还没有回复</span></div>
 
-          <ReplyComposer
-            v-if="settings.enableReply && posts.length"
-            :thread-id="tid"
-            :forum-id="forum.id"
-            :forum-name="forum.name"
-            @sent="onSent"
-          />
-          <div v-else-if="!settings.enableReply" class="th-closed">
-            <Icon name="prohibited" :size="16" />已在设置里关闭回复
+          <div
+            v-if="settings.labPosting && posts.length"
+            class="th-composer-dock"
+            :class="{ 'is-hidden': composerHidden }"
+            @pointerenter="composerHover = true"
+            @pointerleave="composerHover = false"
+          >
+            <ReplyComposer
+              :thread-id="tid"
+              :forum-id="forum.id"
+              :forum-name="forum.name"
+              floating
+              @sent="onSent"
+              @engaged-change="composerEngaged = $event"
+            />
+          </div>
+          <div v-else-if="!settings.labPosting" class="th-closed">
+            <Icon name="beaker" :size="16" />
+            <span>发帖与回帖属于实验室功能，默认关闭</span>
+            <button class="th-lab-btn" type="button" @click="navigate({ view: 'settings', section: 'lab' })">
+              前往实验室开启
+            </button>
           </div>
         </div>
       </div>
@@ -711,11 +767,33 @@ async function onSent(postId: number): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
+  flex-wrap: wrap;
   padding: 14px;
   border-radius: var(--radius-md);
   background: var(--bg-sunken);
   color: var(--text-3);
   font-size: var(--fs-sm);
+}
+.th-lab-btn {
+  color: var(--accent);
+  font-weight: 600;
+}
+.th-composer-dock {
+  position: sticky;
+  bottom: 14px;
+  z-index: 25;
+  margin-top: 20px;
+  transition:
+    transform 240ms var(--ease-out),
+    opacity 190ms var(--ease-out);
+}
+.th-composer-dock.is-hidden {
+  opacity: 0;
+  transform: translateY(calc(100% + 28px));
+  pointer-events: none;
+}
+.th-lab-btn:hover {
+  text-decoration: underline;
 }
 </style>

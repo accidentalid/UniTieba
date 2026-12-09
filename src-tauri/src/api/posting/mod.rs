@@ -23,6 +23,7 @@
 //! 来源声明：Oolong（GPL-3.0）、TiebaDesktop（MIT）、aiotieba（The Unlicense）。
 
 pub mod captcha;
+pub mod image_prep;
 pub mod reply;
 pub mod thread;
 pub mod upload;

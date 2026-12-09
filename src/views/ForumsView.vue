@@ -2,6 +2,8 @@
 /* 贴吧页：我关注的吧、最近访问、吧热榜。关注的吧和签到状态来自登录态；游客只能看热榜。 */
 import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
+import Avatar from '../components/ui/Avatar.vue'
+import BackToTop from '../components/ui/BackToTop.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import ForumCard from '../components/post/ForumCard.vue'
 import { call, errorMessage } from '../lib/api'
@@ -121,7 +123,7 @@ watch(
               type="button"
               @click="navigate({ view: 'bar', forumId: f.id })"
             >
-              <img :src="f.avatar" alt="" draggable="false" />
+              <Avatar :src="f.avatar" :name="f.name" :size="20" :radius="6" />
               <span>{{ f.name }}</span>
             </button>
           </div>
@@ -166,6 +168,7 @@ watch(
         </div>
       </div>
     </div>
+    <BackToTop />
   </div>
 </template>
 

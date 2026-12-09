@@ -2,6 +2,8 @@
 /* 搜索页：帖子（分页 + 排序）、贴吧、用户。贴吧和用户是一次性返回的精确 + 模糊结果。 */
 import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
+import Avatar from '../components/ui/Avatar.vue'
+import BackToTop from '../components/ui/BackToTop.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import ThreadCard from '../components/post/ThreadCard.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
@@ -223,7 +225,7 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
           <template v-if="showForums">
             <div class="sec-head"><h2>贴吧</h2></div>
             <button v-for="f in forums" :key="f.forumId" class="sv-forum" type="button" @click="goForum(f)">
-              <img class="avatar" :src="f.avatar" alt="" style="width: 44px; height: 44px; border-radius: 12px" />
+              <Avatar :src="f.avatar" :name="f.forumNameShow || f.forumName" :size="44" :radius="12" />
               <span class="grow">
                 <b>{{ f.forumNameShow || f.forumName }}</b>
                 <span class="muted num">{{ formatCount(f.postNum) }} 帖子 · {{ formatCount(f.concernNum) }} 关注</span>
@@ -236,7 +238,7 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
           <template v-if="showUsers">
             <div class="sec-head"><h2>用户</h2></div>
             <button v-for="u in users" :key="u.id" class="sv-user" type="button" @click="goUser(u)">
-              <img class="avatar" :src="avatarUrl(u.portrait)" alt="" style="width: 40px; height: 40px" />
+              <Avatar :src="avatarUrl(u.portrait)" :name="u.nickName || u.name" :size="40" :radius="20" />
               <span class="grow">
                 <b>{{ u.nickName || u.name }}</b>
                 <span v-if="u.intro" class="sv-user-intro">{{ u.intro }}</span>
@@ -280,6 +282,7 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
         </template>
       </div>
     </div>
+    <BackToTop />
   </div>
 </template>
 

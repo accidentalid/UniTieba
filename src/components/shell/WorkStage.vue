@@ -1,10 +1,10 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import PaneHost from './PaneHost.vue'
 import SplitDivider from './SplitDivider.vue'
 import { ws, newTab } from '../../stores/workspace.ts'
-import { BRAND } from '../../lib/brand.js'
+import { BRAND } from '../../lib/brand.ts'
 
 // every tab is closable; with none left the stage shows the idle splash
 const hasTabs = computed(() => ws.tabs.length > 0)

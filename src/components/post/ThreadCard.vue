@@ -72,7 +72,13 @@ function more(e: MouseEvent) {
         @click.stop="goUser"
         @auxclick.middle.prevent.stop="goUser"
       >
-        <img class="avatar pc-avatar" :src="avatarUrl(card.author.avatar)" alt="" draggable="false" />
+        <Avatar
+          class="pc-avatar"
+          :src="avatarUrl(card.author.avatar)"
+          :name="card.author.name"
+          :size="layout === 'divider' ? 28 : 34"
+          :radius="17"
+        />
         <div class="grow">
           <div class="pc-author">{{ card.author.name }}</div>
           <div class="pc-meta">
@@ -103,6 +109,7 @@ function more(e: MouseEvent) {
       v-if="!settings.noImageMode"
       class="pc-media"
       :images="card.thumbnails"
+      :full-images="card.originThumbnails"
       :compact="layout === 'divider'"
     />
 

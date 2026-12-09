@@ -99,3 +99,7 @@
 ## 2026-12-08 补字段：FrsTabInfo（取自 Oolong，GPL-3.0）
 
 - `FrsTabInfo.proto` 补 `tab_code = 8`，供首页热门流 `hot_thread_tab_info` 返回频道分类代码。
+
+## 2026-12-09 补字段：Media（取自 Oolong，GPL-3.0）
+
+- `Media.proto` 补 `src_pic = 8` 与 `dynamic_pic = 18`，供信息流与主题帖列表在大图预览/看图器中优先取高清原图。

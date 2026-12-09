@@ -2,6 +2,7 @@
 /* 帖子页的一层楼。单独成组件：点赞之类的局部更新只重渲染这一层。 */
 import { computed, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
+import Avatar from '../ui/Avatar.vue'
 import LevelBadge from '../ui/LevelBadge.vue'
 import RichContent from '../post/RichContent.vue'
 import type { Comment, Post } from '../../bindings'
@@ -100,7 +101,7 @@ function goUserByKey(): void {
       @auxclick.middle.prevent.stop="goUser"
       @keydown.enter.stop="goUserByKey"
     >
-      <img :src="avatarUrl(post.author.portrait)" alt="" draggable="false" />
+      <Avatar :src="avatarUrl(post.author.portrait)" :name="author" :size="42" :radius="21" />
     </div>
     <div class="fl-body">
       <header class="fl-head">
@@ -134,7 +135,7 @@ function goUserByKey(): void {
           type="button"
           @click="emit('openSubs', { comment: row.comment, narrative, focus: false })"
         >
-          <img :src="row.avatar" alt="" draggable="false" />
+          <Avatar :src="row.avatar" :name="row.author" :size="20" :radius="10" />
           <span class="selectable">
             <b :class="{ op: row.isOp }">{{ row.author }}</b>
             <span v-if="row.replyTo" class="to"

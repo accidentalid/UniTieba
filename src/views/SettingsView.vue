@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, nextTick, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
 import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import ToggleSwitch from '../components/ui/ToggleSwitch.vue'
@@ -14,6 +15,10 @@ import {
 } from '../stores/library'
 import { openModal, toast } from '../stores/ui'
 import type { Pane, Route } from '../stores/workspace.ts'
+import { call, errorMessage } from '../lib/api'
+import { copyText } from '../lib/external'
+import { commands, type DiagnosticRecordBrief, type DiagnosticsSummary, type RecordKind } from '../bindings'
+import { useConfirm } from '../composables/useConfirm'
 
 const props = defineProps<{
   tabId?: string
@@ -26,53 +31,35 @@ const sections = [
   { id: 'browse', label: '浏览与互动', icon: 'sliders' },
   { id: 'block', label: '屏蔽规则', icon: 'shieldOff' },
   { id: 'storage', label: '存储与历史', icon: 'hardDrive' },
+  { id: 'lab', label: '实验室', icon: 'beaker' },
+  { id: 'diagnostics', label: '日志与诊断', icon: 'bug' },
   { id: 'hotkeys', label: '快捷键', icon: 'keyboard' },
   { id: 'about', label: '关于', icon: 'info' }
-]
-const active = ref(props.route.section || 'appearance')
-const root = ref<HTMLElement | null>(null)
-let scroller: Element | null = null
-let io: IntersectionObserver | null = null
+] as const
 
-function go(id: string) {
+type SectionId = (typeof sections)[number]['id']
+
+function validSection(value: string | undefined): value is SectionId {
+  return sections.some((s) => s.id === value)
+}
+
+const active = ref<SectionId>(validSection(props.route.section) ? props.route.section : 'appearance')
+const root = ref<HTMLElement | null>(null)
+
+function go(id: SectionId) {
   active.value = id
-  const el = root.value?.querySelector(`#set-${id}`)
-  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const scroller = root.value?.closest('.pane-scroll')
+  if (scroller) scroller.scrollTop = 0
 }
-function spy() {
-  if (!root.value) return
-  io = new IntersectionObserver(
-    (entries) => {
-      const visible = entries
-        .filter((e) => e.isIntersecting)
-        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-      if (visible[0]) active.value = visible[0].target.id.replace('set-', '')
-    },
-    { root: scroller, rootMargin: '-10% 0px -70% 0px' }
-  )
-  for (const el of root.value.querySelectorAll('.set-sec')) io.observe(el)
-}
-onMounted(() => {
-  scroller = root.value?.closest('.pane-scroll') ?? null
-  spy()
-  const id = props.route.section
-  if (id) nextTick(() => go(id))
-})
-onActivated(() => {
-  if (io) spy()
-})
-onDeactivated(() => {
-  io?.disconnect()
-})
-onBeforeUnmount(() => {
-  io?.disconnect()
-})
+
 watch(
   () => props.route.section,
   (id) => {
-    if (id) go(id)
+    if (validSection(id)) active.value = id
   }
 )
+
+const activeMeta = computed(() => sections.find((s) => s.id === active.value) ?? sections[0])
 
 const themeOpts = [
   { value: 'light', label: '浅色' },
@@ -124,12 +111,160 @@ function doReset() {
   resetSettings()
   toast('设置已恢复默认', { icon: 'reset' })
 }
+
+/* ---------- 日志与诊断 ---------- */
+const inTauri = isTauri()
+const diagLoading = ref(false)
+const diagExporting = ref(false)
+const diagSwitchingDir = ref(false)
+const diagSummary = ref<DiagnosticsSummary | null>(null)
+const diagRecords = ref<DiagnosticRecordBrief[]>([])
+const expandedKey = ref<string | null>(null)
+const recordBodies = ref<Record<string, string>>({})
+const recordLoading = ref<Record<string, boolean>>({})
+
+const clearRecConfirm = useConfirm(async () => {
+  try {
+    await call(commands.clearDiagnosticRecords())
+    expandedKey.value = null
+    recordBodies.value = {}
+    await loadDiagnostics()
+    toast('崩溃与异常记录已清空', { icon: 'delete' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+})
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function recordKey(r: Pick<DiagnosticRecordBrief, 'kind' | 'id'>): string {
+  return `${r.kind}:${r.id}`
+}
+
+async function loadDiagnostics(): Promise<void> {
+  if (!inTauri || diagLoading.value) return
+  diagLoading.value = true
+  try {
+    const [summary, records] = await Promise.all([
+      call(commands.getDiagnosticsSummary()),
+      call(commands.listDiagnosticRecords())
+    ])
+    diagSummary.value = summary
+    diagRecords.value = records
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  } finally {
+    diagLoading.value = false
+  }
+}
+
+watch(
+  active,
+  (sec) => {
+    if (sec === 'diagnostics' && inTauri) void loadDiagnostics()
+  },
+  { immediate: true }
+)
+
+async function toggleRecord(rec: DiagnosticRecordBrief): Promise<void> {
+  const k = recordKey(rec)
+  if (expandedKey.value === k) {
+    expandedKey.value = null
+    return
+  }
+  expandedKey.value = k
+  if (recordBodies.value[k] !== undefined || recordLoading.value[k]) return
+  recordLoading.value[k] = true
+  try {
+    recordBodies.value[k] = await call(commands.readDiagnosticRecord(rec.kind as RecordKind, rec.id))
+  } catch (err) {
+    recordBodies.value[k] = `读取失败: ${errorMessage(err)}`
+  } finally {
+    recordLoading.value[k] = false
+  }
+}
+
+async function copyRecord(rec: DiagnosticRecordBrief): Promise<void> {
+  const k = recordKey(rec)
+  let body = recordBodies.value[k]
+  if (body === undefined) {
+    try {
+      body = await call(commands.readDiagnosticRecord(rec.kind as RecordKind, rec.id))
+      recordBodies.value[k] = body
+    } catch (err) {
+      toast(errorMessage(err), { icon: 'info' })
+      return
+    }
+  }
+  const ok = await copyText(body)
+  toast(ok ? '已复制诊断详情' : '复制失败', { icon: ok ? 'copy' : 'info' })
+}
+
+async function onOpenLogDir(): Promise<void> {
+  try {
+    await call(commands.openLogDir())
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
+async function onChooseLogDir(): Promise<void> {
+  if (diagSwitchingDir.value) return
+  diagSwitchingDir.value = true
+  try {
+    const nextSummary = await call(commands.chooseLogDir())
+    if (!nextSummary) return
+    diagSummary.value = nextSummary
+    expandedKey.value = null
+    recordBodies.value = {}
+    diagRecords.value = await call(commands.listDiagnosticRecords())
+    toast(`日志目录已更改为：${nextSummary.logDir}`, { icon: 'checkCircle', duration: 4000 })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info', duration: 4000 })
+  } finally {
+    diagSwitchingDir.value = false
+  }
+}
+
+async function onResetLogDir(): Promise<void> {
+  if (diagSwitchingDir.value) return
+  diagSwitchingDir.value = true
+  try {
+    const nextSummary = await call(commands.resetLogDir())
+    diagSummary.value = nextSummary
+    expandedKey.value = null
+    recordBodies.value = {}
+    diagRecords.value = await call(commands.listDiagnosticRecords())
+    toast('已恢复默认日志目录', { icon: 'reset' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  } finally {
+    diagSwitchingDir.value = false
+  }
+}
+
+async function onExportBundle(): Promise<void> {
+  if (diagExporting.value) return
+  diagExporting.value = true
+  try {
+    const outPath = await call(commands.exportLogsBundle())
+    toast(`已导出诊断包：${outPath}`, { icon: 'checkCircle', duration: 4000 })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  } finally {
+    diagExporting.value = false
+  }
+}
 </script>
 
 <template>
   <div ref="root" class="page">
     <div class="layout">
-      <nav class="set-nav">
+      <nav class="set-nav" aria-label="设置分类">
         <button
           v-for="s in sections"
           :key="s.id"
@@ -138,20 +273,28 @@ function doReset() {
           type="button"
           @click="go(s.id)"
         >
-          <Icon :name="s.icon" :size="16" />{{ s.label }}
+          <Icon :name="s.icon" :size="16" />
+          <span class="grow">{{ s.label }}</span>
+          <span v-if="s.id === 'lab'" class="set-nav-tag">Lab</span>
+          <span
+            v-else-if="s.id === 'diagnostics' && diagSummary && diagSummary.crashCount + diagSummary.errorCount > 0"
+            class="set-nav-badge num"
+          >
+            {{ diagSummary.crashCount + diagSummary.errorCount }}
+          </span>
         </button>
       </nav>
 
       <div class="set-body">
         <div class="pv-head">
           <div>
-            <h1>设置</h1>
-            <p class="pv-sub">所有设置即时生效并保存在本地</p>
+            <h1>{{ activeMeta.label }}</h1>
+            <p class="pv-sub">设置 · 所有修改即时生效并保存在本地</p>
           </div>
         </div>
 
-        <section id="set-appearance" class="set-sec">
-          <h2>外观</h2>
+        <!-- 外观 -->
+        <section v-if="active === 'appearance'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
               <div class="grow"><b>主题</b><small>深色模式按官方规范降低了强调色饱和度</small></div>
@@ -196,8 +339,8 @@ function doReset() {
           </div>
         </section>
 
-        <section id="set-browse" class="set-sec">
-          <h2>浏览与互动</h2>
+        <!-- 浏览与互动 -->
+        <section v-else-if="active === 'browse'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
               <div class="grow"><b>显示用户 ID 与 IP 属地</b></div>
@@ -226,10 +369,6 @@ function doReset() {
               <ToggleSwitch v-model="settings.subpostNarrative" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>允许回复</b><small>关闭后所有帖子隐藏回复框</small></div>
-              <ToggleSwitch v-model="settings.enableReply" />
-            </div>
-            <div class="set-row">
               <div class="grow">
                 <b>在新标签页打开帖子</b
                 ><small>关闭时点击帖子在当前标签页内打开（可后退）；分屏时另一侧为阅读窗格则自动联动</small>
@@ -243,8 +382,8 @@ function doReset() {
           </div>
         </section>
 
-        <section id="set-block" class="set-sec">
-          <h2>屏蔽规则</h2>
+        <!-- 屏蔽规则 -->
+        <section v-else-if="active === 'block'" class="set-sec">
           <div class="set-group">
             <div class="set-row column">
               <div><b>屏蔽关键词</b><small>标题或摘要包含这些词的帖子不会出现在首页、吧内列表与搜索结果中</small></div>
@@ -266,8 +405,8 @@ function doReset() {
           </div>
         </section>
 
-        <section id="set-storage" class="set-sec">
-          <h2>存储与历史</h2>
+        <!-- 存储与历史 -->
+        <section v-else-if="active === 'storage'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
               <div class="grow">
@@ -296,8 +435,128 @@ function doReset() {
           </div>
         </section>
 
-        <section id="set-hotkeys" class="set-sec">
-          <h2>快捷键</h2>
+        <!-- 实验室 -->
+        <section v-else-if="active === 'lab'" class="set-sec">
+          <div class="lab-banner">
+            <Icon name="beaker" :size="18" />
+            <div class="grow">
+              <b>实验性功能默认关闭</b>
+              <small>这里收纳正在完善或受限于账号风控的实验功能，后续新增的高实验特性也会放在此处按需开启。</small>
+            </div>
+          </div>
+          <div class="set-group">
+            <div class="set-row">
+              <div class="grow">
+                <b>发帖与回帖功能</b>
+                <small>开启后显示吧页发新帖、帖内底栏回复框与楼中楼回复框，包含原图无损上传、分区选择与声明开关</small>
+              </div>
+              <ToggleSwitch v-model="settings.labPosting" />
+            </div>
+          </div>
+        </section>
+
+        <!-- 日志与诊断 -->
+        <section v-else-if="active === 'diagnostics'" class="set-sec">
+          <div v-if="!inTauri" class="set-group">
+            <div class="empty diag-empty">
+              <Icon name="bug" :size="28" />
+              <b>仅桌面客户端运行时可用</b>
+              <span>当前处于浏览器预览环境，日志采集与崩溃打包由桌面客户端本地进程提供。</span>
+            </div>
+          </div>
+
+          <template v-else>
+            <div class="set-group diag-summary">
+              <div class="set-row">
+                <div class="grow">
+                  <b>运行状态与日志目录</b>
+                  <small v-if="diagSummary">
+                    v{{ diagSummary.version }} ({{ diagSummary.buildType }}) · {{ diagSummary.os }}/{{
+                      diagSummary.arch
+                    }}
+                    · 当前日志 {{ formatBytes(diagSummary.runtimeLogBytes)
+                    }}<template v-if="diagSummary.isCustomLogDir"> · 自定义路径</template>
+                  </small>
+                  <small v-if="diagSummary" class="diag-path selectable">{{ diagSummary.logDir }}</small>
+                </div>
+                <div class="diag-actions">
+                  <button class="btn btn-sm" type="button" :disabled="diagLoading" @click="loadDiagnostics">
+                    <Icon name="refresh" :size="14" />刷新
+                  </button>
+                  <button class="btn btn-sm" type="button" :disabled="diagSwitchingDir" @click="onChooseLogDir">
+                    <Icon name="edit" :size="14" />更改目录
+                  </button>
+                  <button
+                    v-if="diagSummary?.isCustomLogDir"
+                    class="btn btn-sm"
+                    type="button"
+                    :disabled="diagSwitchingDir"
+                    @click="onResetLogDir"
+                  >
+                    <Icon name="reset" :size="14" />恢复默认
+                  </button>
+                  <button class="btn btn-sm" type="button" @click="onOpenLogDir">
+                    <Icon name="folderOpen" :size="14" />打开目录
+                  </button>
+                  <button
+                    class="btn btn-primary btn-sm"
+                    type="button"
+                    :disabled="diagExporting"
+                    @click="onExportBundle"
+                  >
+                    <Icon name="export" :size="14" />{{ diagExporting ? '打包中…' : '导出诊断包' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="diag-sec-head">
+              <h2>崩溃与非预期异常记录</h2>
+              <span class="muted num">{{ diagRecords.length }} 条（已自动脱敏）</span>
+              <span class="grow" />
+              <button
+                v-if="diagRecords.length"
+                class="btn btn-ghost btn-xs"
+                :class="{ 'is-danger': clearRecConfirm.confirming.value }"
+                type="button"
+                @click="clearRecConfirm.run()"
+              >
+                <Icon name="delete" :size="13" />{{ clearRecConfirm.confirming.value ? '再点一次清空' : '清空记录' }}
+              </button>
+            </div>
+            <div class="set-group">
+              <div v-if="!diagRecords.length" class="diag-none">暂无崩溃或非预期异常记录</div>
+              <div v-for="rec in diagRecords" :key="recordKey(rec)" class="diag-rec">
+                <div class="diag-rec-head" role="button" tabindex="0" @click="toggleRecord(rec)">
+                  <span class="badge" :class="rec.kind === 'crash' ? 'badge-crash' : 'badge-err'">
+                    {{ rec.kind === 'crash' ? '崩溃' : '异常' }}
+                  </span>
+                  <div class="grow">
+                    <div class="diag-rec-title">{{ rec.title }}</div>
+                    <div class="diag-rec-meta num">
+                      {{ rec.category }} · 最近 {{ rec.lastTime
+                      }}<template v-if="rec.count > 1"> · 共 {{ rec.count }} 次</template>
+                    </div>
+                  </div>
+                  <button class="btn btn-ghost btn-xs" type="button" @click.stop="copyRecord(rec)">
+                    <Icon name="copy" :size="13" />复制
+                  </button>
+                  <Icon
+                    :name="expandedKey === recordKey(rec) ? 'chevronDown' : 'chevronRight'"
+                    :size="14"
+                    class="muted"
+                  />
+                </div>
+                <pre v-if="expandedKey === recordKey(rec)" class="diag-pre selectable">{{
+                  recordLoading[recordKey(rec)] ? '读取中…' : (recordBodies[recordKey(rec)] ?? '')
+                }}</pre>
+              </div>
+            </div>
+          </template>
+        </section>
+
+        <!-- 快捷键 -->
+        <section v-else-if="active === 'hotkeys'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
               <div class="grow"><b>键盘快捷键</b><small>标签页、分屏、导航与搜索的快捷键一览</small></div>
@@ -320,19 +579,17 @@ function doReset() {
           </div>
         </section>
 
-        <section id="set-about" class="set-sec">
-          <h2>关于</h2>
+        <!-- 关于 -->
+        <section v-else-if="active === 'about'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
               <div class="grow"><b>UniTieba</b><small>v0.1.0 · Tauri 2 + Vue 3 · GPL-3.0 开源协议</small></div>
             </div>
             <div class="set-row">
-              <div class="grow"><b>图标</b><small>Microsoft Fluent UI System Icons（官方图标集，零手绘）</small></div>
+              <div class="grow"><b>图标</b><small>Microsoft Fluent UI System Icons</small></div>
             </div>
             <div class="set-row">
-              <div class="grow">
-                <b>恢复默认设置</b><small>清除所有本地偏好与屏蔽词（不影响账号登录态与历史记录）</small>
-              </div>
+              <div class="grow"><b>恢复默认设置</b><small>清除所有本地偏好与屏蔽词</small></div>
               <button class="btn btn-sm" type="button" @click="doReset">
                 <Icon name="reset" :size="15" />恢复默认
               </button>
@@ -347,8 +604,8 @@ function doReset() {
 <style scoped>
 .layout {
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr);
-  gap: 36px;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 32px;
   padding-top: 24px;
   align-items: start;
 }
@@ -363,7 +620,7 @@ function doReset() {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 34px;
+  height: 36px;
   padding: 0 10px;
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
@@ -379,21 +636,37 @@ function doReset() {
   color: var(--accent);
   font-weight: 600;
 }
+.set-nav-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 600;
+}
+.set-nav-item.is-on .set-nav-tag {
+  background: var(--bg-surface);
+  color: var(--accent);
+}
+.set-nav-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--hot);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
 .set-body {
   min-width: 0;
   padding-bottom: 40px;
 }
 .set-body .pv-head {
   padding-top: 0;
-  padding-bottom: 6px;
-}
-.set-sec {
-  scroll-margin-top: 12px;
-}
-.set-sec h2 {
-  margin: 18px 0 8px;
-  font-size: var(--fs-md);
-  font-weight: 600;
+  padding-bottom: 14px;
 }
 .set-group {
   padding: 4px 18px;
@@ -431,6 +704,10 @@ function doReset() {
 .grow {
   flex: 1;
   min-width: 0;
+}
+.muted {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 .swatches {
   display: flex;
@@ -479,6 +756,109 @@ function doReset() {
 .kw-form {
   display: flex;
   gap: 8px;
+}
+.lab-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 1px var(--stroke);
+  color: var(--accent);
+}
+.lab-banner b {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--text-1);
+}
+.lab-banner small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.diag-empty {
+  min-height: 200px;
+}
+.diag-path {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+.diag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.diag-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0 8px;
+}
+.diag-sec-head h2 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.diag-none {
+  padding: 18px 0;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.diag-rec {
+  border-top: 1px solid var(--stroke);
+}
+.diag-rec:first-child {
+  border-top: 0;
+}
+.diag-rec-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  cursor: pointer;
+}
+.diag-rec-title {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diag-rec-meta {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  margin-top: 2px;
+}
+.badge-crash {
+  background: rgba(209, 52, 56, 0.14);
+  color: #d13438;
+}
+.badge-err {
+  background: rgba(190, 108, 10, 0.14);
+  color: #be6c0a;
+}
+.diag-pre {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow: auto;
+}
+.is-danger {
+  color: #d13438;
 }
 @container pane (max-width: 760px) {
   .layout {

@@ -13,6 +13,7 @@ export function cardFromBrief(thread: ThreadBrief, forum: { id: number; name: st
     title: thread.title,
     summary: thread.summary,
     thumbnails: thread.thumbnails,
+    originThumbnails: thread.originThumbnails,
     forum,
     author: { id: thread.authorId, name: thread.authorName, avatar: thread.authorPortrait },
     replyNum: thread.replyNum,
@@ -31,6 +32,7 @@ export function cardFromSearch(hit: ThreadSearchItem): ThreadCard {
     title: hit.title,
     summary: hit.content,
     thumbnails: hit.images.map((image) => image.bigPic || image.smallPic).filter(Boolean),
+    originThumbnails: hit.images.map((image) => image.originPic || image.bigPic || image.smallPic).filter(Boolean),
     // 搜索结果不带回吧头像
     forum: { id: hit.forumId, name: hit.forumName, avatar: '' },
     author: { id: hit.author.id, name: hit.author.nickName || hit.author.name, avatar: hit.author.portrait },
@@ -54,6 +56,7 @@ export function cardFromUserThread(
     title: item.title,
     summary: item.text,
     thumbnails: item.images,
+    originThumbnails: item.originImages.length ? item.originImages : item.images,
     forum,
     author: { id: author?.id ?? 0, name: author?.nickName || author?.name || '', avatar: author?.portrait ?? '' },
     replyNum: item.replyNum,

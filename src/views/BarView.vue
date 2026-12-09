@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
+import Avatar from '../components/ui/Avatar.vue'
 import IconButton from '../components/ui/IconButton.vue'
+import BackToTop from '../components/ui/BackToTop.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import ThreadCard from '../components/post/ThreadCard.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
@@ -28,9 +30,10 @@ import type { Pane, Route } from '../stores/workspace.ts'
 import { openCtx, openModal, toast } from '../stores/ui'
 import { isThreadBlocked, settings } from '../stores/settings.ts'
 
-type Sort = 'reply' | 'hot' | 'good'
+type Sort = 'reply' | 'create' | 'hot' | 'good'
 const SORTS = [
-  { value: 'reply', label: '最新' },
+  { value: 'reply', label: '最新回复' },
+  { value: 'create', label: '最新发帖' },
   { value: 'hot', label: '热门' },
   { value: 'good', label: '精品' }
 ]
@@ -62,7 +65,7 @@ const styleOpts = [
 const sortModel = computed({
   get: () => sort.value,
   set: async (value: string) => {
-    sort.value = value === 'hot' || value === 'good' ? value : 'reply'
+    sort.value = value === 'create' || value === 'hot' || value === 'good' ? value : 'reply'
     await reloadList()
   }
 })
@@ -80,7 +83,13 @@ const {
   fetch: (page) =>
     // 精华不是排序而是筛选：按回复时间排，只取精华
     call(
-      commands.getThreads(name.value, page, PAGE_SIZE, sort.value === 'hot' ? 'hot' : 'reply', sort.value === 'good')
+      commands.getThreads(
+        name.value,
+        page,
+        PAGE_SIZE,
+        sort.value === 'hot' ? 'hot' : sort.value === 'create' ? 'create' : 'reply',
+        sort.value === 'good'
+      )
     ),
   next: (page, cursor) => (page.page.hasMore ? cursor + 1 : null),
   items: (page) =>
@@ -124,6 +133,10 @@ async function reset(): Promise<void> {
 onMounted(() => void reset())
 watch(
   () => props.reload,
+  () => void reset()
+)
+watch(
+  () => session.epoch,
   () => void reset()
 )
 // 从刚发的新帖（或别的页）回到这个吧页：期间在这个吧发过新帖就重拉，让新帖出现在列表里
@@ -185,7 +198,7 @@ function createThread() {
     <div class="bar-hero">
       <div class="page-duo" :class="{ 'has-rail': !settings.rightRailCollapsed }">
         <div class="page-col bar-id">
-          <img v-if="detail" :src="detail.avatar" alt="" draggable="false" />
+          <Avatar v-if="detail" class="bar-avatar" :src="detail.avatar" :name="detail.fname" :size="76" :radius="20" />
           <div class="grow">
             <h1>{{ name || '贴吧' }}</h1>
             <p v-if="detail" class="bar-slogan">{{ detail.slogan || detail.category }}</p>
@@ -194,10 +207,17 @@ function createThread() {
             </p>
           </div>
           <div v-if="detail" class="bar-cta">
-            <button class="btn btn-primary" type="button" title="在这个吧发新帖" @click="createThread">
+            <button
+              v-if="settings.labPosting"
+              class="btn btn-primary"
+              type="button"
+              title="在这个吧发新帖"
+              @click="createThread"
+            >
               <Icon name="edit" :size="16" />发帖
             </button>
             <button
+              v-if="followed"
               class="btn"
               :class="{ 'btn-success': signed }"
               type="button"
@@ -222,6 +242,7 @@ function createThread() {
           <div class="sticky-bar">
             <SegmentedControl v-model="sortModel" :options="SORTS" />
             <span class="spacer" />
+            <IconButton icon="refresh" title="刷新帖子列表" :class="{ spin: loading }" @click="reset" />
             <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
             <IconButton
               :icon="settings.rightRailCollapsed ? 'sideOpen' : 'sideClose'"
@@ -241,7 +262,11 @@ function createThread() {
             />
           </div>
           <div v-if="rest.length" class="sec-head">
-            <h2>{{ sort === 'hot' ? '热门帖子' : sort === 'good' ? '精品帖子' : '最新帖子' }}</h2>
+            <h2>
+              {{
+                sort === 'hot' ? '热门帖子' : sort === 'good' ? '精品帖子' : sort === 'create' ? '最新发帖' : '最新回复'
+              }}
+            </h2>
           </div>
           <ThreadCard
             v-for="card in rest"
@@ -272,6 +297,7 @@ function createThread() {
           <SwitchForums />
         </aside>
       </div>
+      <BackToTop />
     </div>
   </div>
 </template>
@@ -286,12 +312,8 @@ function createThread() {
   align-items: center;
   gap: 16px;
 }
-.bar-id > img {
-  width: 76px;
-  height: 76px;
-  border-radius: 20px;
+.bar-id > .bar-avatar {
   box-shadow: var(--shadow-md);
-  flex-shrink: 0;
 }
 .grow {
   flex: 1;
@@ -342,10 +364,10 @@ function createThread() {
   .bar-id {
     flex-wrap: wrap;
   }
-  .bar-id > img {
-    width: 56px;
-    height: 56px;
-    border-radius: 16px;
+  .bar-id > .bar-avatar {
+    width: 56px !important;
+    height: 56px !important;
+    border-radius: 16px !important;
   }
   .bar-id h1 {
     font-size: var(--fs-xl);

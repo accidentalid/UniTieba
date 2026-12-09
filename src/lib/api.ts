@@ -5,6 +5,7 @@
  * 而真实运行时里没走到命令体的失败会以字符串 reject（见 lib/ipc.ts）。
  * 这里统一成「成功给数据、失败抛 ApiError」，调用方只需要 try/catch。 */
 import type { ErrorPayload } from '../bindings'
+import { reportUnexpectedApiError } from './diagnostics'
 import { toErrorPayload, type CommandOutcome } from './ipc'
 
 /** 命令失败。kind / code 来自后端的 TiebaError；framework 表示请求没走到命令体。 */
@@ -31,10 +32,14 @@ export async function call<T>(outcome: Promise<CommandOutcome<T>>): Promise<T> {
   try {
     result = await outcome
   } catch (thrown) {
-    throw new ApiError(toErrorPayload(thrown))
+    const err = new ApiError(toErrorPayload(thrown))
+    reportUnexpectedApiError(err)
+    throw err
   }
   if (result.status === 'ok') return result.data
-  throw new ApiError(toErrorPayload(result.error))
+  const err = new ApiError(toErrorPayload(result.error))
+  reportUnexpectedApiError(err)
+  throw err
 }
 
 /** 任意失败值 → 一句话（toast 与错误态用）。 */

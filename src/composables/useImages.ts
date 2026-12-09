@@ -1,68 +1,80 @@
 /* 发帖用的图片选择与上传（回帖框、发新帖弹窗共用）。
  *
- * 流程对照 Oolong `ReplyViewModel.send`：先选图，发送时再统一上传，
- * 把每张图的内容片段 `#(pic,picId,宽,高)` 拼到正文末尾。
- * 与 Oolong 的差异：这里选图时就上传（上传失败当场提示、可以重选），
- * 发送时不再等上传；发送前在本地压一遍（最长边不超过 MAX_EDGE）。 */
+ * 读取原始字节为 Base64 后交由 Rust 后端 `uploadRawImage`：
+ * 自动识别 GIF/PNG/JPEG/WebP 魔数、按 EXIF 旋正并脱敏私有段，
+ * 符合原图/标准阈值的 GIF/PNG/JPEG 直接无损分块上传，其余安全转换后上传。 */
 import { ref } from 'vue'
-import { commands, type UploadedImage } from '../bindings'
+import { commands, type PictureWatermark, type UploadedImage } from '../bindings'
 import { call, errorMessage } from '../lib/api'
 import { toast } from '../stores/ui'
 
-/** 上传前在本地压一遍：最长边不超过这个像素数。 */
-const MAX_EDGE = 1280
 export const MAX_IMAGES = 9
+const MAX_RAW_FILE_BYTES = 32 * 1024 * 1024
 
-export interface CompressedImage {
-  bytes: number[]
-  width: number
-  height: number
+/** 把原始文件字节编码为标准 Base64。 */
+export async function fileToBase64(file: Blob): Promise<string> {
+  if (file.size > MAX_RAW_FILE_BYTES) {
+    throw new Error('单张图片不能超过 32 MB')
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
 }
 
-/** 本地压缩成 JPEG 字节（动图只保留第一帧）。 */
-export async function compressImage(file: File): Promise<CompressedImage> {
-  const bitmap = await createImageBitmap(file)
-  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
-  const width = Math.max(1, Math.round(bitmap.width * scale))
-  const height = Math.max(1, Math.round(bitmap.height * scale))
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('无法处理这张图片')
-  context.drawImage(bitmap, 0, 0, width, height)
-  bitmap.close()
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((result) => (result ? resolve(result) : reject(new Error('图片压缩失败'))), 'image/jpeg', 0.9)
-  )
-  return { bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), width, height }
+/** 从剪贴板或拖拽 DataTransfer 中提取图片文件。 */
+export function imagesFromDataTransfer(dt: DataTransfer | null): File[] {
+  if (!dt) return []
+  const out: File[] = []
+  if (dt.items?.length) {
+    for (const item of Array.from(dt.items)) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const f = item.getAsFile()
+        if (f) out.push(f)
+      }
+    }
+    if (out.length) return out
+  }
+  return Array.from(dt.files ?? []).filter((f) => f.type.startsWith('image/'))
 }
 
 export function useImages(forumName: () => string) {
   /** 已上传成功的图片；发送时把它们的内容片段拼进正文。 */
   const images = ref<UploadedImage[]>([])
   const uploading = ref(false)
+  const saveOrigin = ref(false)
+  const watermark = ref<PictureWatermark>('none')
 
   async function upload(file: File): Promise<void> {
     uploading.value = true
     try {
-      const image = await compressImage(file)
+      const bytesBase64 = await fileToBase64(file)
       const uploaded = await call(
-        commands.uploadImage({ ...image, forumName: forumName(), watermark: 'none', saveOrigin: false })
+        commands.uploadRawImage({
+          bytesBase64,
+          forumName: forumName(),
+          watermark: watermark.value,
+          saveOrigin: saveOrigin.value
+        })
       )
       images.value = [...images.value, uploaded]
     } catch (err) {
-      toast(errorMessage(err), { icon: 'info' })
+      toast(errorMessage(err), { icon: 'info', duration: 4000 })
     } finally {
       uploading.value = false
     }
   }
 
-  /** 选图回调：同一个文件连选两次也要能触发 change，所以调用方要先清空 input 的值。 */
+  /** 选图 / 粘贴 / 拖拽回调：超出上限截断并提示。 */
   function addFiles(files: File[]): void {
+    const valid = files.filter((f) => !f.type || f.type.startsWith('image/'))
+    if (!valid.length) return
     const room = MAX_IMAGES - images.value.length
-    if (files.length > room) toast(`最多带 ${MAX_IMAGES} 张图`, { icon: 'info' })
-    for (const file of files.slice(0, Math.max(0, room))) void upload(file)
+    if (valid.length > room) toast(`最多带 ${MAX_IMAGES} 张图`, { icon: 'info' })
+    for (const file of valid.slice(0, Math.max(0, room))) void upload(file)
   }
 
   function remove(picId: string): void {
@@ -75,8 +87,8 @@ export function useImages(forumName: () => string) {
 
   /** 正文 + 图片内容片段。 */
   function contentWithImages(body: string): string {
-    return [body, ...images.value.map((image) => image.contentTag)].join('\n')
+    return [body, ...images.value.map((image) => image.contentTag)].filter(Boolean).join('\n')
   }
 
-  return { images, uploading, addFiles, remove, clear, contentWithImages }
+  return { images, uploading, saveOrigin, watermark, addFiles, remove, clear, contentWithImages }
 }

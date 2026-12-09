@@ -402,17 +402,52 @@ fn build_thread_fragments(origin: &tb::thread_info::OriginThreadInfo) -> Vec<Con
         fragments.remove(0);
     }
 
-    // media 里的图片：small_pic 宽 720、big_pic 原图；960 一档由 hash 重建
+    // media 里的图片：720 / 960 / 原图依次取最合适的字段，缺字段时从 hash 重建
     for media in &origin.media {
-        let hash = if image_hash(&media.small_pic).is_empty() {
-            image_hash(&media.big_pic)
+        let hash = [
+            media.small_pic.as_str(),
+            media.big_pic.as_str(),
+            media.src_pic.as_str(),
+            media.origin_pic.as_str(),
+        ]
+        .into_iter()
+        .map(image_hash)
+        .find(|h| !h.is_empty())
+        .unwrap_or_default();
+        let url_origin = [
+            media.origin_pic.as_str(),
+            media.src_pic.as_str(),
+            media.big_pic.as_str(),
+            media.small_pic.as_str(),
+        ]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            if hash.is_empty() {
+                String::new()
+            } else {
+                hash_url(&hash, 0)
+            }
+        });
+        let url960 = if !media.src_pic.is_empty() {
+            media.src_pic.clone()
+        } else if !hash.is_empty() {
+            hash_url(&hash, 960)
         } else {
-            image_hash(&media.small_pic)
+            url_origin.clone()
+        };
+        let url720 = if !media.small_pic.is_empty() {
+            media.small_pic.clone()
+        } else if !media.big_pic.is_empty() {
+            media.big_pic.clone()
+        } else {
+            url960.clone()
         };
         fragments.push(ContentFragment::Image {
-            url720: media.small_pic.clone(),
-            url960: hash_url(&hash, 960),
-            url_origin: media.big_pic.clone(),
+            url720,
+            url960,
+            url_origin,
             origin_size: u64::from(media.origin_size),
             show_width: media.width,
             show_height: media.height,

@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '发布版本号 Tag（首个版本建议 v0.1.0-pre.1）'
+        required: true
+        default: 'v0.1.0-pre.1'
+        type: string
+      prerelease:
+        description: '标记为 Pre-release（当前测试阶段默认勾选）'
+        required: false
+        default: true
+        type: boolean
+      draft:
+        description: '保存为 Draft 草稿（不立即公开发布）'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-windows:
+    name: Build & Publish Windows Release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: |
+          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $tag = $env:INPUT_TAG_NAME.Trim()
+            if (-not $tag) { $tag = 'v0.1.0-pre.1' }
+            $isPre = ($env:INPUT_PRERELEASE -eq 'true')
+            $isDraft = ($env:INPUT_DRAFT -eq 'true')
+          } else {
+            $tag = $env:GITHUB_REF_NAME
+            # 带预发布后缀（如 -pre.1 / -alpha.1 / -beta.1 / -rc.1）或 v0.x 早期版本默认标为 Pre-release；
+            # 未来准备发布正式版时使用 v1.x Tag，或按需去掉 `-or ($tag -match '^v0\.')` 判断。
+            $isPre = ($tag -match '-') -or ($tag -match '^v0\.')
+            $isDraft = $false
+          }
+          $notice = if ($isPre) {
+            '> **Pre-release 测试声明**：本版本为 UniTieba 非官方第三方百度贴吧桌面端（Windows x64）早期预览测试版，部分功能仍在完善中，欢迎附带脱敏诊断包提交 Issue 反馈。'
+          } else {
+            '> 本版本为 UniTieba 非官方第三方百度贴吧桌面端（Windows x64）发布版本，欢迎通过 Issues 反馈问题与建议。'
+          }
+          "tag_name=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$($isPre.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "draft=$($isDraft.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "release_notice=$notice" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify frontend checks
+        run: |
+          pnpm format:check
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+
+      - name: Verify Rust checks
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Build and publish Tauri bundles
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ steps.meta.outputs.tag_name }}
+          releaseName: 'UniTieba ${{ steps.meta.outputs.tag_name }}'
+          releaseBody: |
+            ${{ steps.meta.outputs.release_notice }}
+
+            ### 下载与安装说明
+            - **推荐**：下载 `*_x64-setup.exe`（NSIS 安装向导）运行安装或覆盖升级（升级前请先关闭正在运行的 UniTieba）。
+            - **备选**：下载 `*_x64_en-US.msi`（Windows Installer 安装包）。
+            - **运行环境**：需 Microsoft Edge WebView2 运行时（Windows 11 及主流 Windows 10 通常已内置）。
+          releaseDraft: ${{ steps.meta.outputs.draft }}
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          generateReleaseNotes: true
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false

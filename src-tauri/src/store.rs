@@ -63,8 +63,11 @@ impl KeyringStore {
     }
 }
 
+static KEYRING_LOCK: Mutex<()> = Mutex::new(());
+
 impl CredentialStore for KeyringStore {
     fn load(&self) -> Result<Option<Credentials>, TiebaError> {
+        let _guard = KEYRING_LOCK.lock().ok();
         let raw = match Self::entry()?.get_password() {
             Ok(raw) => raw,
             Err(keyring::v1::Error::NoEntry) => return Ok(None),
@@ -74,12 +77,15 @@ impl CredentialStore for KeyringStore {
     }
 
     fn save(&self, creds: &Credentials) -> Result<(), TiebaError> {
+        let _guard = KEYRING_LOCK.lock().ok();
+        let encoded = Self::serialize(creds)?;
         Self::entry()?
-            .set_password(&Self::serialize(creds)?)
+            .set_password(&encoded)
             .map_err(|err| TiebaError::Storage(format!("保存凭据失败: {err}")))
     }
 
     fn clear(&self) -> Result<(), TiebaError> {
+        let _guard = KEYRING_LOCK.lock().ok();
         match Self::entry()?.delete_credential() {
             Ok(()) | Err(keyring::v1::Error::NoEntry) => Ok(()),
             Err(err) => Err(TiebaError::Storage(format!("清除凭据失败: {err}"))),

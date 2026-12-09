@@ -12,8 +12,9 @@ import SegmentedControl from '../../ui/SegmentedControl.vue'
 import { closeModal, toast } from '../../../stores/ui'
 import { adoptLogin, loginWithBduss } from '../../../stores/session'
 import { call, errorMessage } from '../../../lib/api'
+import { openExternal } from '../../../lib/external'
 import { commands, type LoginOutcome } from '../../../bindings'
-import { BRAND } from '../../../lib/brand.js'
+import { BRAND } from '../../../lib/brand.ts'
 
 type Method = 'qr' | 'browser' | 'bduss'
 
@@ -279,7 +280,15 @@ onBeforeUnmount(() => {
 
     <label class="login-agree">
       <input v-model="agreed" type="checkbox" />
-      <span>我已阅读并同意<a>《用户协议》</a>和<a>《隐私政策》</a></span>
+      <span>
+        我已阅读并同意<a
+          href="https://tieba.baidu.com/tb/eula.html"
+          @click.prevent="openExternal('https://tieba.baidu.com/tb/eula.html')"
+          >《用户协议》</a
+        >和<a href="https://privacy.baidu.com/policy" @click.prevent="openExternal('https://privacy.baidu.com/policy')"
+          >《隐私政策》</a
+        >
+      </span>
     </label>
     <p class="login-brand">{{ BRAND.name }} · {{ BRAND.slogan }}</p>
   </div>

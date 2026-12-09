@@ -116,12 +116,35 @@ fn parse_threads(threads: &[Value]) -> Vec<FeedThread> {
                         list.iter()
                             .filter_map(|media| {
                                 let src = str_field(media, "src_pic");
-                                if src.is_empty() {
-                                    let big = str_field(media, "big_pic");
-                                    if big.is_empty() { None } else { Some(big) }
-                                } else {
+                                if !src.is_empty() {
                                     Some(src)
+                                } else {
+                                    let big = str_field(media, "big_pic");
+                                    if !big.is_empty() {
+                                        Some(big)
+                                    } else {
+                                        let origin = str_field(media, "origin_pic");
+                                        if origin.is_empty() {
+                                            None
+                                        } else {
+                                            Some(origin)
+                                        }
+                                    }
                                 }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                origin_thumbnails: thread
+                    .get("media")
+                    .and_then(Value::as_array)
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(|media| {
+                                ["origin_pic", "src_pic", "big_pic", "small_pic"]
+                                    .into_iter()
+                                    .map(|k| str_field(media, k))
+                                    .find(|s| !s.is_empty())
                             })
                             .collect()
                     })

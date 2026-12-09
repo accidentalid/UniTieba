@@ -150,7 +150,12 @@ export const ICON_NAMES = {
   chevronLeft: 'chevron-left-20-regular',
   chevronUp: 'chevron-up-20-regular',
   inboxEmpty: 'mail-inbox-48-regular',
-  collections: 'bookmark-multiple-20-regular'
+  collections: 'bookmark-multiple-20-regular',
+  beaker: 'beaker-20-regular',
+  bug: 'bug-20-regular',
+  folderOpen: 'folder-open-20-regular',
+  documentText: 'document-text-20-regular',
+  export: 'arrow-export-20-regular'
 }
 
 function iconOf(name) {

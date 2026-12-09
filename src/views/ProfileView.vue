@@ -9,6 +9,7 @@
 import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import Avatar from '../components/ui/Avatar.vue'
+import BackToTop from '../components/ui/BackToTop.vue'
 import LevelBadge from '../components/ui/LevelBadge.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
@@ -17,6 +18,8 @@ import ThreadCard from '../components/post/ThreadCard.vue'
 import { call, errorMessage } from '../lib/api'
 import {
   commands,
+  type FollowedForum,
+  type FollowedForumsPage,
   type StoredThread,
   type StoredThreadsPage,
   type UserBrief,
@@ -38,11 +41,11 @@ import {
   type ForumRef
 } from '../stores/library'
 import { session } from '../stores/session'
-import { navigate, openThread, openUser, type Pane, type Route } from '../stores/workspace.ts'
+import { createTab, navigate, openSide, openThread, openUser, ws, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal, toast } from '../stores/ui'
 import { settings } from '../stores/settings.ts'
 
-type Tab = 'threads' | 'posts' | 'favorites' | 'history'
+type Tab = 'threads' | 'posts' | 'forums' | 'favorites' | 'history'
 /** 回复列表每页条数（主题帖列表的条数由服务端定）。 */
 const POSTS_SIZE = 20
 /** 收藏列表每页条数（对照 Oolong `STORE_PAGE_SIZE`）。 */
@@ -63,9 +66,10 @@ const uid = computed(() => (isSelf.value ? selfUid.value : routeUid.value))
 
 const tabs = computed(() => [
   { value: 'threads', label: '主题' },
+  ...(isSelf.value ? [{ value: 'posts', label: '回复' }] : []),
+  { value: 'forums', label: home.value?.forumCount ? `关注的吧 (${home.value.forumCount})` : '关注的吧' },
   ...(isSelf.value
     ? [
-        { value: 'posts', label: '回复' },
         { value: 'favorites', label: '收藏' },
         { value: 'history', label: '浏览历史' }
       ]
@@ -120,7 +124,7 @@ function openBlack(): void {
 const meta = computed(() => {
   const h = home.value
   if (!h) return ''
-  return [h.tbAge ? `贴吧龄 ${h.tbAge}` : '', h.ipLocation].filter(Boolean).join(' · ')
+  return [h.tbAge ? `贴吧龄 ${h.tbAge}` : '', settings.showUserId ? h.ipLocation : ''].filter(Boolean).join(' · ')
 })
 
 async function loadHome(): Promise<void> {
@@ -165,6 +169,7 @@ async function toggleFollow() {
 type Entry =
   | { kind: 'thread'; key: string; card: ThreadCardModel }
   | { kind: 'replies'; key: string; group: ReplyGroup }
+  | { kind: 'forum'; key: string; forum: FollowedForum }
   | { kind: 'stored'; key: string; row: StoredRow }
   | { kind: 'history'; key: string; row: HistoryRow }
 
@@ -182,6 +187,7 @@ interface ReplyItem {
   pid: number
   text: string
   images: string[]
+  originImages: string[]
   /** 是楼中楼，不是一层楼。 */
   isSubPost: boolean
   /** 发出时间（Unix 秒）。 */
@@ -237,6 +243,7 @@ function replyEntries(page: UserContentPage): Entry[] {
       pid: item.postId,
       text: item.text,
       images: item.images,
+      originImages: item.originImages.length ? item.originImages : item.images,
       isSubPost: item.isSubPost,
       time: item.createTime
     }
@@ -273,8 +280,10 @@ function storedEntries(page: StoredThreadsPage): Entry[] {
 
 const isStored = computed(() => tab.value === 'favorites')
 const isPosts = computed(() => tab.value === 'posts')
-// 游客没有「我的」：不发请求
-const active = computed(() => uid.value > 0 && tab.value !== 'history')
+const isForums = computed(() => tab.value === 'forums')
+const forumsNeedLogin = computed(() => isForums.value && session.ready && !session.user)
+// 游客没有「我的」，查看他人「关注的吧」也需登录
+const active = computed(() => uid.value > 0 && tab.value !== 'history' && !forumsNeedLogin.value)
 
 const {
   items,
@@ -284,28 +293,39 @@ const {
   loaded,
   loadMore,
   reload: reloadList
-} = usePaged<UserContentPage | StoredThreadsPage, Entry, number>({
+} = usePaged<UserContentPage | StoredThreadsPage | FollowedForumsPage, Entry, number>({
   head: () => 1,
   fetch: async (cursor) => {
     if (isStored.value) return call(commands.getStoredThreads((cursor - 1) * STORE_SIZE, STORE_SIZE))
     if (isPosts.value) return call(commands.getUserPosts(uid.value, cursor, POSTS_SIZE))
+    if (isForums.value) return call(commands.getFollowForums(cursor, 50, uid.value))
     return call(commands.getUserThreads(uid.value, cursor))
   },
-  // 主题 / 回复列表没有分页字段，空页即到底；收藏列表一页不满即是最后一页
+  // 主题 / 回复列表没有分页字段，空页即到底；收藏列表一页不满即是最后一页；关注的吧用 hasMore
   next: (page, cursor) =>
     isStored.value
       ? (page as StoredThreadsPage).items.length < STORE_SIZE
         ? null
         : cursor + 1
-      : (page as UserContentPage).items.length
-        ? cursor + 1
-        : null,
+      : isForums.value
+        ? (page as FollowedForumsPage).hasMore
+          ? cursor + 1
+          : null
+        : (page as UserContentPage).items.length
+          ? cursor + 1
+          : null,
   items: (page) =>
     isStored.value
       ? storedEntries(page as StoredThreadsPage)
       : isPosts.value
         ? replyEntries(page as UserContentPage)
-        : threadEntries(page as UserContentPage),
+        : isForums.value
+          ? (page as FollowedForumsPage).forums.map((forum) => ({
+              kind: 'forum' as const,
+              key: `f:${forum.fid}`,
+              forum
+            }))
+          : threadEntries(page as UserContentPage),
   key: (entry) => entry.key
 })
 
@@ -346,6 +366,8 @@ const emptyText = computed(() => {
   switch (tab.value) {
     case 'posts':
       return '还没有回复过'
+    case 'forums':
+      return '还没有关注任何贴吧'
     case 'favorites':
       return '还没有收藏帖子'
     case 'history':
@@ -391,6 +413,14 @@ function openStored(row: StoredRow, target: OpenWhere = IN_PLACE): void {
 function openHistory(row: HistoryRow, target: OpenWhere = IN_PLACE): void {
   rememberThread(row.tid, row.title, row.forum?.id)
   openThread(row.tid, target)
+}
+
+function openForum(forum: FollowedForum, target: OpenWhere = IN_PLACE): void {
+  rememberForum({ id: forum.fid, name: forum.fname, avatar: forumOf(forum.fid)?.avatar ?? '' })
+  const route: Route = { view: 'bar', forumId: forum.fid, forumName: forum.fname }
+  if (target.ctrl) createTab(ws.focused, route, { activate: true })
+  else if (target.shift || target.middle) openSide(route)
+  else navigate(route)
 }
 
 function authorName(author: UserBrief | null): string {
@@ -454,7 +484,11 @@ async function onClearHistory() {
               <div class="pf-name">
                 <h1 class="selectable">{{ name || '…' }}</h1>
                 <LevelBadge v-if="home" :level="home.levelId" :title="home.levelName" />
-                <span v-if="home?.tiebaUid" class="pf-id">UID {{ home.id }}</span>
+                <span v-if="home?.bazhuTitle" class="badge pf-badge">{{ home.bazhuTitle }}</span>
+                <span v-if="home?.godField" class="badge badge-good pf-badge">{{ home.godField }}大神</span>
+                <span v-if="settings.showUserId && home" class="pf-id selectable">
+                  UID {{ home.id }}<template v-if="home.tiebaUid"> · 贴吧号 {{ home.tiebaUid }}</template>
+                </span>
               </div>
               <p v-if="home?.intro" class="pf-bio">{{ home.intro }}</p>
               <div class="pf-stats">
@@ -544,6 +578,7 @@ async function onClearHistory() {
                   v-if="reply.images.length && !settings.noImageMode"
                   class="rg-media"
                   :images="reply.images"
+                  :full-images="reply.originImages"
                   compact
                 />
                 <span class="rg-time">{{ timeAgo(reply.time) }}</span>
@@ -551,6 +586,24 @@ async function onClearHistory() {
               <button class="rg-origin" type="button" title="查看原帖" @click="openOrigin(entry.group, where($event))">
                 <Icon name="messageThread" :size="14" />{{ entry.group.title }}
               </button>
+            </article>
+
+            <!-- 关注的吧 -->
+            <article
+              v-else-if="entry.kind === 'forum'"
+              class="row"
+              role="button"
+              tabindex="0"
+              @click="openForum(entry.forum, where($event))"
+              @auxclick.middle.prevent="openForum(entry.forum, where($event))"
+              @keydown.enter="openForum(entry.forum)"
+            >
+              <Avatar :src="forumOf(entry.forum.fid)?.avatar ?? ''" :name="entry.forum.fname" :size="44" :radius="12" />
+              <div class="grow">
+                <div class="row-title">{{ entry.forum.fname }}吧</div>
+                <div class="row-sub num">Lv.{{ entry.forum.level }} · 经验 {{ formatCount(entry.forum.exp) }}</div>
+              </div>
+              <Icon name="chevronRight" :size="16" class="row-chev" />
             </article>
 
             <!-- 收藏 -->
@@ -602,7 +655,12 @@ async function onClearHistory() {
             </article>
           </template>
 
-          <LoadMore v-if="rows.length && tab !== 'history'" :state="state" @more="loadMore" @retry="loadMore">
+          <div v-if="forumsNeedLogin" class="empty pf-state">
+            <Icon name="user" :size="28" />
+            <b>登录后查看关注的贴吧</b>
+            <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
+          </div>
+          <LoadMore v-else-if="rows.length && tab !== 'history'" :state="state" @more="loadMore" @retry="loadMore">
             <template #error>{{ error }}</template>
           </LoadMore>
           <div v-else-if="state === 'loading' && !rows.length" class="empty pf-state">
@@ -615,13 +673,23 @@ async function onClearHistory() {
             <button class="btn" type="button" @click="loadMore">重试</button>
           </div>
           <div v-else-if="!rows.length && (state === 'end' || tab === 'history')" class="empty pf-state">
-            <Icon :name="tab === 'favorites' ? 'favorite' : tab === 'history' ? 'history' : 'comment'" :size="32" />{{
-              emptyText
-            }}
+            <Icon
+              :name="
+                tab === 'favorites'
+                  ? 'favorite'
+                  : tab === 'history'
+                    ? 'history'
+                    : tab === 'forums'
+                      ? 'navForums'
+                      : 'comment'
+              "
+              :size="32"
+            />{{ emptyText }}
           </div>
         </template>
       </div>
     </div>
+    <BackToTop />
   </div>
 </template>
 

@@ -56,7 +56,7 @@ export interface Settings {
   hoverImagePreview: boolean
   imageGridMode: ImageGridMode
   subpostNarrative: boolean
-  enableReply: boolean
+  labPosting: boolean
   showRecentForums: boolean
   recentForumsCollapsed: boolean
   forumsViewMode: ForumsViewMode
@@ -80,7 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hoverImagePreview: true,
   imageGridMode: 'grid',
   subpostNarrative: true,
-  enableReply: true,
+  labPosting: false,
   showRecentForums: true,
   recentForumsCollapsed: false,
   forumsViewMode: 'grid',
@@ -147,7 +147,8 @@ function load(): Settings {
       hoverImagePreview: bool(obj.hoverImagePreview, base.hoverImagePreview),
       imageGridMode: oneOf(obj.imageGridMode, GRIDS, base.imageGridMode),
       subpostNarrative: bool(obj.subpostNarrative, base.subpostNarrative),
-      enableReply: bool(obj.enableReply, base.enableReply),
+      // 实验室功能默认关闭：不继承旧 enableReply 字段，需用户在设置 -> 实验室主动开启
+      labPosting: bool(obj.labPosting, base.labPosting),
       showRecentForums: bool(obj.showRecentForums, base.showRecentForums),
       recentForumsCollapsed: bool(obj.recentForumsCollapsed, base.recentForumsCollapsed),
       forumsViewMode: oneOf(obj.forumsViewMode, FORUM_VIEWS, base.forumsViewMode),
@@ -166,8 +167,57 @@ export function resetSettings(): void {
   Object.assign(settings, defaults())
 }
 
-export function toggleTheme(): void {
-  settings.theme = settings.theme === 'dark' ? 'light' : 'dark'
+let themeTransitioning = false
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export function toggleTheme(origin?: { x: number; y: number }): void {
+  const nextDark = !isDark()
+  const nextTheme: ThemeMode = nextDark ? 'dark' : 'light'
+  if (
+    themeTransitioning ||
+    typeof document === 'undefined' ||
+    typeof document.startViewTransition !== 'function' ||
+    prefersReducedMotion()
+  ) {
+    settings.theme = nextTheme
+    return
+  }
+
+  const root = document.documentElement
+  const x = origin ? Math.max(0, Math.min(window.innerWidth, origin.x)) : window.innerWidth / 2
+  const y = origin ? Math.max(0, Math.min(window.innerHeight, origin.y)) : 0
+  const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y))
+  const clipStart = `circle(0px at ${x}px ${y}px)`
+  const clipEnd = `circle(${endRadius}px at ${x}px ${y}px)`
+
+  themeTransitioning = true
+  root.classList.toggle('is-theme-to-light', !nextDark)
+  const transition = document.startViewTransition(() => {
+    settings.theme = nextTheme
+    applySettings()
+  })
+  void transition.ready
+    .then(() => {
+      root.animate(
+        { clipPath: nextDark ? [clipStart, clipEnd] : [clipEnd, clipStart] },
+        {
+          duration: 420,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'forwards',
+          pseudoElement: nextDark ? '::view-transition-new(root)' : '::view-transition-old(root)'
+        }
+      )
+    })
+    .catch(() => undefined)
+  void transition.finished
+    .finally(() => {
+      root.classList.remove('is-theme-to-light')
+      themeTransitioning = false
+    })
+    .catch(() => undefined)
 }
 
 export function toggleNav(): void {

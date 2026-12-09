@@ -5,7 +5,7 @@
 
 use tauri::State;
 
-use super::call_as_user;
+use super::{call, call_as_user};
 use crate::AppState;
 use crate::api::interact::agree as agree_api;
 use crate::api::interact::blacklist;
@@ -17,7 +17,7 @@ use crate::api::interact::{
     AgreeAction, AgreeResult, AgreeTarget, BlacklistPermissions, MSignQuota, MSignResult,
     ReportInfo, SignForumResult, SignStatusPage, StoredThreadsPage, WriteResult,
 };
-use crate::error::ErrorPayload;
+use crate::error::{ErrorPayload, TiebaError};
 
 /// 点赞 / 踩 / 撤销。`target` 指明主题帖（用首楼 pid）、楼层或楼中楼。
 #[tauri::command]
@@ -223,4 +223,60 @@ pub async fn get_report_url(
         Box::pin(report::get_report_url(client, session, pid))
     })
     .await
+}
+
+/// 将网络下载的图片字节解码为 RGBA8 像素数据，供写入系统剪贴板。
+fn decode_rgba_image(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), TiebaError> {
+    let decoded = image::load_from_memory(bytes)
+        .map_err(|err| TiebaError::Decode(format!("图片解码失败: {err}")))?;
+    let rgba = decoded.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Ok((width as usize, height as usize, rgba.into_raw()))
+}
+
+/// 下载网络图片并写入系统剪贴板（先过 `net::validate_url` 安全校验，支持 PNG/JPEG/GIF/WebP）。
+#[tauri::command]
+#[specta::specta]
+pub async fn copy_image(state: State<'_, AppState>, url: String) -> Result<(), ErrorPayload> {
+    call(&state, |client, _| {
+        Box::pin(async move {
+            let bytes = client.get_bytes(&url).await?;
+            tokio::task::spawn_blocking(move || {
+                let (width, height, raw) = decode_rgba_image(&bytes)?;
+                let mut clipboard = arboard::Clipboard::new()
+                    .map_err(|err| TiebaError::Storage(format!("访问系统剪贴板失败: {err}")))?;
+                clipboard
+                    .set_image(arboard::ImageData {
+                        width,
+                        height,
+                        bytes: std::borrow::Cow::Owned(raw),
+                    })
+                    .map_err(|err| TiebaError::Storage(format!("写入剪贴板失败: {err}")))?;
+                Ok(())
+            })
+            .await
+            .map_err(|err| TiebaError::Storage(format!("图片复制任务中断: {err}")))?
+        })
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 解码剪贴板图片容错与尺寸正确() {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        let img = image::RgbaImage::from_pixel(2, 3, image::Rgba([10, 20, 30, 255]));
+        img.write_to(&mut buf, image::ImageFormat::Png)
+            .expect("编码测试 PNG");
+        let (w, h, raw) = decode_rgba_image(buf.get_ref()).expect("解码测试 PNG");
+        assert_eq!((w, h), (2, 3));
+        assert_eq!(raw.len(), 2 * 3 * 4);
+        assert!(matches!(
+            decode_rgba_image(b"not an image"),
+            Err(TiebaError::Decode(_))
+        ));
+    }
 }

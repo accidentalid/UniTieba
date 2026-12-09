@@ -25,7 +25,9 @@ log = "0.4"
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
 tauri-plugin-window-state = "2"
+arboard = { version = "3.7", default-features = false, features = ["windows-sys", "image-data"] }
 window-vibrancy = "0.5"
 prost = "0.14.6"
 reqwest = { version = "0.13.5", features = ["gzip", "json"] }
@@ -38,6 +40,10 @@ thiserror = "2.0.21"
 url = "2.5.9"
 bytes = "1.12.2"
 keyring = { version = "4.2.0", features = ["windows-native-keyring-store"] }
+chrono = "0.4"
+base64 = "0.23"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2", "time"] }
 # 类型化 IPC：命令与 DTO 的类型导出给前端（specta 必须与 tauri-specta 锁同一版本）
 tauri-specta = { version = "=2.0.0-rc.29", features = ["typescript", "derive"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }

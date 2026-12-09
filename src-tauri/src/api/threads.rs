@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 
-use crate::api::feeds::{summary_of, thumbnails_of};
+use crate::api::feeds::{origin_thumbnails_of, summary_of, thumbnails_of};
+use crate::api::posting::ThreadTab;
 use crate::consts::LEGACY_VERSION;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
@@ -104,6 +105,8 @@ pub struct ThreadBrief {
     pub summary: String,
     /// 缩略图地址（图片帖的图片；视频帖为封面）。
     pub thumbnails: Vec<String>,
+    /// 高清/原图预览地址（大图看图器 / 悬停预览用）。
+    pub origin_thumbnails: Vec<String>,
 }
 
 /// 吧主题帖列表页。
@@ -139,6 +142,67 @@ pub async fn get_threads(
         .map_err(|err| TiebaError::Decode(format!("FrsPageResIdl: {err}")))?;
 
     parse_thread_page(res)
+}
+
+/// 系统内置导航页签名称，不作为发帖可选分区。
+const SYSTEM_TAB_NAMES: &[&str] = &[
+    "全部",
+    "热门",
+    "最新",
+    "视频",
+    "吧主推荐",
+    "吧友互助",
+    "合辑",
+    "精华",
+    "吧友好物",
+];
+
+/// 从 `FrsPageResIdl::DataRes::nav_tab_info` 提取可供发帖选择的吧内分区列表。
+fn extract_forum_tabs(data: &tb::frs_page_res_idl::DataRes) -> Vec<ThreadTab> {
+    let mut tabs = Vec::new();
+    let Some(nav) = data.nav_tab_info.as_ref() else {
+        return tabs;
+    };
+    for tab in &nav.tab {
+        let name = tab.tab_name.trim();
+        if tab.tab_id <= 0 || name.is_empty() || SYSTEM_TAB_NAMES.contains(&name) {
+            continue;
+        }
+        let tab_id = i64::from(tab.tab_id);
+        if tabs
+            .iter()
+            .any(|existing: &ThreadTab| existing.tab_id == tab_id)
+        {
+            continue;
+        }
+        tabs.push(ThreadTab {
+            tab_name: name.to_owned(),
+            tab_id,
+        });
+    }
+    tabs
+}
+
+/// 获取指定贴吧发帖可选的吧内分区列表。
+pub async fn get_forum_tabs(
+    client: &ApiClient,
+    session: &Session,
+    fname: &str,
+) -> Result<Vec<ThreadTab>, TiebaError> {
+    if fname.trim().is_empty() {
+        return Err(TiebaError::InvalidInput("吧名不能为空".to_owned()));
+    }
+    let req = build_request(session, fname.trim(), 1, 1, ThreadSort::Reply, false)?;
+    let res_bytes = client.proto(CMD, PATH, req.encode_to_vec()).await?;
+    let res = tb::FrsPageResIdl::decode(&res_bytes[..])
+        .map_err(|err| TiebaError::Decode(format!("FrsPageResIdl: {err}")))?;
+    if let Some(error) = &res.error {
+        error.ensure_ok()?;
+    }
+    let data = res
+        .data
+        .ok_or_else(|| TiebaError::Decode("FrsPageResIdl 缺少 data".to_owned()))?;
+    Ok(extract_forum_tabs(&data))
 }
 
 /// 构造请求消息并校验参数。
@@ -225,6 +289,7 @@ fn parse_thread_page(res: tb::FrsPageResIdl) -> Result<ThreadPage, TiebaError> {
                 author_portrait: listed.map_or_else(String::new, |user| user.portrait.clone()),
                 summary: summary_of(thread),
                 thumbnails: thumbnails_of(thread),
+                origin_thumbnails: origin_thumbnails_of(thread),
             }
         })
         .collect();
@@ -486,5 +551,59 @@ mod tests {
         assert!(page.page.has_more);
         assert!(!page.page.has_prev);
         assert!(page.threads.is_empty());
+    }
+
+    #[test]
+    fn 提取吧内发帖分区并过滤系统标签与无效id() {
+        let mut data = data_res(vec![], vec![]);
+        data.nav_tab_info = Some(tb::frs_page_res_idl::data_res::NavTabInfo {
+            tab: vec![
+                tb::FrsTabInfo {
+                    tab_id: 0,
+                    tab_name: "全部".to_owned(),
+                    tab_code: String::new(),
+                },
+                tb::FrsTabInfo {
+                    tab_id: 1,
+                    tab_name: "热门".to_owned(),
+                    tab_code: String::new(),
+                },
+                tb::FrsTabInfo {
+                    tab_id: 101,
+                    tab_name: " 讨论交流 ".to_owned(),
+                    tab_code: String::new(),
+                },
+                tb::FrsTabInfo {
+                    tab_id: 101,
+                    tab_name: "重复ID".to_owned(),
+                    tab_code: String::new(),
+                },
+                tb::FrsTabInfo {
+                    tab_id: 102,
+                    tab_name: "".to_owned(),
+                    tab_code: String::new(),
+                },
+                tb::FrsTabInfo {
+                    tab_id: 103,
+                    tab_name: "交易求助".to_owned(),
+                    tab_code: String::new(),
+                },
+            ],
+        });
+
+        let tabs = extract_forum_tabs(&data);
+        assert_eq!(
+            tabs,
+            vec![
+                ThreadTab {
+                    tab_name: "讨论交流".to_owned(),
+                    tab_id: 101,
+                },
+                ThreadTab {
+                    tab_name: "交易求助".to_owned(),
+                    tab_id: 103,
+                },
+            ]
+        );
     }
 }

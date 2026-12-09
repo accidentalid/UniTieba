@@ -78,6 +78,21 @@ const DEFAULT_EMOTICON_MAP: Readonly<Record<string, string>> = {
 const learned = new Map<string, string>()
 
 /** 裸 `image_emoticon` 对应第一张（滑稽之前的「呵呵」），照搬 Oolong normalizeEmoticonId。 */
+export interface EmoticonOption {
+  name: string
+  id: string
+  code: string
+  url: string
+}
+
+/** 常用贴吧官方表情列表（供发帖 / 回帖表情选择器展示）。 */
+export const DEFAULT_EMOTICONS: readonly EmoticonOption[] = Object.entries(DEFAULT_EMOTICON_MAP).map(([name, id]) => ({
+  name,
+  id,
+  code: `#(${name})`,
+  url: `${EMOTICON_CDN}/${id}.png`
+}))
+
 export function normalizeEmoticonId(id: string): string {
   const trimmed = id.trim()
   return trimmed === 'image_emoticon' ? 'image_emoticon1' : trimmed

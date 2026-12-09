@@ -6,6 +6,8 @@ import './styles/shell.css'
 import './styles/views.css'
 import './styles/overlays.css'
 
+import { installGlobalErrorHandlers } from './lib/diagnostics'
+
 if (import.meta.env.DEV) {
   try {
     const { applyPreviewParams } = await import('./dev/preview')
@@ -15,4 +17,6 @@ if (import.meta.env.DEV) {
   }
 }
 
-createApp(App).mount('#app')
+const app = createApp(App)
+installGlobalErrorHandlers(app)
+app.mount('#app')

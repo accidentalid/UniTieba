@@ -22,13 +22,15 @@ const PAGES = {
   home: '/',
   recommended: '/?view=home&channel=recommended',
   newtab: '/?view=newtab',
-  bar: '/?view=bar&forum=csgo',
-  thread: '/?view=thread&id=t-edg',
-  'thread-dark': '/?view=thread&id=t-edg&theme=dark',
+  bar: '/?view=bar&forum=1',
+  thread: '/?view=thread&id=1',
+  'thread-dark': '/?view=thread&id=1&theme=dark',
   search: '/?view=search&q=康康',
   profile: '/?view=profile',
   settings: '/?view=settings',
-  split: '/?split=1&side=t-csgo-butterfly',
+  'settings-lab': '/?view=settings&section=lab',
+  'settings-diag': '/?view=settings&section=diagnostics',
+  split: '/?split=1&side=2',
   ipc: '/?ipc=1'
 }
 const DEFAULT_WIDTHS = [720, 1024, 1280, 1920, 2560]

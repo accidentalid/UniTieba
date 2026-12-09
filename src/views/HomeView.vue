@@ -3,6 +3,7 @@ import { computed, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import IconButton from '../components/ui/IconButton.vue'
+import BackToTop from '../components/ui/BackToTop.vue'
 import ThreadCard from '../components/post/ThreadCard.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
 import HotTopics from './rails/HotTopics.vue'
@@ -32,7 +33,7 @@ const CHANNELS = [
 
 const channel = computed(() => {
   const value = props.route.channel
-  return value === 'recommended' || value === 'hot' ? value : 'following'
+  return value === 'following' || value === 'hot' ? value : 'recommended'
 })
 const channelModel = computed({
   get: () => channel.value,
@@ -122,14 +123,16 @@ const state = computed(() => {
   return hasMore.value ? 'more' : 'end'
 })
 
-// 登录 / 退出后重新拉：关注流从「请登录」变成真实列表
+function refreshFeed() {
+  fresh = true
+  void reloadList()
+}
+
+// 登录 / 退出后重新拉：推荐流与关注流从「请登录」变成真实列表
 watch([() => session.ready, () => session.epoch], () => void reloadList(), { immediate: true })
 watch(
   () => props.reload,
-  () => {
-    fresh = true
-    void reloadList()
-  }
+  () => refreshFeed()
 )
 
 const styleOpts = [
@@ -145,6 +148,7 @@ const styleOpts = [
         <div class="pv-head home-head">
           <SegmentedControl v-model="channelModel" :options="CHANNELS" />
           <div class="pv-tools">
+            <IconButton icon="refresh" title="刷新当前流" :class="{ spin: loading }" @click="refreshFeed" />
             <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
             <IconButton
               :icon="settings.rightRailCollapsed ? 'sideOpen' : 'sideClose'"
@@ -198,6 +202,7 @@ const styleOpts = [
         <HotBoard />
       </aside>
     </div>
+    <BackToTop />
   </div>
 </template>
 

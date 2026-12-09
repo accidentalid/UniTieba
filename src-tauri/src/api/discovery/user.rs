@@ -99,8 +99,10 @@ pub struct UserContentItem {
     pub title: String,
     /// 文本内容（内容碎片里文本类的拼接）。
     pub text: String,
-    /// 图片链接（回复取内容碎片里的图，主题帖取 media 小图）。
+    /// 缩略图链接（列表卡片用）。
     pub images: Vec<String>,
+    /// 高清/原图链接（大图预览与复制用，与 `images` 一一对应）。
+    pub origin_images: Vec<String>,
     /// 回复数（回复条目为所在主题帖的回复数）。
     pub reply_num: i32,
     /// 浏览数（回复条目为所在主题帖的浏览数）。
@@ -313,9 +315,27 @@ fn parse_thread_group(post: &tb::PostInfoList) -> UserContentItem {
         text.push_str(&frag.text);
     }
     let mut images = Vec::new();
+    let mut origin_images = Vec::new();
     for media in &post.media {
-        if !media.small_pic.is_empty() {
-            images.push(media.small_pic.clone());
+        let thumb = [
+            media.big_pic.as_str(),
+            media.src_pic.as_str(),
+            media.origin_pic.as_str(),
+            media.small_pic.as_str(),
+        ]
+        .into_iter()
+        .find(|s| !s.is_empty());
+        let origin = [
+            media.origin_pic.as_str(),
+            media.src_pic.as_str(),
+            media.big_pic.as_str(),
+            media.small_pic.as_str(),
+        ]
+        .into_iter()
+        .find(|s| !s.is_empty());
+        if let Some(url) = thumb {
+            images.push(url.to_owned());
+            origin_images.push(origin.unwrap_or(url).to_owned());
         }
     }
     UserContentItem {
@@ -326,6 +346,7 @@ fn parse_thread_group(post: &tb::PostInfoList) -> UserContentItem {
         title: post.title.clone(),
         text,
         images,
+        origin_images,
         reply_num: post.reply_num as i32,
         view_num: post.freq_num,
         share_num: post.share_num,
@@ -342,14 +363,16 @@ fn parse_reply_entry(
     group: &tb::PostInfoList,
     entry: &tb::post_info_list::PostInfoContent,
 ) -> UserContentItem {
-    // 摘要形式不区分图像类型，图像以 src 标记（与 aiotieba Contents_up 一致）
+    // 摘要形式优先取原图/高清图，缺失时退回 src
     let mut text = String::new();
     let mut images = Vec::new();
+    let mut origin_images = Vec::new();
     for frag in &entry.post_content {
         if frag.src.is_empty() {
             text.push_str(&frag.text);
         } else {
             images.push(frag.src.clone());
+            origin_images.push(frag.src.clone());
         }
     }
     UserContentItem {
@@ -361,6 +384,7 @@ fn parse_reply_entry(
         title: strip_reply_prefix(&group.title),
         text,
         images,
+        origin_images,
         // 回复条目自身无统计字段，带所在主题帖的回复数 / 浏览数
         reply_num: group.reply_num as i32,
         view_num: group.freq_num,

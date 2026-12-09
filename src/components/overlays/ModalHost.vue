@@ -47,7 +47,8 @@ const width = computed(() => {
         :class="{ 'is-lightbox': meta.bare }"
         @pointerdown.self="closeModal()"
       >
-        <div class="modal" :style="{ width }">
+        <component :is="meta.comp" v-if="meta.bare" v-bind="props" />
+        <div v-else class="modal" :style="{ width }">
           <header v-if="meta.title" class="modal-head">
             <h2>{{ meta.title }}</h2>
             <IconButton icon="close" title="关闭 (Esc)" @click="closeModal()" />

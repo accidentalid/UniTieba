@@ -11,11 +11,14 @@ import {
   moveTab,
   closeTab,
   closeOthers,
-  createTab
+  createTab,
+  reload,
+  scrollPaneToTop,
+  type Pane
 } from '../../stores/workspace.ts'
 import { forumOf, isFollowed, isSigned, isSigning, removeRecentForum, setFollowed, signOne } from '../../stores/library'
 import { errorMessage } from '../../lib/api'
-import { copyText, threadUrl } from '../../lib/external'
+import { copyImage, copyText, openExternal, threadUrl } from '../../lib/external'
 
 interface CtxItem {
   label: string
@@ -79,14 +82,33 @@ async function copyLink(tid: number) {
   toast(ok ? '链接已复制' : '复制失败', { icon: ok ? 'copy' : 'info' })
 }
 
+async function copyString(text: string, okText: string) {
+  const ok = await copyText(text)
+  toast(ok ? okText : '复制失败', { icon: ok ? 'copy' : 'info' })
+}
+
+async function copyImg(src: string) {
+  try {
+    await copyImage(src)
+    toast('已复制图片', { icon: 'image' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  }
+}
+
 const items = computed<(CtxItem | { sep: boolean })[]>(() => {
   const c = ui.ctx
   if (!c) return []
   const { kind, data } = c
   const out: (CtxItem | { sep: boolean })[] = []
+  const selected = typeof data.selected === 'string' ? data.selected.trim() : ''
   if (kind === 'thread') {
     const tid = ctxId(data.id)
     if (!tid) return out
+    if (selected) {
+      out.push({ label: '复制选中文字', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push(SEP)
+    }
     out.push({ label: '打开', icon: 'comment', on: () => openThread(tid) })
     out.push({
       label: '在另一侧窗格打开',
@@ -102,6 +124,42 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
     })
     out.push(SEP)
     out.push({ label: '复制链接', icon: 'link', on: () => copyLink(tid) })
+  } else if (kind === 'image') {
+    const src = typeof data.src === 'string' ? data.src : ''
+    if (!src) return out
+    if (selected) {
+      out.push({ label: '复制选中文字', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push(SEP)
+    }
+    out.push({ label: '复制图片', icon: 'image', on: () => copyImg(src) })
+    out.push({ label: '复制图片链接', icon: 'link', on: () => copyString(src, '已复制图片链接') })
+    out.push({ label: '在浏览器打开原图', icon: 'popOut', on: () => openExternal(src) })
+    if (!data.inLightbox) {
+      const list = Array.isArray(data.images)
+        ? data.images.filter((x): x is string => typeof x === 'string' && x.length > 0)
+        : [src]
+      const idx = typeof data.index === 'number' ? data.index : 0
+      out.push(SEP)
+      out.push({ label: '查看大图', icon: 'zoomIn', on: () => openModal('lightbox', { images: list, index: idx }) })
+    }
+  } else if (kind === 'threadPage') {
+    const pane: Pane = data.pane === 'right' ? 'right' : 'left'
+    const tid = ctxId(data.threadId)
+    const blockText = typeof data.blockText === 'string' ? data.blockText.trim() : ''
+    if (selected) {
+      out.push({ label: '复制', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push(SEP)
+    } else if (blockText) {
+      out.push({ label: '复制本段文字', icon: 'copy', on: () => copyString(blockText, '已复制文字') })
+      out.push(SEP)
+    }
+    if (tid) out.push({ label: '复制帖子链接', icon: 'link', on: () => copyLink(tid) })
+    out.push({ label: '刷新', icon: 'refresh', hint: 'Ctrl R', on: () => reload(pane) })
+    out.push({ label: '回到顶部', icon: 'arrowUp', on: () => scrollPaneToTop(pane) })
+  } else if (kind === 'selection') {
+    if (selected) {
+      out.push({ label: '复制', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+    }
   } else if (kind === 'forum') {
     const fid = ctxId(data.id)
     const forum = forumOf(fid)
@@ -119,7 +177,7 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
       icon: followed ? 'checkCircle' : 'plus',
       on: () => toggleFollow(fid)
     })
-    if (!isSigned(fid)) {
+    if (followed && !isSigned(fid)) {
       out.push({ label: '签到', icon: 'signIn', disabled: isSigning(fid), on: () => sign(fid) })
     }
     out.push({ label: '查看吧信息', icon: 'info', on: () => openModal('barInfo', { forumId: fid }) })
@@ -141,6 +199,14 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
     out.push(SEP)
     out.push({ label: '关闭标签页', icon: 'close', hint: 'Ctrl W', on: () => closeTab(t.id) })
     out.push({ label: '关闭同侧其他标签页', icon: 'closeSm', on: () => closeOthers(t.id) })
+  } else if (kind === 'page') {
+    const pane: Pane = data.pane === 'right' ? 'right' : 'left'
+    if (selected) {
+      out.push({ label: '复制选中文字', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push(SEP)
+    }
+    out.push({ label: '刷新', icon: 'refresh', hint: 'Ctrl R', on: () => reload(pane) })
+    out.push({ label: '回到顶部', icon: 'arrowUp', on: () => scrollPaneToTop(pane) })
   }
   return out
 })

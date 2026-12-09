@@ -77,8 +77,9 @@
   backdrop-filter: blur(3px);
 }
 .modal-backdrop.is-lightbox {
-  background: rgba(10, 11, 14, 0.86);
-  padding: 16px;
+  background: rgba(10, 11, 14, 0.88);
+  backdrop-filter: blur(6px);
+  padding: 0;
 }
 .modal {
   display: flex;

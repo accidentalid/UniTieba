@@ -19,11 +19,19 @@ export function usePost() {
     try {
       const outcome = await request(captcha)
       if (outcome.kind === 'posted') return outcome
-      if (outcome.captcha?.picUrl) {
-        // 记住这次提交，用户输入验证码后原样重发
-        challenge.value = outcome.captcha
-        pending = request
-        return null
+      if (outcome.verification === 'captcha' && outcome.captcha) {
+        if (outcome.captcha.picUrl || outcome.captcha.extra?.slideImg || outcome.captcha.extra?.endpoint) {
+          // 记住这次提交，用户完成网页验证或字符验证码后原样重发
+          challenge.value = outcome.captcha
+          pending = request
+          return null
+        }
+      }
+      if (outcome.verification === 'accountAccess') {
+        throw new Error(outcome.message || '账号触发安全验证，请先在官方客户端按提示完成验证后再试')
+      }
+      if (outcome.verification === 'security') {
+        throw new Error(outcome.message || '需要绑定手机号或完成人脸安全校验后才可继续操作')
       }
       throw new Error(outcome.message || '账号需要完成安全验证，请先在官方客户端按提示处理')
     } finally {

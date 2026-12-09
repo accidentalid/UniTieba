@@ -14,6 +14,7 @@
 //! 跑一次调试版应用重新生成 `src/bindings.ts`。
 
 mod auth;
+mod diagnostics;
 mod discovery;
 mod feeds;
 mod interact;
@@ -55,6 +56,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             discovery::get_fans,
             discovery::get_forum_detail,
             discovery::get_follow_forums,
+            discovery::get_forum_tabs,
             discovery::search_threads,
             discovery::search_forums,
             discovery::search_users,
@@ -83,6 +85,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             interact::set_blacklist,
             interact::get_black_info,
             interact::get_report_url,
+            interact::copy_image,
             auth::get_current_user,
             auth::login_with_bduss,
             auth::qr_login_start,
@@ -96,9 +99,22 @@ pub fn builder() -> Builder<tauri::Wry> {
             posting::add_post,
             posting::create_thread,
             posting::upload_image,
+            posting::upload_raw_image,
             posting::captcha_open,
             posting::captcha_close,
             posting::get_captcha_image,
+            diagnostics::get_diagnostics_summary,
+            diagnostics::list_diagnostic_records,
+            diagnostics::read_diagnostic_record,
+            diagnostics::clear_diagnostic_records,
+            diagnostics::read_recent_logs,
+            diagnostics::clear_runtime_logs,
+            diagnostics::log_frontend_error,
+            diagnostics::set_diagnostic_page,
+            diagnostics::open_log_dir,
+            diagnostics::choose_log_dir,
+            diagnostics::reset_log_dir,
+            diagnostics::export_logs_bundle,
         ]);
     // 调试构建额外导出类型化的 mock 助手，供浏览器联调与前端测试使用
     #[cfg(debug_assertions)]
@@ -108,35 +124,67 @@ pub fn builder() -> Builder<tauri::Wry> {
 
 /// 命令体的公共部分：取一份会话快照（网络请求期间不占着锁），
 /// 执行接口调用，并把错误转成发给前端的载荷。
-pub(crate) async fn call<T>(
-    state: &AppState,
-    run: impl for<'a> FnOnce(
-        &'a ApiClient,
-        &'a Session,
-    ) -> Pin<Box<dyn Future<Output = Result<T, TiebaError>> + Send + 'a>>,
-) -> Result<T, ErrorPayload> {
-    let session = state.session.read().await.clone();
-    run(&state.client, &session)
-        .await
-        .map_err(TiebaError::into_payload)
+#[track_caller]
+pub(crate) fn call<'s, T, F>(
+    state: &'s AppState,
+    run: F,
+) -> impl Future<Output = Result<T, ErrorPayload>> + Send + 's
+where
+    F: for<'a> FnOnce(
+            &'a ApiClient,
+            &'a Session,
+        ) -> Pin<Box<dyn Future<Output = Result<T, TiebaError>> + Send + 'a>>
+        + Send
+        + 's,
+{
+    let caller = std::panic::Location::caller();
+    async move {
+        let session = state.session.read().await.clone();
+        match run(&state.client, &session).await {
+            Ok(val) => Ok(val),
+            Err(err) => {
+                crate::diagnostics::record_backend_error(
+                    &format!("{}:{}", caller.file(), caller.line()),
+                    &err,
+                );
+                Err(err.into_payload())
+            }
+        }
+    }
 }
 
 /// 需要登录态的命令的公共部分：游客直接返回 `unauthorized`，不白发一次请求，
 /// 前端也拿到比服务端的「用户未登录或登录失败」更稳定的错误类别；其余同 [`call`]。
-pub(crate) async fn call_as_user<T>(
-    state: &AppState,
-    run: impl for<'a> FnOnce(
-        &'a ApiClient,
-        &'a Session,
-    ) -> Pin<Box<dyn Future<Output = Result<T, TiebaError>> + Send + 'a>>,
-) -> Result<T, ErrorPayload> {
-    let session = state.session.read().await.clone();
-    if !session.is_logged_in() {
-        return Err(TiebaError::Unauthorized.into_payload());
+#[track_caller]
+pub(crate) fn call_as_user<'s, T, F>(
+    state: &'s AppState,
+    run: F,
+) -> impl Future<Output = Result<T, ErrorPayload>> + Send + 's
+where
+    F: for<'a> FnOnce(
+            &'a ApiClient,
+            &'a Session,
+        ) -> Pin<Box<dyn Future<Output = Result<T, TiebaError>> + Send + 'a>>
+        + Send
+        + 's,
+{
+    let caller = std::panic::Location::caller();
+    async move {
+        let session = state.session.read().await.clone();
+        if !session.is_logged_in() {
+            return Err(TiebaError::Unauthorized.into_payload());
+        }
+        match run(&state.client, &session).await {
+            Ok(val) => Ok(val),
+            Err(err) => {
+                crate::diagnostics::record_backend_error(
+                    &format!("{}:{}", caller.file(), caller.line()),
+                    &err,
+                );
+                Err(err.into_payload())
+            }
+        }
     }
-    run(&state.client, &session)
-        .await
-        .map_err(TiebaError::into_payload)
 }
 
 /// 拉取指定吧的主题帖列表（游客或当前登录账号）。

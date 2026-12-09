@@ -1,6 +1,8 @@
 /* 外链处理：贴吧站内的帖子 / 吧地址在应用内打开，其余交给系统浏览器。 */
 import { isTauri } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { call } from './api'
+import { commands } from '../bindings'
 
 /** 允许交给系统浏览器的协议；其余（javascript:、file:、自定义协议等）一律不打开。 */
 const BROWSER_PROTOCOLS = ['http:', 'https:', 'mailto:']
@@ -35,6 +37,11 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/** 通过 Rust 后端下载网络图片并写入系统剪贴板。 */
+export async function copyImage(url: string): Promise<void> {
+  await call(commands.copyImage(url))
 }
 
 /** 帖子的网页地址（分享 / 复制链接用）。 */

@@ -16,11 +16,10 @@ use std::sync::{
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 use super::{call, call_as_user};
-use crate::AppState;
 use crate::api::posting::{self, captcha, reply, thread, upload};
 use crate::error::{ErrorPayload, TiebaError};
+use crate::{AppState, MAIN_WINDOW_LABEL};
 
-const MAIN_WINDOW_LABEL: &str = "main";
 static CAPTCHA_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// 回复（新增一层楼层，或在楼中楼里回复）。首次提交 `captcha` 传 null；
@@ -65,6 +64,19 @@ pub async fn upload_image(
 ) -> Result<upload::UploadedImage, ErrorPayload> {
     call_as_user(&state, |client, session| {
         Box::pin(upload::upload_image(client, session, image))
+    })
+    .await
+}
+
+/// 由后端识别图片魔数、EXIF 旋正并完成无损直通或安全转换后分块上传。
+#[tauri::command]
+#[specta::specta]
+pub async fn upload_raw_image(
+    state: State<'_, AppState>,
+    image: upload::RawImageUpload,
+) -> Result<upload::UploadedImage, ErrorPayload> {
+    call_as_user(&state, |client, session| {
+        Box::pin(upload::upload_raw_image(client, session, image))
     })
     .await
 }

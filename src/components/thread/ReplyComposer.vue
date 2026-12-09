@@ -1,13 +1,15 @@
 <script setup lang="ts">
-/* 帖子页底部的回复框：回复主题（在末楼之后新增一层），可带图。 */
-import { nextTick, ref } from 'vue'
+/* 帖子页浮动底部回复框：回复主题（在末楼之后新增一层），可带图。 */
+import { computed, nextTick, ref, watch } from 'vue'
 import Icon from '../ui/Icon.vue'
+import Avatar from '../ui/Avatar.vue'
 import CaptchaChallenge from './CaptchaChallenge.vue'
 import ImagePicker from './ImagePicker.vue'
+import EmoticonPicker from './EmoticonPicker.vue'
 import { call, errorMessage } from '../../lib/api'
 import { commands } from '../../bindings'
 import { avatarUrl } from '../../lib/format'
-import { useImages } from '../../composables/useImages'
+import { imagesFromDataTransfer, useImages } from '../../composables/useImages'
 import { usePost, type Posted } from '../../composables/usePost'
 import { session } from '../../stores/session'
 import { openModal, toast } from '../../stores/ui'
@@ -15,25 +17,88 @@ import { openModal, toast } from '../../stores/ui'
 const props = defineProps({
   threadId: { type: Number, required: true },
   forumId: { type: Number, required: true },
-  forumName: { type: String, required: true }
+  forumName: { type: String, required: true },
+  floating: { type: Boolean, default: false }
 })
-const emit = defineEmits<{ sent: [postId: number] }>()
+const emit = defineEmits<{ sent: [postId: number]; engagedChange: [engaged: boolean] }>()
 
 const text = ref('')
-const focus = ref(false)
+const focused = ref(false)
+const emoOpen = ref(false)
+const composerEl = ref<HTMLElement | null>(null)
 const input = ref<HTMLTextAreaElement | null>(null)
-const { images, uploading, addFiles, remove, clear, contentWithImages } = useImages(() => props.forumName)
+const { images, uploading, saveOrigin, watermark, addFiles, remove, clear, contentWithImages } = useImages(
+  () => props.forumName
+)
 const { sending, challenge, send, answer, cancel } = usePost()
+
+const engaged = computed(
+  () =>
+    focused.value ||
+    emoOpen.value ||
+    uploading.value ||
+    Boolean(challenge.value) ||
+    Boolean(text.value.trim()) ||
+    images.value.length > 0
+)
+
+watch(engaged, (val) => emit('engagedChange', val), { immediate: true })
+
+function insertEmoticon(code: string) {
+  const el = input.value
+  focused.value = true
+  if (!el) {
+    text.value += code
+    return
+  }
+  const start = el.selectionStart ?? text.value.length
+  const end = el.selectionEnd ?? text.value.length
+  text.value = text.value.slice(0, start) + code + text.value.slice(end)
+  nextTick(() => {
+    autoGrow()
+    el.focus()
+    const pos = start + code.length
+    el.setSelectionRange(pos, pos)
+  })
+}
+
+function onPaste(event: ClipboardEvent) {
+  const files = imagesFromDataTransfer(event.clipboardData)
+  if (!files.length) return
+  event.preventDefault()
+  focused.value = true
+  addFiles(files)
+}
+
+function onDrop(event: DragEvent) {
+  const files = imagesFromDataTransfer(event.dataTransfer)
+  if (!files.length) return
+  focused.value = true
+  addFiles(files)
+}
 
 function autoGrow() {
   const el = input.value
   if (!el) return
   el.style.height = 'auto'
-  el.style.height = Math.min(220, el.scrollHeight) + 'px'
+  el.style.height = Math.min(200, el.scrollHeight) + 'px'
 }
 
-function onBlur() {
-  setTimeout(() => (focus.value = !!text.value.trim() || images.value.length > 0), 120)
+function onFocusIn() {
+  focused.value = true
+}
+
+function onFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget
+  if (next instanceof Node && composerEl.value?.contains(next)) return
+  window.setTimeout(() => {
+    const inside = document.activeElement instanceof Node && composerEl.value?.contains(document.activeElement)
+    focused.value = Boolean(inside)
+  }, 120)
+}
+
+function blurInput() {
+  input.value?.blur()
 }
 
 function reset() {
@@ -73,6 +138,7 @@ async function onCaptcha(code: string) {
     const outcome = await answer(code)
     if (outcome) {
       reset()
+      if (outcome.notice) toast(outcome.notice, { icon: 'info', duration: 4000 })
       emit('sent', outcome.postId)
     } else {
       toast('验证码不正确，请再试一次', { icon: 'info' })
@@ -85,25 +151,34 @@ async function onCaptcha(code: string) {
 </script>
 
 <template>
-  <div v-if="!session.user" class="composer composer-guest">
+  <div v-if="!session.user" class="composer composer-guest" :class="{ 'is-floating': floating }">
     <Icon name="user" :size="18" />
     <span class="grow">登录后参与回复</span>
     <button class="btn btn-primary btn-sm" type="button" @click="openModal('login')">登录</button>
   </div>
 
-  <div v-else class="composer" :class="{ 'is-focus': focus || text || images.length }" @click.prevent="">
+  <div
+    v-else
+    ref="composerEl"
+    class="composer"
+    :class="{ 'is-focus': engaged, 'is-floating': floating }"
+    @focusin="onFocusIn"
+    @focusout="onFocusOut"
+    @dragover.prevent
+    @drop.prevent="onDrop"
+  >
     <div class="row">
-      <img class="avatar" :src="avatarUrl(session.user.portrait)" alt="" style="width: 34px; height: 34px" />
+      <Avatar :src="avatarUrl(session.user.portrait)" :name="session.user.name" :size="32" :radius="16" />
       <textarea
         ref="input"
         v-model="text"
         rows="1"
         class="composer-input selectable"
-        :placeholder="focus ? '写下你的回复… (Ctrl+Enter 发送)' : '写下你的回复…'"
-        @focus="focus = true"
-        @blur="onBlur"
+        :placeholder="engaged ? '写下你的回复… (Ctrl+Enter 发送，支持粘贴/拖拽图片)' : '写下你的回复…'"
         @input="autoGrow"
+        @paste="onPaste"
         @keydown.ctrl.enter="submit"
+        @keydown.esc="blurInput"
       ></textarea>
       <button
         class="btn btn-primary btn-sm send"
@@ -117,12 +192,16 @@ async function onCaptcha(code: string) {
       </button>
     </div>
     <ImagePicker
-      v-if="focus || images.length"
+      v-model:save-origin="saveOrigin"
+      v-model:watermark="watermark"
       :images="images"
       :uploading="uploading"
       @picked="addFiles"
       @remove="remove"
     >
+      <template #before>
+        <EmoticonPicker @select="insertEmoticon" @open-change="emoOpen = $event" />
+      </template>
       <span class="grow" />
       <span class="hint"><Icon name="shieldCheck" :size="14" />文明发言，共同维护良好讨论氛围</span>
     </ImagePicker>
@@ -140,11 +219,25 @@ async function onCaptcha(code: string) {
     background var(--dur-1),
     box-shadow var(--dur-1);
 }
+.composer.is-floating {
+  margin-top: 0;
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow:
+    0 0 0 1px var(--stroke-strong),
+    var(--shadow-lg);
+}
 .composer.is-focus {
   background: var(--bg-surface);
   box-shadow:
     0 0 0 1px var(--accent-border),
     var(--shadow-sm);
+}
+.composer.is-floating.is-focus {
+  box-shadow:
+    0 0 0 1px var(--accent-border),
+    var(--shadow-lg);
 }
 .composer-guest {
   display: flex;
@@ -160,9 +253,9 @@ async function onCaptcha(code: string) {
 }
 .composer-input {
   flex: 1;
-  min-height: 34px;
-  max-height: 220px;
-  padding: 7px 0 0;
+  min-height: 32px;
+  max-height: 200px;
+  padding: 6px 0 0;
   border: 0;
   outline: 0;
   resize: none;

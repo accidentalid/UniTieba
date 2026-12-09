@@ -74,6 +74,8 @@ pub struct SearchImage {
     pub small_pic: String,
     /// 大图。
     pub big_pic: String,
+    /// 高清/原图（优先 origin_pic / src_pic，缺失时退回 big_pic / small_pic）。
+    pub origin_pic: String,
 }
 
 /// 帖子搜索结果条目（命中的可能是主题帖，也可能是主题帖里的回复）。
@@ -348,9 +350,20 @@ fn parse_thread_item(item: &Value) -> ThreadSearchItem {
         },
         images: entries(item.get("media"))
             .into_iter()
-            .map(|m| SearchImage {
-                small_pic: str_field(m, "small_pic"),
-                big_pic: str_field(m, "big_pic"),
+            .map(|m| {
+                let small_pic = str_field(m, "small_pic");
+                let big_pic = str_field(m, "big_pic");
+                let src_pic = str_field(m, "src_pic");
+                let origin_raw = str_field(m, "origin_pic");
+                let origin_pic = [origin_raw, src_pic, big_pic.clone(), small_pic.clone()]
+                    .into_iter()
+                    .find(|s| !s.is_empty())
+                    .unwrap_or_default();
+                SearchImage {
+                    small_pic,
+                    big_pic,
+                    origin_pic,
+                }
             })
             .collect(),
     }

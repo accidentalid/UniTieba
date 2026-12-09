@@ -1,22 +1,39 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { openModal } from '../../stores/ui'
 import { settings } from '../../stores/settings.ts'
 
-const props = defineProps({
-  images: { type: Array, default: () => [] },
-  compact: { type: Boolean, default: false }
-})
+const props = withDefaults(
+  defineProps<{
+    images?: string[]
+    /** 高清/原图预览列表（与 images 按下标对应）；缺省时退回 images。 */
+    fullImages?: string[]
+    compact?: boolean
+  }>(),
+  {
+    images: () => [],
+    fullImages: () => [],
+    compact: false
+  }
+)
+
 const single = computed(() => settings.imageGridMode === 'list' && !props.compact)
 const shown = computed(() => {
   if (props.compact) return props.images.slice(0, 1)
   if (single.value) return props.images.slice(0, 9)
   return props.images.slice(0, 3)
 })
+const resolvedFull = computed(() =>
+  props.images.map((thumb, idx) => props.fullImages[idx] || thumb).filter((url): url is string => Boolean(url))
+)
 
-function open(i) {
-  openModal('lightbox', { images: props.images, index: i })
+function fullAt(i: number): string {
+  return props.fullImages[i] || props.images[i] || ''
+}
+
+function open(i: number): void {
+  openModal('lightbox', { images: resolvedFull.value, index: i })
 }
 </script>
 
@@ -36,7 +53,16 @@ function open(i) {
       @click.stop="open(i)"
       @keydown.enter.stop="open(i)"
     >
-      <img :src="src" :data-preview="src" alt="" loading="lazy" draggable="false" />
+      <img
+        :src="src"
+        :data-preview="fullAt(i)"
+        :data-full-src="fullAt(i)"
+        :data-full-list="JSON.stringify(resolvedFull)"
+        :data-full-index="i"
+        alt=""
+        loading="lazy"
+        draggable="false"
+      />
       <div v-if="compact && images.length > 1" class="mgrid-badge">
         <Icon name="imageMultiple" :size="12" />{{ images.length }}
       </div>

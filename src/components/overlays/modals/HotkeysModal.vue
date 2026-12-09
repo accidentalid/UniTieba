@@ -1,5 +1,5 @@
-<script setup>
-const groups = [
+<script setup lang="ts">
+const groups: Array<{ title: string; rows: Array<[string, string, string]> }> = [
   {
     title: '标签页与窗格',
     rows: [
@@ -41,7 +41,6 @@ const groups = [
 
 <template>
   <div class="modal-body">
-    <p class="hint">在浏览器里预览时，Ctrl+T / Ctrl+W / Ctrl+R 会被浏览器本身抢占；打包成 Tauri 后由应用接管。</p>
     <section v-for="g in groups" :key="g.title">
       <h3>{{ g.title }}</h3>
       <div v-for="r in g.rows" :key="r[2]" class="hk">
@@ -56,12 +55,8 @@ const groups = [
 </template>
 
 <style scoped>
-.hint {
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-sunken);
+section:first-child h3 {
+  margin-top: 4px;
 }
 h3 {
   margin: 18px 0 6px;

@@ -9,7 +9,7 @@ export type PopoverName = 'tabs' | 'notifications' | 'split'
 export type ModalType =
   'login' | 'account' | 'barInfo' | 'subReply' | 'hotkeys' | 'lightbox' | 'newThread' | 'userList' | 'blackUser'
 
-export type CtxKind = 'thread' | 'forum' | 'tab'
+export type CtxKind = 'thread' | 'forum' | 'tab' | 'page' | 'image' | 'threadPage' | 'selection'
 
 export interface ModalState {
   type: ModalType

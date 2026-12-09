@@ -2,10 +2,12 @@
 /* 楼中楼面板：某一层楼里的全部回复（分页拉取），可在里面回复这一层或某条回复。 */
 import { computed, nextTick, onMounted, ref, watch, type PropType } from 'vue'
 import Icon from '../../ui/Icon.vue'
+import Avatar from '../../ui/Avatar.vue'
 import LevelBadge from '../../ui/LevelBadge.vue'
 import RichContent from '../../post/RichContent.vue'
 import LoadMore from '../../ui/LoadMore.vue'
 import CaptchaChallenge from '../../thread/CaptchaChallenge.vue'
+import EmoticonPicker from '../../thread/EmoticonPicker.vue'
 import { call, errorMessage } from '../../../lib/api'
 import {
   commands,
@@ -20,7 +22,8 @@ import { avatarUrl, formatCount, formatTime } from '../../../lib/format'
 import { usePaged } from '../../../composables/usePaged'
 import { usePost, type Posted } from '../../../composables/usePost'
 import { session } from '../../../stores/session'
-import { openUser } from '../../../stores/workspace.ts'
+import { settings } from '../../../stores/settings.ts'
+import { navigate, openUser } from '../../../stores/workspace.ts'
 import { closeModal, toast } from '../../../stores/ui'
 
 const props = defineProps({
@@ -185,6 +188,27 @@ async function submit() {
   if (outcome) finish(outcome)
 }
 
+function openLabSettings() {
+  closeModal()
+  navigate({ view: 'settings', section: 'lab' })
+}
+
+function insertEmoticon(code: string) {
+  const el = composerInput.value
+  if (!el) {
+    text.value += code
+    return
+  }
+  const start = el.selectionStart ?? text.value.length
+  const end = el.selectionEnd ?? text.value.length
+  text.value = text.value.slice(0, start) + code + text.value.slice(end)
+  nextTick(() => {
+    el.focus()
+    const pos = start + code.length
+    el.setSelectionRange(pos, pos)
+  })
+}
+
 async function onCaptcha(code: string) {
   try {
     const outcome = await answer(code)
@@ -213,7 +237,7 @@ async function onCaptcha(code: string) {
         :data-id="c.id"
         :class="{ 'is-chain': narrative && c.replyToUserId !== 0 }"
       >
-        <img class="avatar" :src="avatarUrl(c.author.portrait)" alt="" style="width: 26px; height: 26px" />
+        <Avatar :src="avatarUrl(c.author.portrait)" :name="name(c)" :size="26" :radius="13" />
         <div class="grow">
           <div class="sr-head">
             <b
@@ -228,7 +252,7 @@ async function onCaptcha(code: string) {
             <LevelBadge :level="c.author.level" :show-title="false" />
             <span v-if="c.isThreadAuthor" class="badge badge-op">楼主</span>
             <span class="muted">{{ formatTime(c.createTime) }}</span>
-            <button class="sr-reply" type="button" @click="reply(c)">回复</button>
+            <button v-if="settings.labPosting" class="sr-reply" type="button" @click="reply(c)">回复</button>
           </div>
           <div v-if="replyTo(c)" class="sr-to">
             回复 <b>{{ replyTo(c) }}</b>
@@ -253,7 +277,7 @@ async function onCaptcha(code: string) {
       <div v-else class="sr-state">还没有楼中楼回复</div>
     </div>
 
-    <div v-if="session.user" class="sr-composer">
+    <div v-if="session.user && settings.labPosting" class="sr-composer">
       <div v-if="replyingTo" class="sr-to-tag">
         回复 <b>{{ name(replyingTo) }}</b>
         <button class="icon-btn icon-btn-sm" type="button" @click="replyingTo = null">
@@ -261,12 +285,17 @@ async function onCaptcha(code: string) {
         </button>
       </div>
       <div class="input">
+        <EmoticonPicker @select="insertEmoticon" />
         <input ref="composerInput" v-model="text" placeholder="写下你的回复…" @keydown.enter="submit" />
         <button class="btn btn-primary btn-sm" type="button" :disabled="!text.trim() || sending" @click="submit">
           <Icon name="send" :size="14" />回复
         </button>
       </div>
       <CaptchaChallenge v-if="challenge" :challenge="challenge" @submit="onCaptcha" @cancel="cancel" />
+    </div>
+    <div v-else-if="session.user" class="sr-guest">
+      发帖与回帖属于实验室功能 ·
+      <button class="sr-lab-link" type="button" @click="openLabSettings">前往设置开启</button>
     </div>
     <div v-else class="sr-guest">登录后才能回复</div>
   </div>
@@ -391,6 +420,13 @@ async function onCaptcha(code: string) {
   text-align: center;
   font-size: var(--fs-xs);
   color: var(--text-3);
+}
+.sr-lab-link {
+  color: var(--accent);
+  font-weight: 500;
+}
+.sr-lab-link:hover {
+  text-decoration: underline;
 }
 .sr-to-tag {
   display: inline-flex;

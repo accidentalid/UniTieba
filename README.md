@@ -1,17 +1,159 @@
+<div align="center">
+
+<img src="src-tauri/icons/128x128.png" width="96" height="96" alt="UniTieba Logo" />
+
 # UniTieba
 
-Windows 第三方百度贴吧桌面客户端（Tauri 2 + Vue 3 + TypeScript），Fluent Design 风格。
+Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 + TypeScript** 构建，遵循 **Fluent Design 2** 桌面交互风格。
 
-> 开发中。功能说明、截图与安装方式将在首个版本发布时补充。
+![Platform](<https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-0078D4?style=flat-square>)
+![Tech](https://img.shields.io/badge/Built%20With-Tauri%202%20%2B%20Vue%203%20%2B%20Rust-F74C00?style=flat-square)
+![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
+![Stage](<https://img.shields.io/badge/Stage-Pre--release%20(v0.1.0--pre.1)-orange?style=flat-square>)
 
-## 开发
+</div>
+
+> [!NOTE]
+> 本项目当前处于 **首个 Pre-release 预览测试阶段（`v0.1.0-pre.1`）**，功能仍在持续打磨与完善中；如遇异常或交互建议，欢迎附带脱敏诊断包提交 Issue。
+
+---
+
+## 主要特性
+
+### Fluent 桌面体验与工作区管理
+
+- **现代桌面视觉**：自适应无边框窗口与自定义标题栏、浅色 / 深色 / 跟随系统主题切换（支持圆形扩散与收缩过渡动画）、分层 / 一体面板风格、多组强调色以及可调阅读宽度与正文字号。
+- **多标签页与左右分屏**：支持标签栏新建/切换/拖拽与独立前进后退历史、`Ctrl + \` 左右分屏浏览、`Shift + 点击` 或鼠标中键在另一侧窗格打开帖子、`Ctrl + 点击` 在新标签页打开。
+- **数据展示与过滤**：支持隐藏图片（`无图模式`）、`无痕模式`（不写本地浏览记录）、悬停大图预览，以及本地关键词屏蔽过滤。
+
+### 贴吧内容与阅读增强
+
+- **发现与信息流**：首页支持推荐流、关注流、热门流（含服务端热门频道分类）、热议话题、帖子热榜与吧热榜；支持吧页面（多排序与吧信息详情）、贴吧/帖子/用户综合搜索与联想建议。
+- **读帖沉浸优化**：支持只看楼主、倒序浏览、按楼层与楼中楼深链跳页高亮、右侧实时楼层导览、官方贴吧表情解析与内置视频播放器。
+- **高清看图与右键菜单**：信息流与看图器优先解析高清原图；重构分层 Lightbox 大图浏览器（支持滚轮/按钮缩放、拖拽、双击复位与独立底部工具栏）；读帖正文与图片内置 Fluent 风格右键菜单，支持复制选中文字、一键复制图片到系统剪贴板、复制原图链接及在浏览器打开。
+- **用户主页**：个人中心与用户主页支持主题帖、回复（按原帖分组并可直达原楼层）、收藏夹、本地浏览历史，以及关注 / 粉丝列表、拉黑与举报管理。
+
+### 登录安全与实验室功能
+
+- **多方式登录**：支持 **扫码登录**、**内置浏览器网页登录** 与 **BDUSS 导入**；凭据统一由 Rust 侧托管并持久化至 Windows 凭据管理器，WebView 不直接请求贴吧 API。
+- **发帖实验室（默认关闭）**：可在「设置 → 实验室」手动开启，体验主帖发布（吧分区选择、求助贴、内容声明等）与帖子底部自动隐藏浮动回帖栏，支持表情选择、剪贴板粘贴 / 拖拽传图、基于文件魔数的 EXIF 旋正脱敏上传与网页安全滑块验证。
+- **日志与异常诊断**：内置本地滚动日志（默认脱敏处理）、崩溃与非预期异常记录、支持自定义日志存储目录，并可在「设置 → 日志与诊断」一键导出脱敏 `.zip` 诊断包。
+
+---
+
+## 安装与使用
+
+### 1. 下载 Pre-release 安装包（推荐）
+
+前往本仓库的 [Releases 页面](../../releases) 下载最新 **Pre-release** 产物（Windows 10 1803+ / Windows 11 x64）：
+
+| 安装包类型                         | 说明                                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------------------------ |
+| `UniTieba_<version>_x64-setup.exe` | **推荐**。NSIS 安装向导，支持首次安装与覆盖升级（升级前请先关闭正在运行的 UniTieba） |
+| `UniTieba_<version>_x64_en-US.msi` | 标准 Windows Installer（MSI）安装包                                                  |
+
+> 客户端依赖 Microsoft Edge WebView2 运行时（Windows 11 与主流 Windows 10 系统已预装；如启动提示缺失，请安装 [WebView2 Evergreen Bootstrapper](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)）。
+
+---
+
+## 常用快捷键
+
+| 快捷键 / 操作                 | 功能                                        |
+| ----------------------------- | ------------------------------------------- |
+| `Ctrl + T` / `Ctrl + W`       | 新建 / 关闭当前标签页                       |
+| `Ctrl + R`                    | 刷新当前窗格                                |
+| `Ctrl + \`                    | 开启 / 关闭左右分屏（双击分隔线恢复 50/50） |
+| `Ctrl + 1 … 8` / `Ctrl + Tab` | 切换到同侧第 N 个 / 循环切换标签页          |
+| `Alt + ← / →`                 | 当前窗格后退 / 前进                         |
+| `Ctrl + K`                    | 聚焦顶部搜索框                              |
+| `Ctrl + B`                    | 展开 / 收起左侧导航栏                       |
+| `Shift + 点击` / 鼠标中键     | 在另一侧分屏窗格打开帖子                    |
+| `Ctrl + 点击`                 | 在新标签页打开帖子                          |
+| `?` / `Esc`                   | 打开快捷键帮助 / 关闭当前弹层               |
+
+---
+
+## 本地开发与构建
+
+### 环境要求
+
+- **操作系统**：Windows 10 / 11（x64）
+- **Node.js**：`>= 22.13.0` 与 **pnpm** `10.x`
+- **Rust 工具链**：`>= 1.92`（Rust 2024 edition），配套 Windows MSVC 生成工具（Visual Studio Build Tools）
+- **注意**：贴吧 `.proto` 通过 `protox` + `prost-build` 在编译期自动处理，**无需额外安装 `protoc`**
+
+### 常用命令
 
 ```bash
+# 安装前端依赖
 pnpm install
-pnpm tauri dev      # 开发模式
-pnpm tauri build    # 打包
+
+# 启动 Tauri 桌面端开发模式（热重载）
+pnpm tauri dev
+
+# 构建 Release 安装包（NSIS + MSI）
+pnpm tauri build
+# 仅构建 NSIS 安装包
+pnpm tauri build --bundles nsis
 ```
 
-## 许可证
+### 代码校验与测试
 
-[GPL-3.0](./LICENSE)。本项目为非官方第三方客户端，与百度无关，仅供学习交流，严禁用于商业用途。
+```bash
+# 前端格式、ESLint、TypeScript 类型检查、Vitest 单元测试
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm test
+
+# Rust 格式、Clippy 严格检查与单元测试（在 src-tauri 目录下执行）
+cd src-tauri
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+> [!IMPORTANT]
+> **凭据安全提示**：开发或运行 `src-tauri/examples/probe_*.rs` 时如需登录态，可通过环境变量 `UNITIEBA_BDUSS_FILE`（仅 Debug 构建生效）指向**仓库目录之外**的只读 BDUSS 文件，切勿将任何个人 BDUSS / STOKEN / `tbs` 写入代码、日志或 Git 提交历史。
+
+---
+
+## 目录概览
+
+```text
+UniTieba/
+├── .github/workflows/       # GitHub Actions CI 检查与 Pre-release 自动打包发布工作流
+├── scripts/                 # Fluent 图标生成与多宽度截图校验脚本
+├── src/                     # 前端源码（Vue 3 + TypeScript，Fluent 界面与工作区状态）
+│   ├── components/          # Shell 框架、卡片/富文本/视频、楼层/回帖器、弹层/Lightbox
+│   ├── composables/         # 分页、发帖验证码流、图片预处理上传、二次确认
+│   ├── stores/              # UI、多标签/分屏工作区、会话、资料库、设置
+│   └── views/               # 首页、贴吧、吧页、读帖、搜索、个人主页、设置等视图
+├── src-tauri/               # Rust 后端与 Tauri 2 壳层
+│   ├── proto/               # 贴吧协议 .proto 定义（protox + prost-build 编译）
+│   ├── src/api/             # 按链路划分的贴吧协议实现（信息流/阅读/发现/互动/消息/发帖）
+│   ├── src/commands/        # 类型化 Tauri IPC 命令层（tauri-specta 导出 src/bindings.ts）
+│   ├── diagnostics.rs       # 日志脱敏轮转、Panic/异常捕获与诊断包导出
+│   └── store.rs / net.rs    # Windows 凭据库封装与外链 URL 安全校验
+└── tests/                   # Vitest 单元测试与 TypeScript 迁移棘轮
+```
+
+---
+
+## 致谢与参考项目
+
+本项目在协议字段整理、交互逻辑与图标资源上参考或使用了以下开源项目与资源（协议详见 [src-tauri/proto/NOTICE.md](./src-tauri/proto/NOTICE.md)）：
+
+- [lumina37/aiotieba](https://github.com/lumina37/aiotieba)（The Unlicense）
+- [HuanCheng65/Oolong](https://github.com/HuanCheng65/Oolong)（GPL-3.0）
+- NeoTieba（GPL-3.0，仅非商业参考）
+- TiebaDesktop（MIT）
+- [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)（MIT）
+
+---
+
+## 开源协议与免责声明
+
+本项目基于 [GPL-3.0-only](./LICENSE) 协议开源。
+
+本项目为**非官方**第三方客户端，与百度公司及百度贴吧官方无任何关联；仅供个人技术学习与交流使用，严禁用于任何商业用途或自动化批量刷量行为，使用过程中产生的一切风险由使用者自行承担。

@@ -92,6 +92,7 @@ export function routeKey(r: Route | null): string {
     r.forumName ?? '',
     r.threadId ?? '',
     r.page ?? '',
+    r.floor ?? '',
     r.postId ?? '',
     // 同一层里高亮哪条楼中楼也是不同的路由
     r.commentId ?? '',
@@ -101,7 +102,8 @@ export function routeKey(r: Route | null): string {
     r.cat ?? '',
     r.channel ?? '',
     r.tab ?? '',
-    r.scope ?? ''
+    r.scope ?? '',
+    r.section ?? ''
   ].join('|')
 }
 
@@ -166,6 +168,19 @@ function forgetScroll(tabId: string): void {
   for (const k of scrollMemo.keys()) if (k.startsWith(`${tabId}|`)) scrollMemo.delete(k)
 }
 
+/* ---------- pane scroll registry ---------- */
+const paneScrollers = new Map<Pane, HTMLElement>()
+export function registerPaneScroller(pane: Pane, el: HTMLElement | null): void {
+  if (el) paneScrollers.set(pane, el)
+  else paneScrollers.delete(pane)
+}
+export function paneScrollerOf(pane: Pane = ws.focused): HTMLElement | null {
+  return paneScrollers.get(pane) ?? null
+}
+export function scrollPaneToTop(pane: Pane = ws.focused): void {
+  paneScrollers.get(pane)?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
 /* ---------- state ---------- */
 function loadRatio(): number {
   const v = parseFloat(localStorage.getItem(RATIO_KEY) ?? '')
@@ -177,7 +192,7 @@ export const ws = reactive<Workspace>({
     {
       id: 'home',
       pane: 'left',
-      history: [{ view: 'home', channel: 'following' }],
+      history: [{ view: 'home', channel: 'recommended' }],
       index: 0,
       active: true,
       openerId: null,

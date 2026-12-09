@@ -1,20 +1,35 @@
-<script setup>
-import { ref, computed, watch } from 'vue'
+<script setup lang="ts">
+import { ref, computed, watch, onMounted, onBeforeUnmount, type Component } from 'vue'
 import Icon from '../ui/Icon.vue'
-import { ws, activeTab, current, routeKey, saveScroll, loadScroll, focusPane, newTab } from '../../stores/workspace.ts'
+import {
+  ws,
+  activeTab,
+  current,
+  routeKey,
+  saveScroll,
+  loadScroll,
+  focusPane,
+  newTab,
+  registerPaneScroller,
+  type Pane,
+  type Route
+} from '../../stores/workspace.ts'
 import { VIEWS } from '../../views/index.js'
 
-const props = defineProps({ pane: { type: String, required: true } })
-const scroller = ref(null)
+const props = defineProps<{ pane: Pane }>()
+const scroller = ref<HTMLElement | null>(null)
 
 const tab = computed(() => activeTab(props.pane))
 const route = computed(() => current(tab.value))
 const key = computed(() => (tab.value && route.value ? `${tab.value.id}:${routeKey(route.value)}` : ''))
-const comp = computed(() => (route.value ? VIEWS[route.value.view] || null : null))
+const comp = computed(() => (route.value ? (VIEWS as Record<string, Component>)[route.value.view] || null : null))
 const isFocused = computed(() => ws.focused === props.pane)
 const dropHalf = computed(() =>
   ws.drag && ws.drag.over && ws.drag.over.kind === 'pane' && ws.drag.over.pane === props.pane ? ws.drag.over.half : ''
 )
+
+onMounted(() => registerPaneScroller(props.pane, scroller.value))
+onBeforeUnmount(() => registerPaneScroller(props.pane, null))
 
 /* Scroll memory, per tab + route. The scroller element itself persists across
    routes, so its position has to be booked explicitly:
@@ -23,7 +38,7 @@ const dropHalf = computed(() =>
       final height yet (images, fonts), so keep re-applying until the position
       sticks; any user scroll intent cancels it. Timers are used on purpose —
       animation frames stop when the window is hidden or occluded. */
-let shown = null // { id, route } the scroller is currently displaying
+let shown: { id: string; route: Route } | null = null
 let restoreToken = 0
 let restoreTimer = 0
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
@@ -32,7 +47,7 @@ watch(
   key,
   () => {
     if (shown && scroller.value) saveScroll(shown.id, shown.route, scroller.value.scrollTop)
-    shown = key.value ? { id: tab.value.id, route: route.value } : null
+    shown = key.value && tab.value && route.value ? { id: tab.value.id, route: route.value } : null
   },
   { flush: 'pre', immediate: true }
 )
@@ -41,7 +56,7 @@ function cancelRestore() {
   restoreToken++
   clearTimeout(restoreTimer)
 }
-function onScrollKey(e) {
+function onScrollKey(e: KeyboardEvent) {
   if (SCROLL_KEYS.has(e.key)) cancelRestore()
 }
 
@@ -49,7 +64,7 @@ watch(
   key,
   () => {
     cancelRestore()
-    if (!key.value || !scroller.value) return
+    if (!key.value || !scroller.value || !tab.value || !route.value) return
     const top = loadScroll(tab.value.id, route.value)
     const el = scroller.value
     const token = restoreToken
@@ -65,9 +80,9 @@ watch(
         el.scrollTop = top
       }
       if (stable >= 6 || performance.now() - start > 1200) return
-      restoreTimer = setTimeout(tick, 40)
+      restoreTimer = window.setTimeout(tick, 40)
     }
-    restoreTimer = setTimeout(tick, 40)
+    restoreTimer = window.setTimeout(tick, 40)
   },
   { flush: 'post' }
 )
@@ -92,7 +107,7 @@ watch(
       <KeepAlive :max="60">
         <component
           :is="comp"
-          v-if="comp"
+          v-if="comp && tab"
           :key="key"
           class="pane-view"
           :tab-id="tab.id"

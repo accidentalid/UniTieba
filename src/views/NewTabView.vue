@@ -4,7 +4,7 @@ import Icon from '../components/ui/Icon.vue'
 import { library } from '../stores/library'
 import { navigate, openSearch } from '../stores/workspace.ts'
 import { loadTopics, topics } from '../stores/explore'
-import { BRAND } from '../lib/brand.js'
+import { BRAND } from '../lib/brand.ts'
 import type { TopicItem } from '../bindings'
 
 defineProps({ tabId: String, route: Object, pane: String, reload: Number })

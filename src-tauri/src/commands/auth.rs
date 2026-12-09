@@ -29,14 +29,24 @@ pub struct LoginOutcome {
     pub persisted: bool,
 }
 
-/// 当前登录的账号；游客为 null。
+/// 当前登录的账号；若本地已保存凭据但启动校验尚未完成（或此前断网未校验成），
+/// 会等待/重试校验一次后再返回，避免界面启动抢跑把已登录用户误判为游客。
 #[tauri::command]
 #[specta::specta]
 pub async fn get_current_user(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<SelfInfo>, ErrorPayload> {
-    let user = state.session.read().await.user.clone();
-    Ok(user)
+    {
+        let session = state.session.read().await;
+        if let Some(user) = &session.user {
+            return Ok(Some(user.clone()));
+        }
+        if session.creds.is_none() {
+            return Ok(None);
+        }
+    }
+    Ok(crate::verify_stored_session(Some(&app), &state).await)
 }
 
 /// 用 BDUSS 登录：校验凭据并取回本人信息与 tbs。错误信息不回显 BDUSS。

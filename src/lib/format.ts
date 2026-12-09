@@ -48,6 +48,6 @@ const AVATAR_HOST = 'https://gss0.bdstatic.com/6LZ1dD3d1sgCo2Kml5_Y_D3/sys/portr
 /** 用户头像地址：portrait 标识拼到官方图床；已经是完整地址的原样返回。 */
 export function avatarUrl(portrait: string): string {
   if (!portrait) return ''
-  if (/^https?:\/\//i.test(portrait)) return portrait
+  if (/^(?:https?:|data:|blob:)/i.test(portrait)) return portrait
   return `${AVATAR_HOST}/${portrait}`
 }

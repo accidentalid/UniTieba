@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, type PropType } from 'vue'
 import { formatCount } from '../../lib/format'
-import { isSigned, isSigning, levelOf, signOne } from '../../stores/library'
+import { isFollowed, isSigned, isSigning, levelOf, signOne } from '../../stores/library'
 import { session } from '../../stores/session'
 import { openModal, toast } from '../../stores/ui'
 import { errorMessage } from '../../lib/api'
@@ -11,6 +11,7 @@ const props = defineProps({ forum: { type: Object as PropType<ForumDetail>, requ
 
 /** 本吧等级随「今日签到状态」下发（关注了的吧才有）。 */
 const level = computed(() => levelOf(props.forum.fid))
+const followed = computed(() => isFollowed(props.forum.fid))
 const signed = computed(() => isSigned(props.forum.fid))
 const signing = computed(() => isSigning(props.forum.fid))
 
@@ -48,6 +49,7 @@ async function sign() {
       </div>
     </div>
     <button
+      v-if="session.user && followed"
       class="btn btn-sm sign"
       :class="{ 'btn-success': signed }"
       type="button"

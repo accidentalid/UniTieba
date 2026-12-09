@@ -84,7 +84,9 @@ export function applyPreviewParams(): void {
   else if (view === 'thread')
     navigate({ view: 'thread', threadId: id('id') ?? 0, floor: Number(p.get('floor')) || undefined }, { replace: true })
   else if (view === 'search') navigate({ view: 'search', q: p.get('q') || '', cat: 'all' }, { replace: true })
-  else if (view === 'home') navigate({ view: 'home', channel: p.get('channel') || 'following' }, { replace: true })
+  else if (view === 'home') navigate({ view: 'home', channel: p.get('channel') || 'recommended' }, { replace: true })
+  else if (view === 'settings')
+    navigate({ view: 'settings', section: p.get('section') || undefined }, { replace: true })
   else if (view && view !== 'newtab') navigate({ view: view as ViewName }, { replace: true })
   else if (view === 'newtab' && home) {
     ws.tabs.splice(0, 1)

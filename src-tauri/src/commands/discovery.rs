@@ -2,7 +2,7 @@
 
 use tauri::State;
 
-use super::{call, call_as_user};
+use super::call;
 use crate::AppState;
 use crate::api::discovery::fid;
 use crate::api::discovery::follow_forums::{self, FollowedForumsPage};
@@ -11,6 +11,8 @@ use crate::api::discovery::search::{
     self, ForumSearchResult, SearchPage, SearchSort, ThreadSearchItem, UserSearchResult,
 };
 use crate::api::discovery::user::{self, UserContentPage, UserHome, UserListPage, UserProfile};
+use crate::api::posting::ThreadTab;
+use crate::api::threads;
 use crate::error::{ErrorPayload, TiebaError};
 
 /// 查吧 id（fid）。公开接口，不带凭据。
@@ -133,23 +135,43 @@ pub async fn get_forum_detail(
     .await
 }
 
-/// 取当前登录账号关注的吧。游客态返回 `unauthorized`。
+/// 取指定用户（省略时为当前登录账号）关注的吧。省略 uid 且处于游客态时返回 `unauthorized`。
 #[tauri::command]
 #[specta::specta]
 pub async fn get_follow_forums(
     state: State<'_, AppState>,
     page: u32,
     page_size: u32,
+    uid: Option<i64>,
 ) -> Result<FollowedForumsPage, ErrorPayload> {
-    call_as_user(&state, |client, session| {
+    call(&state, |client, session| {
         Box::pin(async move {
-            let uid = session
-                .user
-                .as_ref()
-                .map(|user| user.uid)
-                .ok_or(TiebaError::Unauthorized)?;
-            follow_forums::get_follow_forums(client, session, uid, page, page_size).await
+            let target_uid = match uid {
+                Some(id) if id > 0 => id,
+                Some(bad) => {
+                    return Err(TiebaError::InvalidInput(format!("uid 必须为正数: {bad}")));
+                }
+                None => session
+                    .user
+                    .as_ref()
+                    .map(|user| user.uid)
+                    .ok_or(TiebaError::Unauthorized)?,
+            };
+            follow_forums::get_follow_forums(client, session, target_uid, page, page_size).await
         })
+    })
+    .await
+}
+
+/// 获取指定贴吧发帖可选的吧内分区列表。
+#[tauri::command]
+#[specta::specta]
+pub async fn get_forum_tabs(
+    state: State<'_, AppState>,
+    fname: String,
+) -> Result<Vec<ThreadTab>, ErrorPayload> {
+    call(&state, |client, session| {
+        Box::pin(async move { threads::get_forum_tabs(client, session, &fname).await })
     })
     .await
 }
