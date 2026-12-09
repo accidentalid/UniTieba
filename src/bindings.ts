@@ -208,6 +208,10 @@ export const commands = {
 	resetLogDir: (options?: InvokeOptions) => typedError<DiagnosticsSummary, ErrorPayload>(__TAURI_INVOKE("reset_log_dir", undefined, options)),
 	/**  打包导出脱敏后的运行日志、崩溃与错误记录到下载目录（不可用时落到日志目录），并定位到该文件。 */
 	exportLogsBundle: (options?: InvokeOptions) => typedError<string, ErrorPayload>(__TAURI_INVOKE("export_logs_bundle", undefined, options)),
+	/**  读取当前内置版本与开源仓库地址元数据。 */
+	getAppAboutMeta: (options?: InvokeOptions) => typedError<AppAboutMeta, ErrorPayload>(__TAURI_INVOKE("get_app_about_meta", undefined, options)),
+	/**  按所选更新通道（正式版 / 预览版）向 GitHub Releases 检查更新。 */
+	checkAppUpdate: (channel: UpdateChannel, options?: InvokeOptions) => typedError<UpdateCheckResult, ErrorPayload>(__TAURI_INVOKE("check_app_update", { channel }, options)),
 };
 
 /* Types */
@@ -292,6 +296,13 @@ export type AgreesPage = {
 	hasMore: boolean,
 	/**  本页条目（按时间从新到旧）。 */
 	items: AgreeItem[],
+};
+
+export type AppAboutMeta = {
+	version: string,
+	isPrereleaseBuild: boolean,
+	repoUrl: string,
+	releasesUrl: string,
 };
 
 /**  一条 @ 我的消息。 */
@@ -1512,6 +1523,27 @@ export type TopicItem = {
 	topicPic: string,
 };
 
+export type UpdateChannel = 
+/**  仅正式版（GitHub Release 中 `prerelease == false`）。 */
+"stable" | 
+/**  包含预览版（允许 Pre-release，若已有更高正式版也一并提示）。 */
+"prerelease";
+
+export type UpdateCheckResult = {
+	currentVersion: string,
+	channel: UpdateChannel,
+	hasUpdate: boolean,
+	latestVersion: string | null,
+	releaseName: string | null,
+	isPrerelease: boolean,
+	publishedAt: string | null,
+	notes: string,
+	releaseUrl: string,
+	downloadUrl: string | null,
+	/**  当选择正式版且尚无正式版发布时，附带最新预览版版本号供界面提示。 */
+	latestPrereleaseVersion: string | null,
+};
+
 /**  上传成功的图片：直接可用于发帖内容。 */
 export type UploadedImage = {
 	/**  服务端分配的图片 id（`picId`）。 */
@@ -1866,6 +1898,8 @@ export type MockCommandHandlers = {
     chooseLogDir: () => DiagnosticsSummary | null | Promise<DiagnosticsSummary | null>,
     resetLogDir: () => DiagnosticsSummary | Promise<DiagnosticsSummary>,
     exportLogsBundle: () => string | Promise<string>,
+    getAppAboutMeta: () => AppAboutMeta | Promise<AppAboutMeta>,
+    checkAppUpdate: (args: { channel: UpdateChannel }) => UpdateCheckResult | Promise<UpdateCheckResult>,
 };
 
 /**
@@ -1963,6 +1997,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "choose_log_dir": return mockCommandHandler(mockHandlers.chooseLogDir, "choose_log_dir", args);
             case "reset_log_dir": return mockCommandHandler(mockHandlers.resetLogDir, "reset_log_dir", args);
             case "export_logs_bundle": return mockCommandHandler(mockHandlers.exportLogsBundle, "export_logs_bundle", args);
+            case "get_app_about_meta": return mockCommandHandler(mockHandlers.getAppAboutMeta, "get_app_about_meta", args);
+            case "check_app_update": return mockCommandHandler(mockHandlers.checkAppUpdate, "check_app_update", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

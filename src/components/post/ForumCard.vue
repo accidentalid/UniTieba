@@ -4,7 +4,7 @@ import { computed, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
 import Avatar from '../ui/Avatar.vue'
 import LevelBadge from '../ui/LevelBadge.vue'
-import { expOf, isSigned, isSigning, levelOf, library, signOne, type ForumRef } from '../../stores/library'
+import { expOf, isFollowed, isSigned, isSigning, levelOf, library, signOne, type ForumRef } from '../../stores/library'
 import { formatCount } from '../../lib/format'
 import { errorMessage } from '../../lib/api'
 import { toast } from '../../stores/ui'
@@ -18,8 +18,8 @@ const props = defineProps({
 })
 
 const level = computed(() => levelOf(props.forum.id))
-/** 登录且今日签到状态已加载，才显示签到相关的界面。 */
-const signable = computed(() => !!session.user && library.signed !== null)
+/** 登录、已关注且今日签到状态已加载，才显示签到相关的界面。 */
+const signable = computed(() => !!session.user && library.signed !== null && isFollowed(props.forum.id))
 const signed = computed(() => isSigned(props.forum.id))
 
 /** 副标题：会员数 > 我的经验值 > 通用提示。 */

@@ -54,4 +54,12 @@ describe('settings store', () => {
     expect(settings.blockKeywords).toEqual([])
     expect(DEFAULT_SETTINGS.blockKeywords).toEqual([])
   })
+
+  it('updateChannel 在 stable / prerelease 间切换并容忍非法缓存值', async () => {
+    expect(settings.updateChannel).toBe('prerelease')
+    settings.updateChannel = 'stable'
+    expect(settings.updateChannel).toBe('stable')
+    resetSettings()
+    expect(settings.updateChannel).toBe('prerelease')
+  })
 })

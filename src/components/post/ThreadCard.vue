@@ -111,6 +111,7 @@ function more(e: MouseEvent) {
       :images="card.thumbnails"
       :full-images="card.originThumbnails"
       :compact="layout === 'divider'"
+      fixed-thumb
     />
 
     <footer class="pc-foot" @click.stop @auxclick.stop>

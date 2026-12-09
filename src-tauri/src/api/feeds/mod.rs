@@ -187,11 +187,11 @@ fn first_non_empty(candidates: &[&str]) -> String {
         .to_owned()
 }
 
-/// 列表卡片缩略图地址：优先中大图（big_pic / src_pic），最后退回小图。
+/// 列表卡片缩略图地址：优先高清预览（src_pic），再取中大图 / 原图 / 小图。
 fn pick_thumbnail(media: &tb::Media) -> String {
     first_non_empty(&[
-        &media.big_pic,
         &media.src_pic,
+        &media.big_pic,
         &media.origin_pic,
         &media.small_pic,
     ])
@@ -350,11 +350,11 @@ mod tests {
             ..tb::VideoInfo::default()
         });
         let card = feed_thread_from_pb(&t);
-        // 卡片优先中大图、没有中图才退回 src/小图；看图器预览优先原图 / src_pic
+        // 卡片优先 src_pic（没有再回退 big/origin/small）；看图器预览优先原图 / src_pic
         assert_eq!(
             card.thumbnails,
             vec![
-                "big.jpg".to_owned(),
+                "src1920.jpg".to_owned(),
                 "src2.jpg".to_owned(),
                 "small3.jpg".to_owned()
             ]

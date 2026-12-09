@@ -97,7 +97,13 @@ function openLink(item: Link, event: MouseEvent): void {
         <!-- tiebaPlus 是广告，不渲染 -->
       </template>
     </p>
-    <MediaGrid v-if="!noImage && images.length" class="rich-media" :images="images" :full-images="fullImages" />
+    <MediaGrid
+      v-if="!noImage && images.length"
+      class="rich-media"
+      :images="images"
+      :full-images="fullImages"
+      fixed-thumb
+    />
     <VideoPlayer v-for="video in videos" :key="video.src" :video="video" :no-image="noImage" />
   </div>
 </template>

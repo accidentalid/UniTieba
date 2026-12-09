@@ -541,6 +541,9 @@ button.chip:hover {
   grid-template-columns: minmax(0, var(--reading-width)) var(--rail-col);
   gap: var(--rail-gap);
 }
+.page-duo.is-wide {
+  grid-template-columns: minmax(0, 1280px);
+}
 .page-col {
   min-width: 0;
 }

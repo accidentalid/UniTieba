@@ -361,6 +361,59 @@
   height: 100%;
   object-fit: cover;
 }
+/* 信息流 / 帖子列表卡片固定缩略图大小，避免加载时卡片高度跳变；超长图裁剪顶部预览、点开看图器展开原图 */
+.pc-media.mgrid.is-thumb.n1 {
+  width: min(320px, 100%);
+}
+.pc-media.mgrid.is-thumb.n1 .mgrid-item {
+  height: 210px;
+}
+.pc-media.mgrid.is-thumb.n2,
+.rich-media.mgrid.is-thumb.n2 {
+  width: min(440px, 100%);
+}
+.pc-media.mgrid.is-thumb.list .mgrid-item {
+  width: min(360px, 100%);
+  height: 220px;
+}
+.pc-media.mgrid.is-thumb.n1 .mgrid-item img,
+.pc-media.mgrid.is-thumb.list .mgrid-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 15%;
+}
+/* 读帖正文大图上限，兼顾横图完整展示与超长图裁切 */
+.rich-media.mgrid.is-thumb.n1 {
+  width: min(360px, 100%);
+}
+.rich-media.mgrid.is-thumb.n1 .mgrid-item,
+.rich-media.mgrid.is-thumb.list .mgrid-item {
+  width: min(360px, 100%);
+  max-height: 240px;
+}
+.rich-media.mgrid.is-thumb.n1 .mgrid-item img,
+.rich-media.mgrid.is-thumb.list .mgrid-item img {
+  width: 100%;
+  height: auto;
+  max-height: 240px;
+  object-fit: cover;
+  object-position: center 15%;
+}
+.mgrid-tag {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  background: rgba(15, 17, 22, 0.68);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
 .mgrid-item.compact img {
   width: 124px;
   height: 92px;
@@ -547,8 +600,11 @@
 /* ---------- 贴吧卡片 ---------- */
 .fgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
+}
+.page-duo.is-wide .flist {
+  max-width: 860px;
 }
 .fcard {
   display: flex;

@@ -108,6 +108,7 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UNITIEBA_BUILD_TAG: ${{ steps.meta.outputs.tag_name }}
         with:
           tagName: ${{ steps.meta.outputs.tag_name }}
           releaseName: 'UniTieba ${{ steps.meta.outputs.tag_name }}'

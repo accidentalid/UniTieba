@@ -76,7 +76,7 @@ watch(
 
 <template>
   <div class="page">
-    <div class="page-duo">
+    <div class="page-duo is-wide">
       <div class="page-col">
         <div class="pv-head">
           <div>

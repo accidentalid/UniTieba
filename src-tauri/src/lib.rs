@@ -15,6 +15,7 @@ pub mod proto;
 pub mod session;
 pub mod sign;
 pub mod store;
+pub mod updater;
 
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Mutex, RwLock};
@@ -85,7 +86,7 @@ pub fn run() {
                 default_log_dir,
                 active_log_dir,
                 diag_config_path,
-                env!("CARGO_PKG_VERSION"),
+                updater::current_version_bare(),
             );
             diagnostics::install_panic_hook();
 

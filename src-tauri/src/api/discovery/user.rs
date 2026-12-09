@@ -318,8 +318,8 @@ fn parse_thread_group(post: &tb::PostInfoList) -> UserContentItem {
     let mut origin_images = Vec::new();
     for media in &post.media {
         let thumb = [
-            media.big_pic.as_str(),
             media.src_pic.as_str(),
+            media.big_pic.as_str(),
             media.origin_pic.as_str(),
             media.small_pic.as_str(),
         ]

@@ -21,6 +21,7 @@ mod interact;
 mod messages;
 mod posting;
 mod thread_detail;
+mod updater;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -115,6 +116,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             diagnostics::choose_log_dir,
             diagnostics::reset_log_dir,
             diagnostics::export_logs_bundle,
+            updater::get_app_about_meta,
+            updater::check_app_update,
         ]);
     // 调试构建额外导出类型化的 mock 助手，供浏览器联调与前端测试使用
     #[cfg(debug_assertions)]

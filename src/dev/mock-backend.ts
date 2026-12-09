@@ -22,6 +22,9 @@ import type {
   ThreadSort,
   ThreadTab,
   TopicItem,
+  UpdateChannel,
+  UpdateCheckResult,
+  AppAboutMeta,
   UserContentPage,
   UserHome,
   UserLikePage,
@@ -403,6 +406,31 @@ function mockGetFollowForums(): FollowedForumsPage {
   }
 }
 
+function mockGetAppAboutMeta(): AppAboutMeta {
+  return {
+    version: 'v0.1.0-pre.1',
+    isPrereleaseBuild: true,
+    repoUrl: 'https://github.com/accidentalid/UniTieba',
+    releasesUrl: 'https://github.com/accidentalid/UniTieba/releases'
+  }
+}
+
+function mockCheckAppUpdate(args: { channel: UpdateChannel }): UpdateCheckResult {
+  return {
+    currentVersion: 'v0.1.0-pre.1',
+    channel: args.channel,
+    hasUpdate: false,
+    latestVersion: args.channel === 'prerelease' ? 'v0.1.0-pre.1' : null,
+    releaseName: args.channel === 'prerelease' ? 'UniTieba v0.1.0-pre.1' : null,
+    isPrerelease: args.channel === 'prerelease',
+    publishedAt: null,
+    notes: '',
+    releaseUrl: 'https://github.com/accidentalid/UniTieba/releases',
+    downloadUrl: null,
+    latestPrereleaseVersion: 'v0.1.0-pre.1'
+  }
+}
+
 /** 安装假后端；重复调用会覆盖上一次的处理器。 */
 export function installMockBackend(): void {
   mockCommands({
@@ -424,6 +452,8 @@ export function installMockBackend(): void {
     getUserProfile: mockGetUserProfile,
     getUserThreads: mockGetUserThreads,
     getFollowForums: mockGetFollowForums,
-    copyImage: () => null
+    copyImage: () => null,
+    getAppAboutMeta: mockGetAppAboutMeta,
+    checkAppUpdate: mockCheckAppUpdate
   })
 }

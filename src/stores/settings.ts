@@ -15,6 +15,7 @@ export type ReadingWidth = 'compact' | 'medium' | 'wide'
 export type FontSize = 'small' | 'medium' | 'large'
 export type ImageGridMode = 'grid' | 'list'
 export type ForumsViewMode = 'grid' | 'list'
+export type UpdateChannel = 'stable' | 'prerelease'
 
 export interface AccentPreset {
   readonly id: AccentId
@@ -62,6 +63,7 @@ export interface Settings {
   forumsViewMode: ForumsViewMode
   openThreadsInNewTab: boolean
   incognito: boolean
+  updateChannel: UpdateChannel
   blockKeywords: string[]
 }
 
@@ -86,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   forumsViewMode: 'grid',
   openThreadsInNewTab: false,
   incognito: false,
+  updateChannel: 'prerelease',
   blockKeywords: []
 }
 
@@ -123,6 +126,7 @@ const WIDTHS: readonly ReadingWidth[] = ['compact', 'medium', 'wide']
 const FONTS: readonly FontSize[] = ['small', 'medium', 'large']
 const GRIDS: readonly ImageGridMode[] = ['grid', 'list']
 const FORUM_VIEWS: readonly ForumsViewMode[] = ['grid', 'list']
+const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'prerelease']
 
 function load(): Settings {
   const base = defaults()
@@ -154,6 +158,7 @@ function load(): Settings {
       forumsViewMode: oneOf(obj.forumsViewMode, FORUM_VIEWS, base.forumsViewMode),
       openThreadsInNewTab: bool(obj.openThreadsInNewTab, base.openThreadsInNewTab),
       incognito: bool(obj.incognito, base.incognito),
+      updateChannel: oneOf(obj.updateChannel, UPDATE_CHANNELS, base.updateChannel),
       blockKeywords: keywords(obj.blockKeywords)
     }
   } catch {

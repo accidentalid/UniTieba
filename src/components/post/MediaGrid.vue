@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { openModal } from '../../stores/ui'
 import { settings } from '../../stores/settings.ts'
@@ -10,11 +10,22 @@ const props = withDefaults(
     /** 高清/原图预览列表（与 images 按下标对应）；缺省时退回 images。 */
     fullImages?: string[]
     compact?: boolean
+    /** 列表卡片模式：使用固定大小的清晰缩略图框裁剪展示，超长图仅露出一截并在点开看图器后展开原图。 */
+    fixedThumb?: boolean
   }>(),
   {
     images: () => [],
     fullImages: () => [],
-    compact: false
+    compact: false,
+    fixedThumb: false
+  }
+)
+
+const longFlags = reactive<Record<number, boolean>>({})
+watch(
+  () => props.images,
+  () => {
+    for (const key of Object.keys(longFlags)) delete longFlags[Number(key)]
   }
 )
 
@@ -32,6 +43,17 @@ function fullAt(i: number): string {
   return props.fullImages[i] || props.images[i] || ''
 }
 
+function isLong(i: number): boolean {
+  return Boolean(props.fixedThumb && !props.compact && (shown.value.length === 1 || single.value) && longFlags[i])
+}
+
+function onImgLoad(i: number, event: Event): void {
+  if (!props.fixedThumb || props.compact) return
+  const img = event.target
+  if (!(img instanceof HTMLImageElement) || !img.naturalWidth) return
+  longFlags[i] = img.naturalHeight / img.naturalWidth >= 1.5
+}
+
 function open(i: number): void {
   openModal('lightbox', { images: resolvedFull.value, index: i })
 }
@@ -41,7 +63,12 @@ function open(i: number): void {
   <div
     v-if="images.length"
     class="mgrid"
-    :class="{ n1: shown.length === 1 && !single, n2: shown.length === 2 && !single, list: single }"
+    :class="{
+      n1: shown.length === 1 && !single,
+      n2: shown.length === 2 && !single,
+      list: single,
+      'is-thumb': fixedThumb && !compact
+    }"
   >
     <div
       v-for="(src, i) in shown"
@@ -62,6 +89,7 @@ function open(i: number): void {
         alt=""
         loading="lazy"
         draggable="false"
+        @load="onImgLoad(i, $event)"
       />
       <div v-if="compact && images.length > 1" class="mgrid-badge">
         <Icon name="imageMultiple" :size="12" />{{ images.length }}
@@ -69,6 +97,7 @@ function open(i: number): void {
       <div v-else-if="!compact && !single && i === 2 && images.length > 3" class="mgrid-more">
         +{{ images.length - 3 }}
       </div>
+      <div v-else-if="isLong(i)" class="mgrid-tag">长图</div>
     </div>
   </div>
 </template>
