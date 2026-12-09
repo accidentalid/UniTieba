@@ -142,13 +142,13 @@ UniTieba/
 
 ## 致谢与参考项目
 
-本项目在协议字段整理、交互逻辑与图标资源上参考或使用了以下开源项目与资源（协议详见 [src-tauri/proto/NOTICE.md](./src-tauri/proto/NOTICE.md)）：
+本项目在协议字段整理、交互逻辑与图标资源上参考或使用了以下开源项目与资源：
 
-- [lumina37/aiotieba](https://github.com/lumina37/aiotieba)（The Unlicense）
-- [HuanCheng65/Oolong](https://github.com/HuanCheng65/Oolong)（GPL-3.0）
-- NeoTieba（GPL-3.0，仅非商业参考）
-- TiebaDesktop（MIT）
-- [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)（MIT）
+- [lumina37/aiotieba](https://github.com/lumina37/aiotieba)
+- [HuanCheng65/Oolong](https://github.com/HuanCheng65/Oolong)
+- [Vkango/NeoTieba](https://github.com/Vkango/NeoTieba)
+- [clb-128258/TiebaDesktop](https://github.com/clb-128258/TiebaDesktop)
+- [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)
 
 ---
 
