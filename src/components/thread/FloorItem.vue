@@ -26,7 +26,9 @@ const props = defineProps({
   mine: { type: Boolean, default: false },
   noImg: { type: Boolean, default: false },
   narrative: { type: Boolean, default: false },
-  expanded: { type: Boolean, default: false }
+  expanded: { type: Boolean, default: false },
+  /** 作为主楼并入帖子页头：页头已经有作者和时间，这里只留正文、楼中楼和操作。 */
+  opBlock: { type: Boolean, default: false }
 })
 const emit = defineEmits<{ like: []; openSubs: [options: SubReplyOptions]; expand: []; report: [] }>()
 
@@ -90,9 +92,10 @@ function goUserByKey(): void {
     :id="`floor-${post.id}`"
     :data-floor="post.floor"
     class="floor"
-    :class="{ 'is-op': post.isThreadAuthor, 'is-me': mine }"
+    :class="{ 'is-op': post.isThreadAuthor, 'is-me': mine, 'is-op-block': opBlock }"
   >
     <div
+      v-if="!opBlock"
       class="fl-avatar"
       role="button"
       tabindex="0"
@@ -104,7 +107,7 @@ function goUserByKey(): void {
       <Avatar :src="avatarUrl(post.author.portrait)" :name="author" :size="42" :radius="21" />
     </div>
     <div class="fl-body">
-      <header class="fl-head">
+      <header v-if="!opBlock" class="fl-head">
         <span
           class="fl-author"
           :class="{ op: post.isThreadAuthor }"
@@ -121,7 +124,7 @@ function goUserByKey(): void {
         <span v-if="mine" class="badge badge-new">我</span>
         <span class="fl-num num">#{{ post.floor }}</span>
       </header>
-      <div class="fl-sub">{{ sub }}</div>
+      <div v-if="!opBlock" class="fl-sub">{{ sub }}</div>
 
       <RichContent class="fl-text" :contents="post.contents" :no-image="noImg" />
       <p v-if="post.sign" class="fl-sign">{{ post.sign }}</p>

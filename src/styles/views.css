@@ -247,21 +247,9 @@
   color: var(--text-3);
   white-space: nowrap;
 }
+/* 吧标识本体（框、头像、吧名）的样式在 components/ui/ForumBadge.vue 里 */
 .pc-forum {
   margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: var(--radius-pill);
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.pc-forum:hover {
-  background: var(--bg-subtle-hover);
-  color: var(--text-1);
 }
 .pc-title {
   font-family: var(--font-display);
@@ -464,6 +452,12 @@
 }
 .floor.is-target {
   animation: floorFlash 1.6s var(--ease-out);
+}
+/* 主楼：并入帖子页头，不占头像列、不画分隔线（作者和时间在页头） */
+.floor.is-op-block {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px 0 4px;
+  border-top: 0;
 }
 @keyframes floorFlash {
   0%,

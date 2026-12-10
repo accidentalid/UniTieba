@@ -3,6 +3,7 @@
 import { computed, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
 import Avatar from '../ui/Avatar.vue'
+import ForumBadge from '../ui/ForumBadge.vue'
 import MediaGrid from './MediaGrid.vue'
 import { openThreadCard, openUser, navigate } from '../../stores/workspace.ts'
 import { rememberForum } from '../../stores/library'
@@ -87,17 +88,7 @@ function more(e: MouseEvent) {
         </div>
       </button>
       <span v-if="pinned" class="pc-pin"><Icon name="pinFilled" :size="13" />置顶</span>
-      <a v-if="showForum" class="pc-forum" :title="`进入 ${card.forum.name}`" @click.stop="goForum">
-        <Avatar
-          v-if="card.forum.avatar"
-          :src="card.forum.avatar"
-          :name="card.forum.name"
-          :size="16"
-          :radius="4"
-          style="vertical-align: -3px"
-        />
-        {{ card.forum.name }}
-      </a>
+      <ForumBadge v-if="showForum" class="pc-forum" :forum="card.forum" @click.stop="goForum" />
     </header>
 
     <div class="pc-text">

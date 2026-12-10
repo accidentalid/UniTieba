@@ -226,7 +226,8 @@ function mockGetPosts(args: { tid: number; page: number; pageSize: number }): Th
         isVip: false
       },
       authorId: 999,
-      firstPostId: (args.tid || 1) * 100,
+      // 首楼 pid = 第一层楼层的 id（真实数据里两者一致，帖子页靠它认出主楼）
+      firstPostId: (args.tid || 1) * 100 + 1,
       createTime: stamp - secondsAgo(t.time),
       viewNum: parseCount(t.views),
       replyNum: t.replyCount ?? posts.length,

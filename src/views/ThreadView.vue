@@ -18,6 +18,7 @@ import {
 import Icon from '../components/ui/Icon.vue'
 import Avatar from '../components/ui/Avatar.vue'
 import LevelBadge from '../components/ui/LevelBadge.vue'
+import ForumBadge from '../components/ui/ForumBadge.vue'
 import FloorNav from '../components/thread/FloorNav.vue'
 import FloorItem from '../components/thread/FloorItem.vue'
 import ReplyComposer from '../components/thread/ReplyComposer.vue'
@@ -36,7 +37,7 @@ import { avatarUrl, formatCount, formatTime } from '../lib/format'
 import { copyText, openExternal, threadUrl } from '../lib/external'
 import type { FloorNavForum, FloorNavItem, SubReplyOptions } from '../lib/models'
 import { usePaged } from '../composables/usePaged'
-import { forumOf, levelOf, recordHistory, rememberForum, rememberThread } from '../stores/library'
+import { forumOf, levelOf, recordHistory, rememberForum, rememberThread, type ForumRef } from '../stores/library'
 import { session } from '../stores/session'
 import { settings } from '../stores/settings.ts'
 import { navigate, type Pane, type Route } from '../stores/workspace.ts'
@@ -114,6 +115,7 @@ function adopt(detail: ThreadDetail): void {
   totalPage.value = detail.page.totalPage
   rememberThread(detail.thread.id, detail.thread.title, detail.forum.id)
   rememberForum({ id: detail.forum.id, name: detail.forum.name, avatar: '' })
+  ensureForumAvatar()
   if (!recorded) {
     recorded = true
     recordHistory(detail.thread.id, detail.thread.title, forumOf(detail.forum.id))
@@ -149,6 +151,39 @@ const {
   },
   items: (detail) => detail.posts,
   key: (post) => post.id
+})
+
+/** 页头的吧标识要吧头像，而帖子接口不带它：本地缓存里也没有（从链接 / 搜索直接进帖）时查一次吧信息。 */
+const avatarAsked = new Set<number>()
+function ensureForumAvatar(): void {
+  const current = forum.value
+  if (!current || avatarAsked.has(current.id) || forumOf(current.id)?.avatar) return
+  avatarAsked.add(current.id)
+  call(commands.getForumDetail(null, current.id))
+    .then((detail) => rememberForum({ id: detail.fid, name: detail.fname, avatar: detail.avatar }))
+    .catch(() => undefined)
+}
+
+const forumBadge = computed<ForumRef | null>(() =>
+  forum.value ? { id: forum.value.id, name: forum.value.name, avatar: forumOf(forum.value.id)?.avatar ?? '' } : null
+)
+
+/** 首楼（楼主正文）排在已加载列表最前面时并入页头，与后面的回复分开。
+ *  从中间的页或倒序进来时首楼不在最前，照常留在楼层列表里，不挪动位置。 */
+const opPost = computed(() => {
+  const first = posts.value[0]
+  if (!first || !meta.value) return null
+  // 首楼的 pid 就是主题帖的 firstPostId；楼层号兜底
+  return first.id === meta.value.firstPostId || first.floor === 1 ? first : null
+})
+const replies = computed(() => (opPost.value ? posts.value.slice(1) : posts.value))
+/** 首楼并入页头后它的属地跟到页头的时间行（与楼层里的写法一致）。 */
+const opIp = computed(() => (settings.showUserId && opPost.value ? opPost.value.author.ipAddress : ''))
+const headerSub = computed(() => {
+  if (!meta.value) return ''
+  const parts = [formatTime(meta.value.createTime)]
+  if (opIp.value) parts.push(`IP ${opIp.value}`)
+  return parts.join(' · ')
 })
 
 /**
@@ -204,6 +239,8 @@ const state = computed(() => {
 })
 /** 列表上方还有没加载的楼层时，顶部给一个入口（正序是更早的楼层，倒序是更晚的）。 */
 const showAbove = computed(() => hasAbove.value)
+/** 楼层列表区（含「加载更多」）是否渲染：首楼并入页头后，只剩它且还有下一页时也要能接着翻。 */
+const listShown = computed(() => replies.value.length > 0 || (!!opPost.value && state.value !== 'end'))
 
 /* ---------- 进页面后定位：站内链接带的楼层 pid / 楼层数 ---------- */
 function jumpToTarget(hit: { postId: number; commentId?: number } | null): void {
@@ -527,9 +564,14 @@ async function onSent(postId: number): Promise<void> {
       />
       <div class="page-duo">
         <div class="page-col">
-          <a class="th-forum" title="进入贴吧" @click="navigate({ view: 'bar', forumId: forum.id })">
-            {{ forum.name }}<Icon name="chevronRight" :size="13" />
-          </a>
+          <ForumBadge
+            v-if="forumBadge"
+            class="th-forum"
+            :forum="forumBadge"
+            size="md"
+            arrow
+            @click="navigate({ view: 'bar', forumId: forum.id })"
+          />
           <h1 class="th-title selectable">
             <span v-if="meta.isTop" class="badge badge-hot">顶</span>
             <span v-if="meta.isGood" class="badge badge-good">精</span>{{ meta.title }}
@@ -541,7 +583,7 @@ async function onSent(postId: number): Promise<void> {
                 {{ authorName }} <LevelBadge :level="meta.author.level" :show-title="false" />
               </div>
               <div class="th-sub">
-                {{ formatTime(meta.createTime) }} · <span class="num">{{ formatCount(meta.viewNum) }}</span> 浏览 ·
+                {{ headerSub }} · <span class="num">{{ formatCount(meta.viewNum) }}</span> 浏览 ·
                 <span class="num">{{ formatCount(meta.replyNum) }}</span> 回复
               </div>
             </div>
@@ -562,7 +604,22 @@ async function onSent(postId: number): Promise<void> {
             </button>
           </div>
 
-          <div class="sticky-bar th-tools">
+          <!-- 主楼：楼主正文并入页头，排在工具栏上面，与后面的回复分开 -->
+          <FloorItem
+            v-if="opPost"
+            :post="opPost"
+            :mine="session.user?.uid === opPost.authorId"
+            :no-img="noImg"
+            :narrative="narrative"
+            :expanded="!!expanded[opPost.id]"
+            op-block
+            @like="toggleLike(opPost)"
+            @expand="expanded[opPost.id] = true"
+            @open-subs="openSubs(opPost, $event)"
+            @report="reportPost(opPost)"
+          />
+
+          <div class="sticky-bar th-tools" :class="{ 'has-op': !!opPost }">
             <button class="chip th-chip" :class="{ 'is-on': opOnly }" type="button" @click="opOnly = !opOnly">
               <Icon name="user" :size="14" />只看楼主
             </button>
@@ -594,8 +651,12 @@ async function onSent(postId: number): Promise<void> {
             </button>
           </div>
 
+          <div v-if="opPost && replies.length" class="th-replies">
+            回复<span class="num">{{ formatCount(meta.replyNum) }}</span>
+          </div>
+
           <FloorItem
-            v-for="post in posts"
+            v-for="post in replies"
             :key="post.id"
             :post="post"
             :mine="session.user?.uid === post.authorId"
@@ -608,7 +669,7 @@ async function onSent(postId: number): Promise<void> {
             @report="reportPost(post)"
           />
 
-          <LoadMore v-if="posts.length" :state="state" @more="loadMore" @retry="loadMore">
+          <LoadMore v-if="listShown" :state="state" @more="loadMore" @retry="loadMore">
             <template #error>{{ error }}</template>
           </LoadMore>
           <div v-else-if="state === 'loading'" class="empty th-state"><span class="spinner"></span>加载中…</div>
@@ -618,7 +679,9 @@ async function onSent(postId: number): Promise<void> {
             <span>{{ error }}</span>
             <button class="btn" type="button" @click="loadMore">重试</button>
           </div>
-          <div v-else-if="loaded" class="empty th-state"><span>这个帖子还没有回复</span></div>
+          <div v-else-if="loaded" class="empty th-state">
+            <span>{{ opPost ? '还没有回复，来抢沙发' : '这个帖子还没有回复' }}</span>
+          </div>
 
           <div
             v-if="settings.labPosting && posts.length"
@@ -664,21 +727,9 @@ async function onSent(postId: number): Promise<void> {
 .thread .page-duo {
   padding-top: 42px;
 }
+/* 吧标识本体（框、头像、吧名）的样式在 components/ui/ForumBadge.vue 里 */
 .th-forum {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text-2);
-  padding: 4px 10px 4px 4px;
-  border-radius: var(--radius-pill);
-  cursor: pointer;
-  margin-left: -4px;
-}
-.th-forum:hover {
-  background: var(--bg-subtle);
-  color: var(--text-1);
+  margin-left: -6px;
 }
 .th-title {
   margin-top: 10px;
@@ -741,6 +792,33 @@ async function onSent(postId: number): Promise<void> {
 }
 .th-tools {
   flex-wrap: wrap;
+}
+/* 主楼在上：工具栏上面也画一条发丝线，把楼主正文和回复隔开 */
+.th-tools.has-op {
+  margin-top: 8px;
+}
+.th-tools.has-op::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--stroke);
+}
+.th-replies {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-top: 16px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.th-replies .num {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
 }
 .th-prev {
   display: flex;
