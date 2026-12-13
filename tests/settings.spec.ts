@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import {
   DEFAULT_SETTINGS,
   isThreadBlocked,
@@ -18,6 +19,31 @@ beforeEach(() => {
 describe('settings store', () => {
   it('首次运行（空 localStorage）加载全部默认设置', () => {
     expect({ ...settings }).toEqual(DEFAULT_SETTINGS)
+  })
+
+  it.each([
+    [{ openThreadsInNewTab: true }, 'tab'],
+    [{ openThreadsInNewTab: false }, 'current'],
+    [{ threadOpenMode: 'split', openThreadsInNewTab: true }, 'split'],
+    [{ threadOpenMode: 'current' }, 'current'],
+    [{ theme: 'dark' }, 'tab'],
+    [{ threadOpenMode: 'unknown' }, 'tab']
+  ] as const)('兼容旧版打开偏好 %o 并持久化新选择', async (saved, expected) => {
+    const key = 'unitieba.settings.v1'
+    localStorage.setItem(key, JSON.stringify(saved))
+    vi.resetModules()
+    const { settings: restored } = await import('../src/stores/settings.ts')
+    expect(restored.threadOpenMode).toBe(expected)
+    restored.threadOpenMode = expected === 'split' ? 'tab' : 'split'
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(key) ?? '{}').threadOpenMode).toBe(restored.threadOpenMode)
+  })
+
+  it('首次使用与恢复默认设置均以新标签页打开帖子', () => {
+    expect(settings.threadOpenMode).toBe('tab')
+    settings.threadOpenMode = 'split'
+    resetSettings()
+    expect(settings.threadOpenMode).toBe('tab')
   })
 
   it('toggleNav 翻转 navExpanded', () => {

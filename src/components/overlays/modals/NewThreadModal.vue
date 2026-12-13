@@ -12,6 +12,7 @@ import { usePost, type Posted } from '../../../composables/usePost'
 import { markForumFresh, rememberThread } from '../../../stores/library'
 import { closeModal, toast } from '../../../stores/ui'
 import { openThread } from '../../../stores/workspace.ts'
+import { confirmKey } from '../../../lib/keyboard.ts'
 
 const props = defineProps<{
   forumId: number
@@ -165,7 +166,7 @@ async function onCaptcha(code: string): Promise<void> {
       :maxlength="BODY_MAX"
       placeholder="分享你的想法…（Ctrl+Enter 发布，支持粘贴或拖拽图片）"
       @paste="onPaste"
-      @keydown.ctrl.enter="publish"
+      @keydown.ctrl.enter="confirmKey($event, publish)"
     ></textarea>
     <div class="np-meta">
       <div class="np-opts">

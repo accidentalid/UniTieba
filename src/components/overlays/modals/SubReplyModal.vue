@@ -12,10 +12,9 @@ import { call, errorMessage } from '../../../lib/api'
 import {
   commands,
   type AgreeTarget,
-  type CaptchaAnswer,
   type Comment,
   type CommentPage,
-  type PostOutcome,
+  type ReplyInput,
   type ReplyTarget
 } from '../../../bindings'
 import { avatarUrl, formatCount, formatTime } from '../../../lib/format'
@@ -25,6 +24,8 @@ import { session } from '../../../stores/session'
 import { settings } from '../../../stores/settings.ts'
 import { navigate, openUser } from '../../../stores/workspace.ts'
 import { closeModal, toast } from '../../../stores/ui'
+import { confirmKey } from '../../../lib/keyboard.ts'
+import { useReplyDraft } from '../../../stores/replyDrafts.ts'
 
 const props = defineProps({
   threadId: { type: Number, required: true },
@@ -38,6 +39,8 @@ const props = defineProps({
   focus: { type: Boolean, default: false },
   /** 要高亮 / 滚过去的那条楼中楼（从楼层预览里点进来时）。 */
   highlightId: { type: Number, default: null },
+  /** 用楼中楼 id 取到的目标附近回复，可能并非从第一页开始。 */
+  context: { type: Object as PropType<CommentPage>, default: null },
   /** 发出一条回复后的回调。 */
   onPosted: { type: Function as PropType<() => void>, default: null }
 })
@@ -46,18 +49,21 @@ const props = defineProps({
 const forumId = ref(0)
 const forumName = ref('')
 const listEl = ref<HTMLElement | null>(null)
+const inContext = ref(!!props.context?.comments.some((c) => c.id === props.highlightId))
 
 const { items, loading, error, hasMore, loaded, loadMore, reload } = usePaged<CommentPage, Comment, number>({
   head: () => 1,
-  // isComment=false：pid 是楼层，取这一层的楼中楼
   fetch: async (page) => {
-    const data = await call(commands.getComments(props.threadId, props.postId, page, false, 'asc'))
+    const data =
+      inContext.value && props.context
+        ? props.context
+        : await call(commands.getComments(props.threadId, props.postId, page, false, 'asc'))
     forumId.value = data.forum.id
     forumName.value = data.forum.name
     return data
   },
   // 第 1 页服务端回的 current_page 是 0，页码按自己请求的数往后推
-  next: (page, cursor) => (page.page.hasMore ? cursor + 1 : null),
+  next: (page, cursor) => (!inContext.value && page.page.hasMore ? cursor + 1 : null),
   items: (page) => page.comments,
   key: (comment) => comment.id
 })
@@ -122,7 +128,8 @@ async function like(comment: Comment) {
 
 /* ---------- 回复 ---------- */
 const replyingTo = ref<Comment | null>(null)
-const text = ref('')
+const { text, captureDraft } = useReplyDraft(() => `${props.threadId}:${props.postId}:${replyingTo.value?.id ?? 0}`)
+let clearSubmitted: (() => void) | undefined
 const composerInput = ref<HTMLInputElement | null>(null)
 const { sending, challenge, send, answer, cancel } = usePost()
 
@@ -131,9 +138,15 @@ onMounted(() => {
   if (props.focus) nextTick(() => composerInput.value?.focus())
 })
 
-// 从楼层预览里点了某条楼中楼进来：滚到它并高亮
-watch(loaded, async (done) => {
-  if (!done || props.highlightId === null) return
+function showAll(): void {
+  inContext.value = false
+  void reload()
+}
+
+// 目标有时要等到后面的分页才出现。只有到达目标时定位，不打断之后的手动滚动。
+const hasTarget = computed(() => props.highlightId != null && items.value.some((c) => c.id === props.highlightId))
+watch(hasTarget, async (found) => {
+  if (!found) return
   await nextTick()
   const el = listEl.value?.querySelector<HTMLElement>(`.sr[data-id="${props.highlightId}"]`)
   if (el) {
@@ -147,39 +160,36 @@ function reply(comment: Comment) {
   composerInput.value?.focus()
 }
 
-function request(captcha: CaptchaAnswer | null): Promise<PostOutcome> {
+function replyInput(): ReplyInput {
   // 回复某条楼中楼 → 定向回复它；否则是回复这一层（进它的楼中楼）
   const to = replyingTo.value
   const target: ReplyTarget = to
     ? { subPost: { postId: props.postId, subPostId: to.id, replyUserId: to.authorId } }
     : { floor: { postId: props.postId, replyUserId: null } }
-  return call(
-    commands.addPost(
-      {
-        forumId: forumId.value,
-        forumName: forumName.value,
-        threadId: props.threadId,
-        target,
-        content: text.value.trim()
-      },
-      captcha
-    )
-  )
+  return {
+    forumId: forumId.value,
+    forumName: forumName.value,
+    threadId: props.threadId,
+    target,
+    content: text.value.trim()
+  }
 }
 
 function finish(outcome: Posted): void {
-  text.value = ''
-  replyingTo.value = null
+  clearSubmitted?.()
+  if (!text.value) replyingTo.value = null
   if (outcome.notice) toast(outcome.notice, { icon: 'info', duration: 4000 })
-  void reload()
+  showAll()
   props.onPosted?.()
 }
 
 async function submit() {
-  if (!text.value.trim() || sending.value) return
+  if (!text.value.trim() || sending.value || challenge.value || !forumId.value) return
+  const input = replyInput()
+  clearSubmitted = captureDraft()
   let outcome: Posted | null
   try {
-    outcome = await send(request)
+    outcome = await send((captcha) => call(commands.addPost(input, captcha)))
   } catch (err) {
     toast(errorMessage(err), { icon: 'info', duration: 4000 })
     return
@@ -228,6 +238,11 @@ async function onCaptcha(code: string) {
       <div class="sr-quote">{{ excerpt }}</div>
     </div>
     <div v-if="chain" class="sr-note"><Icon name="spark" :size="14" />已聚焦这条对话叙事线（高亮为互相回复的部分）</div>
+    <div v-if="inContext" class="sr-note">
+      目标回复及上下文
+      <button class="btn btn-ghost btn-xs" type="button" @click="showAll">查看本层全部回复</button>
+    </div>
+    <div v-else-if="highlightId && !hasTarget && state === 'end'" class="sr-note">本层返回的回复中未找到目标</div>
 
     <div ref="listEl" class="sr-list">
       <div
@@ -252,7 +267,15 @@ async function onCaptcha(code: string) {
             <LevelBadge :level="c.author.level" :show-title="false" />
             <span v-if="c.isThreadAuthor" class="badge badge-op">楼主</span>
             <span class="muted">{{ formatTime(c.createTime) }}</span>
-            <button v-if="settings.labPosting" class="sr-reply" type="button" @click="reply(c)">回复</button>
+            <button
+              v-if="settings.labPosting"
+              class="sr-reply"
+              type="button"
+              :disabled="sending || !!challenge"
+              @click="reply(c)"
+            >
+              回复
+            </button>
           </div>
           <div v-if="replyTo(c)" class="sr-to">
             回复 <b>{{ replyTo(c) }}</b>
@@ -266,7 +289,7 @@ async function onCaptcha(code: string) {
         </div>
       </div>
 
-      <LoadMore v-if="shown.length" :state="state" @more="loadMore" @retry="loadMore">
+      <LoadMore v-if="shown.length && !inContext" :state="state" @more="loadMore" @retry="loadMore">
         <template #error>{{ error }}</template>
       </LoadMore>
       <div v-else-if="state === 'loading'" class="sr-state"><span class="spinner"></span>加载中…</div>
@@ -274,23 +297,42 @@ async function onCaptcha(code: string) {
         {{ error }}
         <button class="btn btn-ghost btn-xs" type="button" @click="loadMore">重试</button>
       </div>
-      <div v-else class="sr-state">还没有楼中楼回复</div>
+      <div v-else-if="!shown.length" class="sr-state">还没有楼中楼回复</div>
     </div>
 
     <div v-if="session.user && settings.labPosting" class="sr-composer">
       <div v-if="replyingTo" class="sr-to-tag">
         回复 <b>{{ name(replyingTo) }}</b>
-        <button class="icon-btn icon-btn-sm" type="button" @click="replyingTo = null">
+        <button
+          class="icon-btn icon-btn-sm"
+          type="button"
+          :disabled="sending || !!challenge"
+          @click="replyingTo = null"
+        >
           <Icon name="closeSm" :size="12" />
         </button>
       </div>
       <div class="input">
         <EmoticonPicker @select="insertEmoticon" />
-        <input ref="composerInput" v-model="text" placeholder="写下你的回复…" @keydown.enter="submit" />
-        <button class="btn btn-primary btn-sm" type="button" :disabled="!text.trim() || sending" @click="submit">
+        <input
+          ref="composerInput"
+          v-model="text"
+          placeholder="写下你的回复…"
+          @keydown.ctrl.enter="confirmKey($event, submit)"
+        />
+        <button
+          class="btn btn-primary btn-sm"
+          type="button"
+          title="回复 (Ctrl+Enter)"
+          :disabled="!text.trim() || sending || !!challenge || !forumId"
+          @click="submit"
+        >
           <Icon name="send" :size="14" />回复
         </button>
       </div>
+      <small class="muted"
+        >{{ settings.incognito ? '仅本次会话保留文字' : '文字草稿保存在本机' }} · Ctrl+Enter 发送</small
+      >
       <CaptchaChallenge v-if="challenge" :challenge="challenge" @submit="onCaptcha" @cancel="cancel" />
     </div>
     <div v-else-if="session.user" class="sr-guest">

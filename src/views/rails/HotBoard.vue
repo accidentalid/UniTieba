@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import SegmentedControl from '../../components/ui/SegmentedControl.vue'
 import { BANG_TABS, loadThreadBang, threadBang } from '../../stores/explore'
-import { openThreadCard } from '../../stores/workspace.ts'
+import { openThreadCard, threadClick } from '../../stores/workspace.ts'
 import { formatCount } from '../../lib/format'
 
 const tab = ref<string>(BANG_TABS[0].value)
@@ -23,7 +23,14 @@ watch(tab, (code) => loadThreadBang(code).catch(() => undefined))
         style="transform: scale(0.86); transform-origin: right center"
       />
     </div>
-    <button v-for="(card, i) in list" :key="card.id" class="rp-item board" type="button" @click="openThreadCard(card)">
+    <button
+      v-for="(card, i) in list"
+      :key="card.id"
+      class="rp-item board"
+      type="button"
+      @click="openThreadCard(card, threadClick($event))"
+      @auxclick.middle.prevent="openThreadCard(card, threadClick($event))"
+    >
       <span class="topic-rank num">{{ i + 1 }}</span>
       <img
         v-if="card.thumbnails[0]"

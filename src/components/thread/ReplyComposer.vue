@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* 帖子页浮动底部回复框：回复主题（在末楼之后新增一层），可带图。 */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import Icon from '../ui/Icon.vue'
 import Avatar from '../ui/Avatar.vue'
 import CaptchaChallenge from './CaptchaChallenge.vue'
@@ -13,6 +13,9 @@ import { imagesFromDataTransfer, useImages } from '../../composables/useImages'
 import { usePost, type Posted } from '../../composables/usePost'
 import { session } from '../../stores/session'
 import { openModal, toast } from '../../stores/ui'
+import { confirmKey, isImeKey } from '../../lib/keyboard.ts'
+import { useReplyDraft } from '../../stores/replyDrafts.ts'
+import { settings } from '../../stores/settings.ts'
 
 const props = defineProps({
   threadId: { type: Number, required: true },
@@ -22,7 +25,7 @@ const props = defineProps({
 })
 const emit = defineEmits<{ sent: [postId: number]; engagedChange: [engaged: boolean] }>()
 
-const text = ref('')
+const { text, captureDraft } = useReplyDraft(() => String(props.threadId))
 const focused = ref(false)
 const emoOpen = ref(false)
 const composerEl = ref<HTMLElement | null>(null)
@@ -83,6 +86,8 @@ function autoGrow() {
   el.style.height = 'auto'
   el.style.height = Math.min(200, el.scrollHeight) + 'px'
 }
+onMounted(autoGrow)
+watch(text, autoGrow, { flush: 'post' })
 
 function onFocusIn() {
   focused.value = true
@@ -101,15 +106,17 @@ function blurInput() {
   input.value?.blur()
 }
 
+let clearSubmitted: (() => void) | undefined
 function reset() {
-  text.value = ''
+  clearSubmitted?.()
   clear()
   nextTick(autoGrow)
 }
 
 async function submit() {
   const body = text.value.trim()
-  if ((!body && !images.value.length) || sending.value || uploading.value) return
+  if ((!body && !images.value.length) || sending.value || uploading.value || challenge.value) return
+  clearSubmitted = captureDraft()
   const content = contentWithImages(body)
   let outcome: Posted | null
   try {
@@ -175,15 +182,15 @@ async function onCaptcha(code: string) {
         rows="1"
         class="composer-input selectable"
         :placeholder="engaged ? '写下你的回复… (Ctrl+Enter 发送，支持粘贴/拖拽图片)' : '写下你的回复…'"
-        @input="autoGrow"
         @paste="onPaste"
-        @keydown.ctrl.enter="submit"
-        @keydown.esc="blurInput"
+        @keydown.ctrl.enter="confirmKey($event, submit)"
+        @keydown.esc="!isImeKey($event) && blurInput()"
       ></textarea>
       <button
         class="btn btn-primary btn-sm send"
         type="button"
-        :disabled="(!text.trim() && !images.length) || sending || uploading"
+        title="回复 (Ctrl+Enter)"
+        :disabled="(!text.trim() && !images.length) || sending || uploading || !!challenge"
         @click="submit"
       >
         <span v-if="sending || uploading" class="btn-spinner" /><Icon v-else name="send" :size="14" />{{
@@ -203,7 +210,9 @@ async function onCaptcha(code: string) {
         <EmoticonPicker @select="insertEmoticon" @open-change="emoOpen = $event" />
       </template>
       <span class="grow" />
-      <span class="hint"><Icon name="shieldCheck" :size="14" />文明发言，共同维护良好讨论氛围</span>
+      <span v-if="engaged" class="hint"
+        >{{ settings.incognito ? '仅本次会话保留文字' : '文字草稿保存在本机' }} · Ctrl+Enter 发送</span
+      >
     </ImagePicker>
     <CaptchaChallenge v-if="challenge" :challenge="challenge" @submit="onCaptcha" @cancel="cancel" />
   </div>
@@ -253,6 +262,7 @@ async function onCaptcha(code: string) {
 }
 .composer-input {
   flex: 1;
+  min-width: 0;
   min-height: 32px;
   max-height: 200px;
   padding: 6px 0 0;
@@ -275,6 +285,7 @@ async function onCaptcha(code: string) {
 }
 .hint {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   font-size: var(--fs-2xs);

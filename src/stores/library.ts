@@ -1,6 +1,6 @@
 /* 本地资料库：最近逛的吧、标签页标题要用的吧名 / 帖子标题、关注与签到状态。
  *
- * 最近访问存 localStorage；其余是内存缓存，登录 / 退出后清空重来。 */
+ * 三类历史按本机账号隔离保存。名称和头像只在内存中缓存。 */
 import { computed, reactive, ref, watch } from 'vue'
 import { call, errorMessage } from '../lib/api'
 import { commands, type MSignResult, type SignForumResult } from '../bindings'
@@ -8,10 +8,9 @@ import { session } from './session'
 import { toast } from './ui'
 import { settings } from './settings.ts'
 
-const RECENT_KEY = 'unitieba.recentForums.v1'
-const HISTORY_KEY = 'unitieba.history.v1'
 const RECENT_MAX = 12
 const HISTORY_MAX = 200
+const SEARCH_MAX = 8
 const CACHE_MAX = 500
 /** 关注列表 / 今日签到状态最多翻这么多页。 */
 const PAGE_MAX = 20
@@ -29,20 +28,27 @@ function isForumRef(value: unknown): value is ForumRef {
   return typeof id === 'number' && typeof name === 'string' && typeof avatar === 'string'
 }
 
-function loadRecent(): ForumRef[] {
+// 启动时不提前展示游客数据，也不把还在校验的账号当作游客。
+const owner = computed(() => (session.ready ? String(session.user?.uid ?? 'guest') : null))
+export const recordingOwner = computed(() => (settings.incognito ? null : owner.value))
+type ListName = 'recentForums' | 'history' | 'searchHistory'
+
+function readList<T>(key: string, valid: (item: unknown) => item is T): T[] {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
-    return Array.isArray(raw) ? raw.filter(isForumRef) : []
+    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(raw) ? raw.filter(valid) : []
   } catch {
     return []
   }
 }
 
-function saveRecent(): void {
+function saveList(name: ListName, items: readonly unknown[]): boolean {
+  if (!owner.value) return false
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(library.recent))
+    localStorage.setItem(`unitieba.${name}.v2.${owner.value}`, JSON.stringify(items))
+    return true
   } catch {
-    // 存不下就算了，最近访问只是便利功能
+    return false
   }
 }
 
@@ -53,7 +59,7 @@ function evict(map: Map<number, unknown>): void {
 }
 
 export const library = reactive({
-  recent: loadRecent(),
+  recent: [] as ForumRef[],
   forums: new Map<number, ForumRef>(),
   titles: new Map<number, string>(),
   /** 帖子所在的吧（tid → fid），给以帖子为根的标签页配吧头像。 */
@@ -140,10 +146,11 @@ export function userName(id: number): string {
 export const recentForums = computed(() => library.recent)
 
 /** 进了吧页：置顶到最近访问并落盘。 */
-export function touchForum(forum: ForumRef): void {
+export function touchForum(forum: ForumRef, visitOwner = recordingOwner.value): void {
   rememberForum(forum)
+  if (!visitOwner || visitOwner !== recordingOwner.value) return
   library.recent = [forum, ...library.recent.filter((x) => x.id !== forum.id)].slice(0, RECENT_MAX)
-  saveRecent()
+  saveList('recentForums', library.recent)
 }
 
 /* ---------- 吧内刚发的新帖 ---------- */
@@ -164,12 +171,12 @@ export function forumFreshAfter(forumId: number, sinceMs: number): boolean {
 /** 侧栏右键「从侧栏移除」：从最近访问里忘掉；下次再进这个吧会重新出现。 */
 export function removeRecentForum(id: number): void {
   library.recent = library.recent.filter((x) => x.id !== id)
-  saveRecent()
+  saveList('recentForums', library.recent)
 }
 
 export function clearRecentForums(): void {
   library.recent = []
-  saveRecent()
+  saveList('recentForums', library.recent)
 }
 
 /* ---------- 浏览历史（只存本机） ---------- */
@@ -195,29 +202,17 @@ function isHistoryEntry(value: unknown): value is HistoryEntry {
   )
 }
 
-function loadHistory(): HistoryEntry[] {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]')
-    return Array.isArray(raw) ? raw.filter(isHistoryEntry) : []
-  } catch {
-    return []
-  }
-}
-
-function saveHistory(): void {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.value))
-  } catch {
-    // 存不下就算了
-  }
-}
-
 /** 看过的帖子，最近的在前。 */
-export const history = ref<HistoryEntry[]>(loadHistory())
+export const history = ref<HistoryEntry[]>([])
 
 /** 进帖子页时记一笔；无痕模式下不记。 */
-export function recordHistory(tid: number, title: string, forum: ForumRef | undefined): void {
-  if (settings.incognito) return
+export function recordHistory(
+  tid: number,
+  title: string,
+  forum: ForumRef | undefined,
+  visitOwner = recordingOwner.value
+): void {
+  if (!visitOwner || visitOwner !== recordingOwner.value) return
   const entry: HistoryEntry = {
     tid,
     title,
@@ -226,49 +221,84 @@ export function recordHistory(tid: number, title: string, forum: ForumRef | unde
     at: Math.floor(Date.now() / 1000)
   }
   history.value = [entry, ...history.value.filter((x) => x.tid !== tid)].slice(0, HISTORY_MAX)
-  saveHistory()
+  saveList('history', history.value)
 }
 
 export function clearHistory(): void {
   history.value = []
-  saveHistory()
+  saveList('history', history.value)
 }
 
 /* ---------- 搜索历史（只存本机） ---------- */
 
-const SEARCH_KEY = 'unitieba.searchHistory.v1'
-const SEARCH_MAX = 8
-
-function loadSearchHistory(): string[] {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(SEARCH_KEY) ?? '[]')
-    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-function saveSearchHistory(): void {
-  try {
-    localStorage.setItem(SEARCH_KEY, JSON.stringify(searchHistory.value))
-  } catch {
-    // 存不下就算了
-  }
-}
-
 /** 搜过的词，最近的在前。 */
-export const searchHistory = ref<string[]>(loadSearchHistory())
+export const searchHistory = ref<string[]>([])
 
 export function pushSearchHistory(word: string): void {
   const key = word.trim()
-  if (!key) return
+  if (!key || !recordingOwner.value) return
   searchHistory.value = [key, ...searchHistory.value.filter((x) => x !== key)].slice(0, SEARCH_MAX)
-  saveSearchHistory()
+  saveList('searchHistory', searchHistory.value)
 }
 
 export function clearSearchHistory(): void {
   searchHistory.value = []
-  saveSearchHistory()
+  saveList('searchHistory', searchHistory.value)
+}
+
+function readLists(suffix: string) {
+  return {
+    recent: readList(`unitieba.recentForums.${suffix}`, isForumRef),
+    threads: readList(`unitieba.history.${suffix}`, isHistoryEntry),
+    queries: readList(`unitieba.searchHistory.${suffix}`, (s): s is string => typeof s === 'string')
+  }
+}
+
+watch(
+  owner,
+  (id) => {
+    const lists = id ? readLists(`v2.${id}`) : null
+    library.recent = lists?.recent.slice(0, RECENT_MAX) ?? []
+    history.value = lists?.threads.slice(0, HISTORY_MAX) ?? []
+    searchHistory.value = lists?.queries.slice(0, SEARCH_MAX) ?? []
+  },
+  { immediate: true, flush: 'sync' }
+)
+
+// v1 没有记录所属账号。只有用户在设置中明确选择后才归入当前账号。
+function hasOldLists(): boolean {
+  const { recent, threads, queries } = readLists('v1')
+  return !!(recent.length || threads.length || queries.length)
+}
+export const hasLegacyHistory = ref(hasOldLists())
+
+export function migrateLegacyHistory(): boolean {
+  if (!recordingOwner.value) return false
+  const old = readLists('v1')
+  const recent = [...library.recent, ...old.recent.filter((f) => !library.recent.some((r) => r.id === f.id))].slice(
+    0,
+    RECENT_MAX
+  )
+  const threads = [...history.value, ...old.threads.filter((t) => !history.value.some((r) => r.tid === t.tid))]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, HISTORY_MAX)
+  const queries = [...new Set([...searchHistory.value, ...old.queries])].slice(0, SEARCH_MAX)
+  if (!saveList('recentForums', recent) || !saveList('history', threads) || !saveList('searchHistory', queries))
+    return false
+  library.recent = recent
+  history.value = threads
+  searchHistory.value = queries
+  return clearLegacyHistory()
+}
+
+export function clearLegacyHistory(): boolean {
+  try {
+    for (const name of ['recentForums', 'history', 'searchHistory']) localStorage.removeItem(`unitieba.${name}.v1`)
+    hasLegacyHistory.value = false
+    return true
+  } catch {
+    return false
+  }
 }
 
 /* ---------- 关注与签到（登录态） ---------- */

@@ -9,7 +9,7 @@
 
 use prost::Message;
 
-use super::{FeedPage, FeedPagination, feed_thread_from_pb};
+use super::{FeedPage, FeedPagination, feed_thread_from_pb, is_promotion};
 use crate::consts::LATEST_VERSION;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
@@ -71,6 +71,18 @@ fn build_request(
     })
 }
 
+/// 推荐流中还会插入没有所属吧的站外推广。部分普通帖只有顶层 fid 或 fname，
+/// 因而要同时检查两处吧信息。此规则不用于关注流、热门流或吧内列表。
+fn has_forum(thread: &tb::ThreadInfo) -> bool {
+    let named = |name: &str| !matches!(name.trim(), "" | "?");
+    thread.fid > 0
+        || named(&thread.fname)
+        || thread
+            .forum_info
+            .as_ref()
+            .is_some_and(|forum| forum.id > 0 || named(&forum.name))
+}
+
 /// 把响应归一化为信息流页（纯函数）。
 fn parse_feed_page(res: tb::PersonalizedResponse) -> Result<FeedPage, TiebaError> {
     if let Some(error) = &res.error {
@@ -79,9 +91,14 @@ fn parse_feed_page(res: tb::PersonalizedResponse) -> Result<FeedPage, TiebaError
     let data = res
         .data
         .ok_or_else(|| TiebaError::Decode("PersonalizedResponse 缺少 data".to_owned()))?;
-    let items: Vec<_> = data.thread_list.iter().map(feed_thread_from_pb).collect();
-    // 接口不返回分页字段：本页还有货就当还有下一页
-    let has_more = !items.is_empty();
+    // 只按服务端原始列表判断是否到底，不能让一整页推广截断后续正常帖子。
+    let has_more = !data.thread_list.is_empty();
+    let items = data
+        .thread_list
+        .iter()
+        .filter(|thread| !is_promotion(thread) && has_forum(thread))
+        .map(feed_thread_from_pb)
+        .collect();
     Ok(FeedPage {
         page: FeedPagination {
             has_more,
@@ -193,12 +210,105 @@ mod tests {
     }
 
     #[test]
+    fn 推荐过滤站外卡与推广且保留普通视频及不完整吧信息() {
+        let regular = |id| tb::ThreadInfo {
+            id,
+            fid: 42,
+            ..Default::default()
+        };
+        let threads = vec![
+            // 无吧信息的站外卡，即使带作者、标题和浏览量也不展示。
+            tb::ThreadInfo {
+                id: 1,
+                author_id: 555,
+                title: "美好的时刻总是在不经意间遇到你".into(),
+                view_num: 23,
+                ..Default::default()
+            },
+            tb::ThreadInfo {
+                is_ad: 1,
+                ..regular(2)
+            },
+            tb::ThreadInfo {
+                thread_type: 79,
+                ..regular(3)
+            },
+            tb::ThreadInfo {
+                thread_type: 80,
+                ..regular(4)
+            },
+            tb::ThreadInfo {
+                game_card: r#"{"game_name":"x"}"#.into(),
+                ..regular(5)
+            },
+            tb::ThreadInfo {
+                ala_info: Some(Default::default()),
+                ..regular(6)
+            },
+            tb::ThreadInfo {
+                video_info: Some(Default::default()),
+                ..regular(7)
+            },
+            tb::ThreadInfo {
+                id: 8,
+                fname: "测试".into(),
+                ..Default::default()
+            },
+            tb::ThreadInfo {
+                id: 9,
+                forum_info: Some(tb::SimpleForum {
+                    id: 12,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            tb::ThreadInfo {
+                id: 10,
+                fname: "?".into(),
+                ..Default::default()
+            },
+        ];
+        let res = tb::PersonalizedResponse {
+            error: None,
+            data: Some(tb::PersonalizedResponseData {
+                thread_list: threads,
+                ..Default::default()
+            }),
+        };
+        let decoded = tb::PersonalizedResponse::decode(&res.encode_to_vec()[..]).unwrap();
+        let page = parse_feed_page(decoded).unwrap();
+        assert_eq!(
+            page.items.iter().map(|card| card.id).collect::<Vec<_>>(),
+            [7, 8, 9]
+        );
+    }
+
+    #[test]
+    fn 推荐页全是推广仍可继续翻页() {
+        let page = parse_feed_page(tb::PersonalizedResponse {
+            error: None,
+            data: Some(tb::PersonalizedResponseData {
+                thread_list: vec![tb::ThreadInfo {
+                    is_ad: 1,
+                    fid: 42,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        })
+        .unwrap();
+        assert!(page.items.is_empty());
+        assert!(page.page.has_more);
+    }
+
+    #[test]
     fn 帖子列表归一为卡片且空页没有下一页() {
         let res = tb::PersonalizedResponse {
             error: None,
             data: Some(tb::PersonalizedResponseData {
                 thread_list: vec![tb::ThreadInfo {
                     id: 910_002,
+                    fid: 10,
                     title: "推荐帖".to_owned(),
                     ..tb::ThreadInfo::default()
                 }],

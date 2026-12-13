@@ -9,6 +9,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import Icon from '../ui/Icon.vue'
 import { commands, type CaptchaChallenge } from '../../bindings'
 import { call, errorMessage } from '../../lib/api'
+import { confirmKey } from '../../lib/keyboard.ts'
 
 const props = defineProps({ challenge: { type: Object as PropType<CaptchaChallenge>, required: true } })
 const emit = defineEmits<{ submit: [code: string]; cancel: [] }>()
@@ -138,7 +139,7 @@ onBeforeUnmount(() => {
         maxlength="8"
         autocomplete="off"
         spellcheck="false"
-        @keydown.enter.prevent="submit"
+        @keydown.enter="confirmKey($event, submit)"
       />
     </label>
     <button class="btn btn-primary btn-sm" type="button" :disabled="!code.trim()" @click="submit">确定</button>

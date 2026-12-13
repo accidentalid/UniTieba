@@ -8,7 +8,7 @@ import { call } from '../../lib/api'
 import { commands, type AgreeItem, type AtItem, type ReplyItem } from '../../bindings'
 import { avatarUrl, timeAgo } from '../../lib/format'
 import { usePaged } from '../../composables/usePaged'
-import { navigate, navTo } from '../../stores/workspace.ts'
+import { openThread, navTo, threadClick } from '../../stores/workspace.ts'
 import { closePopover, openModal } from '../../stores/ui'
 import { session } from '../../stores/session'
 import { rememberThread } from '../../stores/library'
@@ -26,8 +26,8 @@ interface Row {
   quote: string
   threadId: number
   threadTitle: string
-  /** 定位用的 pid；赞的是整个主题帖时为 null。 */
-  postId: number | null
+  postId?: number
+  commentId?: number
 }
 
 interface Rows {
@@ -49,7 +49,7 @@ function replyRow(item: ReplyItem): Row {
     quote: item.quotePost?.text ?? item.quoteThread?.text ?? '',
     threadId: item.threadId,
     threadTitle: `${item.forumName}吧`,
-    postId: item.postId
+    ...(item.isFloor ? { commentId: item.postId } : { postId: item.postId })
   }
 }
 
@@ -63,7 +63,8 @@ function atRow(item: AtItem): Row {
     quote: item.quotePost?.text ?? item.quoteThread?.text ?? '',
     threadId: item.thread.threadId,
     threadTitle: item.thread.title,
-    postId: item.postId
+    // @我：1 主题 / 2 楼层 / 3 楼中楼，与收到的赞不同。
+    ...(item.kind === 3 ? { commentId: item.postId } : item.kind === 1 ? {} : { postId: item.postId })
   }
 }
 
@@ -79,7 +80,7 @@ function agreeRow(item: AgreeItem): Row {
     quote: item.post?.text ?? '',
     threadId: item.thread.threadId,
     threadTitle: item.thread.title,
-    postId: item.post?.postId ?? null
+    ...(item.kind === 2 ? { commentId: item.post?.postId } : item.kind === 3 ? {} : { postId: item.post?.postId })
   }
 }
 
@@ -147,15 +148,14 @@ watch(
   { immediate: true }
 )
 
-function open(row: Row): void {
+function open(row: Row, event: MouseEvent): void {
   closePopover()
   rememberThread(row.threadId, row.threadTitle)
-  // 带上 pid：帖子页加载后会滚到被回复 / 被赞的那一层
-  navigate(
-    row.postId
-      ? { view: 'thread', threadId: row.threadId, postId: row.postId }
-      : { view: 'thread', threadId: row.threadId }
-  )
+  openThread(row.threadId, {
+    ...threadClick(event),
+    postId: row.postId || undefined,
+    commentId: row.commentId || undefined
+  })
 }
 
 function goProfile() {
@@ -177,7 +177,14 @@ function openAccount() {
       <SegmentedControl v-model="cat" :options="cats" style="width: 100%" />
     </div>
     <div class="scroll" style="max-height: 420px; padding: 2px">
-      <button v-for="row in active.rows" :key="row.key" class="notif" type="button" @click="open(row)">
+      <button
+        v-for="row in active.rows"
+        :key="row.key"
+        class="notif"
+        type="button"
+        @click="open(row, $event)"
+        @auxclick.middle.prevent="open(row, $event)"
+      >
         <img class="avatar" :src="row.avatar" alt="" style="width: 36px; height: 36px" />
         <span class="notif-body">
           <span class="notif-top"

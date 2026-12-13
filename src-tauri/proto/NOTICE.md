@@ -103,3 +103,8 @@
 ## 2026-12-09 补字段：Media（取自 Oolong，GPL-3.0）
 
 - `Media.proto` 补 `src_pic = 8` 与 `dynamic_pic = 18`，供信息流与主题帖列表在大图预览/看图器中优先取高清原图。
+
+## 2026-12-13 首页信息流推广卡识别
+
+- 对照 [Oolong 的 ThreadInfo.proto](https://github.com/HuanCheng65/Oolong/blob/3f1257e/core/network/src/main/proto/ThreadInfo.proto)（GPL-3.0），在 `ThreadInfo.proto` 中补充 `ala_info = 113` 和 `game_card = 237`。
+- `AlaLiveInfo` 仅保留消息存在性，内部未使用的直播字段按 protobuf 未知字段跳过。

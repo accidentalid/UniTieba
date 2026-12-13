@@ -60,7 +60,7 @@ const { confirming, run: doLogout } = useConfirm(performLogout)
     <div class="row">
       <div class="grow">
         <b>无痕模式</b>
-        <div class="muted">开启后不记录浏览历史</div>
+        <div class="muted">不记录浏览的帖子、吧和搜索词</div>
       </div>
       <ToggleSwitch v-model="settings.incognito" />
     </div>

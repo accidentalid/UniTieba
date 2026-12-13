@@ -7,6 +7,7 @@
 //! - `userlike.rs` 对照同文件的 `userLike()`
 //! - `topic_list.rs` 对照同文件的 `topics()`
 //! - `bang.rs` 对照 `explore/HotLists.kt`
+//! - 推广卡识别参考 Oolong `data/explore/ExploreRepository.kt` 的 `filter`（GPL-3.0）
 //!
 //! 用到的 proto 取自 Oolong `core/network/src/main/proto/`，适配方式与来源登记见
 //! `src-tauri/proto/NOTICE.md`；`ThreadInfo` 等共用消息沿用仓库已有的 aiotieba 版本。
@@ -98,6 +99,15 @@ pub struct FeedPage {
     pub page: FeedPagination,
     /// 本页帖子。
     pub items: Vec<FeedThread>,
+}
+
+/// 归一化后会丢失这几项标志。79 是商品推广，80 是预约推广。
+/// 直播卡使用独立的 ala_info，普通视频和图文直播帖不据此过滤。
+fn is_promotion(thread: &tb::ThreadInfo) -> bool {
+    thread.is_ad != 0
+        || matches!(thread.thread_type, 79 | 80)
+        || thread.ala_info.is_some()
+        || !thread.game_card.trim().is_empty()
 }
 
 /// 把 proto 的 `ThreadInfo` 归一化为信息流卡片。

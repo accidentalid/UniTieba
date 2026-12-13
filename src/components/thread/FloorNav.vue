@@ -349,4 +349,24 @@ const excerpt = (text: string): string =>
   font-size: var(--fs-xs);
   color: var(--text-2);
 }
+/* 窄窗的刻度只占正文外边距，浮层也留在当前窗格里。 */
+@container pane (max-width: 980px) {
+  .fnav-zone {
+    width: var(--pane-pad);
+  }
+  .fnav-zone .fnav-dash {
+    right: 2px;
+    width: min(12px, 55%);
+  }
+  .fnav-zone .fnav-dash:is(.is-cur, .is-hover) {
+    width: min(20px, 80%);
+  }
+  .fnav-panel {
+    right: var(--pane-pad);
+    max-width: calc(100% - var(--pane-pad) - 4px);
+  }
+  .fnav-foot {
+    flex-wrap: wrap;
+  }
+}
 </style>

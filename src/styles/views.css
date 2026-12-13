@@ -85,8 +85,20 @@
   .page-duo.has-rail {
     grid-template-columns: minmax(0, 1fr);
   }
-  .rail-col {
+  .rail-col,
+  .rail-toggle {
     display: none;
+  }
+}
+/* 分屏跟随窗格宽度收紧间距，不改用户选定的列表样式。 */
+@container pane (max-width: 460px) {
+  .pane-view {
+    --pane-pad: 14px;
+  }
+  .home-head .seg-btn,
+  .bar-tools .seg-btn,
+  .thread-open .seg-btn {
+    padding-inline: 8px;
   }
 }
 .rp {

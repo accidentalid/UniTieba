@@ -5,6 +5,7 @@ import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import IconButton from '../components/ui/IconButton.vue'
 import BackToTop from '../components/ui/BackToTop.vue'
 import ThreadCard from '../components/post/ThreadCard.vue'
+import BlockedThreads from '../components/post/BlockedThreads.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
 import HotTopics from './rails/HotTopics.vue'
 import RecentForums from './rails/RecentForums.vue'
@@ -63,9 +64,7 @@ interface Cursor {
 
 interface Page {
   items: FeedThread[]
-  hasMore: boolean
-  pageTag: string
-  requestUnix: number
+  next: Cursor | null
 }
 
 /** 关注流和推荐流都要登录态；游客只有热门流能看。 */
@@ -74,29 +73,38 @@ const needLogin = computed(() => channel.value !== 'hot' && session.ready && !se
 /** 标题栏刷新之后，下一次拉推荐流首页时换一批。 */
 let fresh = false
 
-async function fetchPage(cursor: Cursor): Promise<Page> {
-  const empty: Page = { items: [], hasMore: false, pageTag: '', requestUnix: 0 }
-  if (needLogin.value) return empty
+async function fetchBatch(cursor: Cursor): Promise<Page> {
+  if (needLogin.value) return { items: [], next: null }
   if (channel.value === 'following') {
     // 关注的人回复了某帖时，卡片打开的是那个帖子
     const data = await call(commands.getUserlike(cursor.tag, cursor.at))
     return {
       items: data.items.map((item) => item.thread),
-      hasMore: data.page.hasMore,
-      pageTag: data.page.pageTag,
-      requestUnix: data.page.requestUnix
+      next: data.page.hasMore ? { page: cursor.page + 1, tag: data.page.pageTag, at: data.page.requestUnix } : null
     }
   }
   if (channel.value === 'hot') {
     const code = hotTab.value === 'all' ? null : hotTab.value
     const data = await call(commands.getHotThreads(code))
     rememberHotTabs(data.tabs)
-    return { ...empty, items: data.items, hasMore: data.page.hasMore }
+    return { items: data.items, next: null }
   }
   const refresh = cursor.page === 1 && fresh
   const data = await call(commands.getPersonalized(cursor.page, refresh))
   if (cursor.page === 1) fresh = false
-  return { ...empty, items: data.items, hasMore: data.page.hasMore }
+  return { items: data.items, next: data.page.hasMore ? { page: cursor.page + 1, tag: '', at: 0 } : null }
+}
+
+/** 服务端返回的一整批可能全是推广卡。最多再取两批，避免空页导致持续请求。 */
+async function fetchPage(cursor: Cursor): Promise<Page> {
+  const epoch = session.epoch
+  let batch = await fetchBatch(cursor)
+  for (let i = 0; i < 2 && batch.next && !batch.items.length && session.epoch === epoch; i++) {
+    if (channel.value === 'following' && batch.next.tag === cursor.tag && batch.next.at === cursor.at) break
+    cursor = batch.next
+    batch = await fetchBatch(cursor)
+  }
+  return batch.items.length ? batch : { items: [], next: null }
 }
 
 const {
@@ -110,7 +118,7 @@ const {
 } = usePaged<Page, FeedThread, Cursor>({
   head: () => ({ page: 1, tag: '', at: 0 }),
   fetch: fetchPage,
-  next: (page, cursor) => (page.hasMore ? { page: cursor.page + 1, tag: page.pageTag, at: page.requestUnix } : null),
+  next: (page) => page.next,
   items: (page) => page.items,
   key: (item) => item.id
 })
@@ -151,6 +159,7 @@ const styleOpts = [
             <IconButton icon="refresh" title="刷新当前流" :class="{ spin: loading }" @click="refreshFeed" />
             <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
             <IconButton
+              class="rail-toggle"
               :icon="settings.rightRailCollapsed ? 'sideOpen' : 'sideClose'"
               :title="settings.rightRailCollapsed ? '展开右侧栏' : '收起右侧栏'"
               @click="settings.rightRailCollapsed = !settings.rightRailCollapsed"
@@ -184,6 +193,12 @@ const styleOpts = [
             <button v-if="channel !== 'hot'" class="btn" type="button" @click="channelModel = 'hot'">先看看热门</button>
           </div>
         </div>
+        <BlockedThreads
+          v-else-if="items.length && !visibleItems.length && !error && !loading"
+          :count="items.length"
+          :has-more="hasMore"
+          @more="loadMore"
+        />
         <LoadMore v-else-if="items.length" :state="state" @more="loadMore" @retry="loadMore">
           <template #error>{{ error }}</template>
         </LoadMore>
@@ -209,6 +224,8 @@ const styleOpts = [
 <style scoped>
 .home-head {
   align-items: center;
+  flex-wrap: wrap;
+  row-gap: 8px;
   padding-bottom: 14px;
 }
 .hot-tabs {

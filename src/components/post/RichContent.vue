@@ -6,7 +6,7 @@ import { emoticonUrl, registerEmoticon, splitTextEmoticons } from '../../lib/emo
 import { openExternal, tiebaLinkRoute, type TiebaLink } from '../../lib/external'
 import MediaGrid from './MediaGrid.vue'
 import VideoPlayer from './VideoPlayer.vue'
-import { createTab, navigate, ws } from '../../stores/workspace.ts'
+import { createTab, navigate, openThread, threadClick, ws } from '../../stores/workspace.ts'
 
 type Block = Extract<ContentFragment, { type: 'image' } | { type: 'video' }>
 type Inline = Exclude<ContentFragment, Block>
@@ -44,7 +44,9 @@ function openLink(item: Link, event: MouseEvent): void {
     openExternal(item.url)
     return
   }
-  if (event.ctrlKey || event.metaKey) createTab(ws.focused, route)
+  if (route.view === 'thread') {
+    openThread(route.threadId, { ...threadClick(event), page: route.page, postId: route.postId })
+  } else if (event.ctrlKey || event.metaKey) createTab(ws.focused, route)
   else navigate(route)
 }
 </script>
@@ -89,6 +91,7 @@ function openLink(item: Link, event: MouseEvent): void {
           :href="item.url"
           :title="item.url"
           @click.prevent="openLink(item, $event)"
+          @auxclick.middle.prevent="openLink(item, $event)"
           >{{ item.text || item.url }}</a
         >
         <span v-else-if="item.type === 'voice'" class="rich-voice"

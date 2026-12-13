@@ -1,10 +1,21 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { routeKey, ws, type Route } from '../src/stores/workspace.js'
+import { resetSettings, settings } from '../src/stores/settings.ts'
+import {
+  activeRoute,
+  activeTab,
+  back,
+  openSide,
+  openThread,
+  routeKey,
+  ws,
+  type Route
+} from '../src/stores/workspace.ts'
 
 // ws 是模块级单例，先快照初始状态，每个用例前恢复，避免用例间泄漏
 const INITIAL_WS = JSON.parse(JSON.stringify(ws))
 
 beforeEach(() => {
+  resetSettings()
   Object.assign(ws, JSON.parse(JSON.stringify(INITIAL_WS)))
 })
 
@@ -37,5 +48,68 @@ describe('workspace store', () => {
     expect(ws.tabs[0]?.history[0]?.view).toBe('home')
     expect(ws.split).toBe(false)
     expect(ws.focused).toBe('left')
+  })
+})
+
+describe('帖子打开方式', () => {
+  it('选择当前页后在原标签页打开，保留后退入口和指定页码', () => {
+    settings.threadOpenMode = 'current'
+    expect(openThread(41, { page: 3 })).toBe('inplace')
+    expect(activeTab('left')?.history).toHaveLength(2)
+    expect(activeRoute('left')).toMatchObject({ threadId: 41, page: 3 })
+    expect(ws.tabs).toHaveLength(1)
+    expect(ws.split).toBe(false)
+  })
+
+  it('默认打开新标签页，后退时依次回到来源帖子和列表', () => {
+    expect(openThread(41)).toBe('new')
+    expect(activeTab('left')?.openerId).toBe('home')
+    openThread(42)
+    expect(activeRoute('left')?.threadId).toBe(42)
+    expect(ws.tabs).toHaveLength(3)
+    expect(ws.split).toBe(false)
+    expect(back()).toBe(true)
+    expect(activeRoute('left')?.threadId).toBe(41)
+    expect(back()).toBe(true)
+    expect(activeTab('left')?.id).toBe('home')
+    expect(ws.tabs).toHaveLength(1)
+  })
+
+  it('分屏保留原列表与焦点，连续选择不同帖子复用对侧阅读页', () => {
+    settings.threadOpenMode = 'split'
+    expect(openThread(41)).toBe('side')
+    const reader = activeTab('right')
+    expect(ws.split).toBe(true)
+    openThread(42, { postId: 421 })
+    expect(ws.focused).toBe('left')
+    expect(activeRoute('left')?.view).toBe('home')
+    expect(activeTab('right')).toBe(reader)
+    expect(activeRoute('right')).toMatchObject({ threadId: 42, postId: 421 })
+    expect(ws.tabs).toHaveLength(2)
+  })
+
+  it('对侧非阅读页会保留，再点同一条通知可重新定位且不重复入栈', () => {
+    openSide({ view: 'settings' })
+    const other = activeTab('right')
+    settings.threadOpenMode = 'split'
+    openThread(41, { commentId: 901 })
+    const target = activeRoute('right')
+    openThread(41, { commentId: 901 })
+    expect(activeRoute('right')).toEqual(target)
+    expect(activeRoute('right')).not.toBe(target)
+    expect(activeTab('right')?.history).toHaveLength(1)
+    expect(other?.history[0]?.view).toBe('settings')
+    expect(ws.tabs).toHaveLength(3)
+  })
+
+  it('Ctrl、Shift 和中键都可以临时覆盖偏好', () => {
+    settings.threadOpenMode = 'split'
+    expect(openThread(41, { ctrl: true })).toBe('new')
+    expect(ws.split).toBe(false)
+    settings.threadOpenMode = 'tab'
+    expect(openThread(42, { shift: true })).toBe('side')
+    expect(openThread(43, { middle: true })).toBe('side')
+    expect(activeRoute('right')?.threadId).toBe(43)
+    expect(settings.threadOpenMode).toBe('tab')
   })
 })

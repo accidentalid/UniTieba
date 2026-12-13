@@ -16,7 +16,7 @@ const groups: Array<{ title: string; rows: Array<[string, string, string]> }> = 
   {
     title: '打开帖子',
     rows: [
-      ['点击', '', '在当前标签页打开（可后退）'],
+      ['点击', '', '使用「设置 → 浏览与互动」中的帖子打开方式'],
       ['Shift / 中键', '', '在另一侧窗格打开'],
       ['Ctrl', '点击', '在新标签页打开'],
       ['双击分隔线', '', '恢复 50 / 50']
@@ -32,6 +32,7 @@ const groups: Array<{ title: string; rows: Array<[string, string, string]> }> = 
   {
     title: '通用',
     rows: [
+      ['Ctrl', 'Enter', '发送回复或发布帖子（实验室）'],
       ['Esc', '', '关闭弹层 / 菜单 / 对话框'],
       ['?', '', '显示本面板']
     ]

@@ -6,6 +6,7 @@ import Avatar from '../components/ui/Avatar.vue'
 import BackToTop from '../components/ui/BackToTop.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import ThreadCard from '../components/post/ThreadCard.vue'
+import BlockedThreads from '../components/post/BlockedThreads.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
 import { call, errorMessage } from '../lib/api'
 import {
@@ -265,7 +266,13 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
             <span>贴吧 / 用户没搜出来：{{ sideError }}</span>
             <button class="btn btn-ghost btn-xs" type="button" @click="loadSide">重试</button>
           </div>
-          <LoadMore v-if="showThreads && hits.length" :state="state" @more="loadMore" @retry="loadMore">
+          <BlockedThreads
+            v-if="showThreads && hits.length && !visibleHits.length && !error && !loading"
+            :count="hits.length"
+            :has-more="hasMore"
+            @more="loadMore"
+          />
+          <LoadMore v-else-if="showThreads && hits.length" :state="state" @more="loadMore" @retry="loadMore">
             <template #error>{{ error }}</template>
           </LoadMore>
           <div v-else-if="showThreads && state === 'loading' && !showForums && !showUsers" class="empty sv-note">

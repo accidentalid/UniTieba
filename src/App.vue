@@ -28,6 +28,7 @@ import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSea
 import { navOpen, toggleNav } from './stores/settings.ts'
 import { refreshUser } from './stores/session'
 import { syncDiagnosticPage } from './lib/diagnostics'
+import { isImeKey } from './lib/keyboard.ts'
 
 const frame = ref<HTMLElement | null>(null)
 let frameObserver: ResizeObserver | null = null
@@ -55,6 +56,7 @@ watch(
 )
 
 function onKey(e: KeyboardEvent) {
+  if (isImeKey(e)) return
   const el = e.target as HTMLElement | null
   const inInput = !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)
   if (e.key === 'Escape') {

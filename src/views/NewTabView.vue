@@ -5,6 +5,7 @@ import { library } from '../stores/library'
 import { navigate, openSearch } from '../stores/workspace.ts'
 import { loadTopics, topics } from '../stores/explore'
 import { BRAND } from '../lib/brand.ts'
+import { confirmKey } from '../lib/keyboard.ts'
 import type { TopicItem } from '../bindings'
 
 defineProps({ tabId: String, route: Object, pane: String, reload: Number })
@@ -31,7 +32,12 @@ function goTopic(topic: TopicItem) {
       <p class="nt-sub">{{ BRAND.slogan }}</p>
       <div class="input nt-search">
         <Icon name="search" :size="18" />
-        <input v-model="q" placeholder="搜索帖子、贴吧，回车搜索" spellcheck="false" @keydown.enter="search" />
+        <input
+          v-model="q"
+          placeholder="搜索帖子、贴吧，回车搜索"
+          spellcheck="false"
+          @keydown.enter="confirmKey($event, search)"
+        />
         <span class="kbd">Ctrl K</span>
       </div>
 

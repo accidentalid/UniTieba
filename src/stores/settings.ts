@@ -15,6 +15,7 @@ export type ReadingWidth = 'compact' | 'medium' | 'wide'
 export type FontSize = 'small' | 'medium' | 'large'
 export type ImageGridMode = 'grid' | 'list'
 export type ForumsViewMode = 'grid' | 'list'
+export type ThreadOpenMode = 'current' | 'tab' | 'split'
 export type UpdateChannel = 'stable' | 'prerelease'
 
 export interface AccentPreset {
@@ -61,7 +62,7 @@ export interface Settings {
   showRecentForums: boolean
   recentForumsCollapsed: boolean
   forumsViewMode: ForumsViewMode
-  openThreadsInNewTab: boolean
+  threadOpenMode: ThreadOpenMode
   incognito: boolean
   updateChannel: UpdateChannel
   blockKeywords: string[]
@@ -86,7 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showRecentForums: true,
   recentForumsCollapsed: false,
   forumsViewMode: 'grid',
-  openThreadsInNewTab: false,
+  threadOpenMode: 'tab',
   incognito: false,
   updateChannel: 'prerelease',
   blockKeywords: []
@@ -126,6 +127,7 @@ const WIDTHS: readonly ReadingWidth[] = ['compact', 'medium', 'wide']
 const FONTS: readonly FontSize[] = ['small', 'medium', 'large']
 const GRIDS: readonly ImageGridMode[] = ['grid', 'list']
 const FORUM_VIEWS: readonly ForumsViewMode[] = ['grid', 'list']
+const THREAD_OPEN_MODES: readonly ThreadOpenMode[] = ['current', 'tab', 'split']
 const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'prerelease']
 
 function load(): Settings {
@@ -156,7 +158,11 @@ function load(): Settings {
       showRecentForums: bool(obj.showRecentForums, base.showRecentForums),
       recentForumsCollapsed: bool(obj.recentForumsCollapsed, base.recentForumsCollapsed),
       forumsViewMode: oneOf(obj.forumsViewMode, FORUM_VIEWS, base.forumsViewMode),
-      openThreadsInNewTab: bool(obj.openThreadsInNewTab, base.openThreadsInNewTab),
+      threadOpenMode: oneOf(
+        obj.threadOpenMode,
+        THREAD_OPEN_MODES,
+        obj.openThreadsInNewTab === false ? 'current' : base.threadOpenMode
+      ),
       incognito: bool(obj.incognito, base.incognito),
       updateChannel: oneOf(obj.updateChannel, UPDATE_CHANNELS, base.updateChannel),
       blockKeywords: keywords(obj.blockKeywords)
@@ -249,18 +255,15 @@ export function isThreadBlocked(title: string, summary = ''): boolean {
 export const NAV_MIN_WIDTH = 1040
 export const navOpen = computed(() => settings.navExpanded && ui.appWidth >= NAV_MIN_WIDTH)
 
-let saveTimer: ReturnType<typeof setTimeout> | undefined
 watch(
   settings,
   () => {
-    clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      try {
-        localStorage.setItem(KEY, JSON.stringify(settings))
-      } catch {
-        /* ignore */
-      }
-    }, 120)
+    // Vue 已合并同一轮的变更，避免用户切换无痕或打开方式后立即关窗丢失设置。
+    try {
+      localStorage.setItem(KEY, JSON.stringify(settings))
+    } catch {
+      /* ignore */
+    }
   },
   { deep: true }
 )

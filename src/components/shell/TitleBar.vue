@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { confirmKey, isImeKey } from '../../lib/keyboard.ts'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import Icon from '../ui/Icon.vue'
@@ -245,8 +246,8 @@ onBeforeUnmount(() => {
             spellcheck="false"
             @focus="onFocus"
             @blur="onBlur"
-            @keydown.enter="go()"
-            @keydown.esc="blurSearch()"
+            @keydown.enter="confirmKey($event, go)"
+            @keydown.esc="!isImeKey($event) && blurSearch()"
           />
           <button v-if="q" class="tb-search-clear" type="button" title="清空" @mousedown.prevent @click="q = ''">
             <Icon name="dismissCircle" :size="16" />

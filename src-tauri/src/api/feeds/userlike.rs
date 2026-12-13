@@ -10,7 +10,7 @@
 use prost::Message;
 use serde::Serialize;
 
-use super::{FeedPagination, FeedThread, display_name, feed_thread_from_pb};
+use super::{FeedPagination, FeedThread, display_name, feed_thread_from_pb, is_promotion};
 use crate::consts::LATEST_VERSION;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
@@ -94,7 +94,7 @@ fn parse_userlike_page(res: tb::UserLikeResponse) -> Result<UserLikePage, TiebaE
         .iter()
         .filter(|concern| concern.recommend_type == 1)
         .filter_map(|concern| {
-            let thread = concern.thread_list.as_ref()?;
+            let thread = concern.thread_list.as_ref().filter(|t| !is_promotion(t))?;
             let post = concern.post_data.as_ref().map(|post| {
                 let author = post.author.as_ref();
                 UserLikePost {
@@ -275,6 +275,15 @@ mod tests {
             data: Some(tb::UserLikeResponseData {
                 thread_info: vec![
                     concern(1, Some(thread), Some(post_data())),
+                    // 即使 recommendType 是 1，也跳过显式推广卡。
+                    concern(
+                        1,
+                        Some(tb::ThreadInfo {
+                            thread_type: 80,
+                            ..Default::default()
+                        }),
+                        None,
+                    ),
                     // recommendType != 1 的丢弃（对照 Oolong 的过滤）
                     concern(2, Some(tb::ThreadInfo::default()), Some(post_data())),
                     // 缺帖子的丢弃

@@ -42,6 +42,9 @@ message ThreadInfo {
     VideoInfo video_info = 79;
     repeated PbContent rich_title = 111;
     repeated PbContent rich_abstract = 112;
+    // Oolong ThreadInfo.proto (GPL-3.0)，仅识别直播卡，不解析直播详情。
+    message AlaLiveInfo {}
+    AlaLiveInfo ala_info = 113;
     int32 agree_num = 124;
     Agree agree = 126;
     int32 share_num = 135;
@@ -75,4 +78,5 @@ message ThreadInfo {
     int32 hot_num = 182;
     uint32 collect_num = 190;
     int32 is_frs_mask = 198;
+    string game_card = 237;
 }

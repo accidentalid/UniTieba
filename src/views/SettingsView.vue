@@ -7,12 +7,17 @@ import ToggleSwitch from '../components/ui/ToggleSwitch.vue'
 import { ACCENT_PRESETS, isDark, resetSettings, settings, toggleBlockKeyword } from '../stores/settings.ts'
 import {
   clearHistory,
+  clearLegacyHistory,
   clearRecentForums,
   clearSearchHistory,
+  hasLegacyHistory,
   history,
+  migrateLegacyHistory,
   recentForums,
   searchHistory
-} from '../stores/library'
+} from '../stores/library.ts'
+import { session } from '../stores/session.ts'
+import { clearReplyDrafts, REPLY_DRAFT_LIMIT, replyDraftCount } from '../stores/replyDrafts.ts'
 import { openModal, toast } from '../stores/ui'
 import type { Pane, Route } from '../stores/workspace.ts'
 import { call, errorMessage } from '../lib/api'
@@ -95,6 +100,16 @@ const gridOpts = [
   { value: 'grid', icon: 'grid', label: '网格' },
   { value: 'list', icon: 'list', label: '单列' }
 ]
+const threadOpenOpts = [
+  { value: 'current', label: '当前页' },
+  { value: 'tab', label: '新标签页' },
+  { value: 'split', label: '分屏' }
+]
+const threadOpenHints = {
+  current: '在当前标签页打开。已分屏且另一侧正在看帖时，更新另一侧。',
+  tab: '保留原页面，每次打开帖子都切换到新标签页。',
+  split: '保留当前列表，在另一侧看帖。继续点帖时复用阅读窗格。'
+}
 const updateChannelOpts = [
   { value: 'stable', label: '正式版' },
   { value: 'prerelease', label: '预览版' }
@@ -118,6 +133,21 @@ function onClearRecentForums() {
   clearRecentForums()
   toast('最近逛过的吧已清空', { icon: 'delete' })
 }
+const historyOwner = computed(() => session.user?.name || '游客')
+const migrateOld = useConfirm(async () => {
+  toast(migrateLegacyHistory() ? '旧版记录已迁入' : '迁入未完成，请检查本地存储后重试')
+})
+const clearOld = useConfirm(async () => {
+  toast(clearLegacyHistory() ? '已清除旧版记录' : '旧版记录未能清除')
+})
+const clearDrafts = useConfirm(async () => {
+  clearReplyDrafts()
+})
+watch([() => session.epoch, () => settings.incognito], () => {
+  migrateOld.confirming.value = false
+  clearOld.confirming.value = false
+  clearDrafts.confirming.value = false
+})
 function doReset() {
   resetSettings()
   toast('设置已恢复默认', { icon: 'reset' })
@@ -444,15 +474,15 @@ async function onExportBundle(): Promise<void> {
               </div>
               <ToggleSwitch v-model="settings.subpostNarrative" />
             </div>
-            <div class="set-row">
+            <div class="set-row thread-open">
               <div class="grow">
-                <b>在新标签页打开帖子</b
-                ><small>关闭时点击帖子在当前标签页内打开（可后退）；分屏时另一侧为阅读窗格则自动联动</small>
+                <b>帖子打开方式</b>
+                <small>{{ threadOpenHints[settings.threadOpenMode] }}</small>
               </div>
-              <ToggleSwitch v-model="settings.openThreadsInNewTab" />
+              <SegmentedControl v-model="settings.threadOpenMode" :options="threadOpenOpts" aria-label="帖子打开方式" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>无痕模式</b><small>不记录浏览历史</small></div>
+              <div class="grow"><b>无痕模式</b><small>不记录浏览的帖子、吧和搜索词，保留已有历史</small></div>
               <ToggleSwitch v-model="settings.incognito" />
             </div>
           </div>
@@ -486,6 +516,28 @@ async function onExportBundle(): Promise<void> {
           <div class="set-group">
             <div class="set-row">
               <div class="grow">
+                <b>本地记录 · {{ historyOwner }}</b
+                ><small>不同账号和游客的浏览、搜索及最近访问记录分开保存。</small>
+              </div>
+            </div>
+            <div v-if="hasLegacyHistory && session.ready" class="set-row column">
+              <div>
+                <b>旧版记录</b
+                ><small
+                  >旧版记录未区分账号。确认属于你后可迁入当前记录，按下方数量上限合并。迁入成功后移除旧版副本。</small
+                >
+              </div>
+              <div>
+                <button class="btn btn-sm" type="button" :disabled="settings.incognito" @click="migrateOld.run()">
+                  {{ migrateOld.confirming.value ? '确认迁入' : '迁入当前记录' }}
+                </button>
+                <button class="btn btn-sm" type="button" @click="clearOld.run()">
+                  {{ clearOld.confirming.value ? '确认清除旧版记录' : '清除旧版记录' }}
+                </button>
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="grow">
                 <b>浏览历史</b><small>当前共 {{ history.length }} 篇，最多保留 200 篇，仅保存在本机</small>
               </div>
               <button class="btn btn-sm" type="button" :disabled="!history.length" @click="onClearHistory">
@@ -502,10 +554,23 @@ async function onExportBundle(): Promise<void> {
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>最近逛过的吧</b><small>当前共 {{ recentForums.length }} 个，显示在左侧栏与贴吧页</small>
+                <b>最近逛过的吧</b><small>当前共 {{ recentForums.length }} 个，最多保留 12 个</small>
               </div>
               <button class="btn btn-sm" type="button" :disabled="!recentForums.length" @click="onClearRecentForums">
                 清空最近访问
+              </button>
+            </div>
+            <div v-if="session.user" class="set-row">
+              <div class="grow">
+                <b>{{ settings.incognito ? '无痕回复草稿' : '回复草稿' }}</b>
+                <small
+                  >共 {{ replyDraftCount }} 条，最多保留 {{ REPLY_DRAFT_LIMIT }} 条文字。{{
+                    settings.incognito ? '仅在本次会话内可用' : '仅保存在本机'
+                  }}，不含图片。</small
+                >
+              </div>
+              <button class="btn btn-sm" type="button" :disabled="!replyDraftCount" @click="clearDrafts.run()">
+                {{ clearDrafts.confirming.value ? '确认清空' : '清空草稿' }}
               </button>
             </div>
           </div>
@@ -1079,6 +1144,12 @@ async function onExportBundle(): Promise<void> {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+@container pane (max-width: 580px) {
+  .thread-open {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 @container pane (max-width: 760px) {
   .layout {

@@ -9,7 +9,7 @@
 use prost::Message;
 use serde::Serialize;
 
-use super::{FeedPagination, FeedThread, feed_thread_from_pb};
+use super::{FeedPagination, FeedThread, feed_thread_from_pb, is_promotion};
 use crate::consts::LATEST_VERSION;
 use crate::error::TiebaError;
 use crate::http::ApiClient;
@@ -72,7 +72,12 @@ fn parse_feed_page(res: tb::HotThreadListResponse) -> Result<HotFeedPage, TiebaE
     let data = res
         .data
         .ok_or_else(|| TiebaError::Decode("HotThreadListResponse 缺少 data".to_owned()))?;
-    let items: Vec<_> = data.thread_info.iter().map(feed_thread_from_pb).collect();
+    let items = data
+        .thread_info
+        .iter()
+        .filter(|thread| !is_promotion(thread))
+        .map(feed_thread_from_pb)
+        .collect();
     let tabs: Vec<_> = data
         .hot_thread_tab_info
         .into_iter()
@@ -167,12 +172,19 @@ mod tests {
         let res = tb::HotThreadListResponse {
             error: None,
             data: Some(tb::HotThreadListResponseData {
-                thread_info: vec![tb::ThreadInfo {
-                    id: 910_003,
-                    title: "热门帖".to_owned(),
-                    reply_num: 88,
-                    ..tb::ThreadInfo::default()
-                }],
+                thread_info: vec![
+                    tb::ThreadInfo {
+                        id: 910_003,
+                        title: "热门帖".to_owned(),
+                        reply_num: 88,
+                        ..tb::ThreadInfo::default()
+                    },
+                    tb::ThreadInfo {
+                        id: 910_007,
+                        is_ad: 1,
+                        ..tb::ThreadInfo::default()
+                    },
+                ],
                 topic_list: Vec::new(),
                 hot_thread_tab_info: vec![
                     tb::FrsTabInfo {

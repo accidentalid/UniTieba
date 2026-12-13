@@ -6,6 +6,7 @@ import IconButton from '../components/ui/IconButton.vue'
 import BackToTop from '../components/ui/BackToTop.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import ThreadCard from '../components/post/ThreadCard.vue'
+import BlockedThreads from '../components/post/BlockedThreads.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
 import ForumInfo from './rails/ForumInfo.vue'
 import SwitchForums from './rails/SwitchForums.vue'
@@ -20,7 +21,7 @@ import {
   isFollowed,
   isSigned,
   isSigning,
-  rememberForum,
+  recordingOwner,
   setFollowed,
   signOne,
   touchForum
@@ -109,8 +110,9 @@ let run = 0
 let loadedAt = 0
 
 /** 进页面 / 刷新：先取吧详情（头像、简介、关注数），再拉帖子列表。 */
-async function reset(): Promise<void> {
+async function reset(recordVisit = true): Promise<void> {
   const my = ++run
+  const visitOwner = recordVisit ? recordingOwner.value : null
   detail.value = null
   detailError.value = ''
   name.value =
@@ -120,8 +122,7 @@ async function reset(): Promise<void> {
     if (my !== run) return
     detail.value = data
     name.value = data.fname
-    rememberForum({ id: data.fid, name: data.fname, avatar: data.avatar })
-    touchForum({ id: data.fid, name: data.fname, avatar: data.avatar })
+    touchForum({ id: data.fid, name: data.fname, avatar: data.avatar }, visitOwner)
   } catch (err) {
     if (my !== run) return
     detailError.value = errorMessage(err)
@@ -137,7 +138,8 @@ watch(
 )
 watch(
   () => session.epoch,
-  () => void reset()
+  // 切换账号时也会刷新缓存页，不能把之前访问的吧记到新账号。
+  () => void reset(false)
 )
 // 从刚发的新帖（或别的页）回到这个吧页：期间在这个吧发过新帖就重拉，让新帖出现在列表里
 onActivated(() => {
@@ -239,16 +241,19 @@ function createThread() {
     <div class="page">
       <div class="page-duo" :class="{ 'has-rail': !settings.rightRailCollapsed }">
         <div class="page-col">
-          <div class="sticky-bar">
+          <div class="sticky-bar bar-tools">
             <SegmentedControl v-model="sortModel" :options="SORTS" />
             <span class="spacer" />
-            <IconButton icon="refresh" title="刷新帖子列表" :class="{ spin: loading }" @click="reset" />
-            <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
-            <IconButton
-              :icon="settings.rightRailCollapsed ? 'sideOpen' : 'sideClose'"
-              :title="settings.rightRailCollapsed ? '展开右侧栏' : '收起右侧栏'"
-              @click="settings.rightRailCollapsed = !settings.rightRailCollapsed"
-            />
+            <div class="pv-tools">
+              <IconButton icon="refresh" title="刷新帖子列表" :class="{ spin: loading }" @click="reset()" />
+              <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
+              <IconButton
+                class="rail-toggle"
+                :icon="settings.rightRailCollapsed ? 'sideOpen' : 'sideClose'"
+                :title="settings.rightRailCollapsed ? '展开右侧栏' : '收起右侧栏'"
+                @click="settings.rightRailCollapsed = !settings.rightRailCollapsed"
+              />
+            </div>
           </div>
 
           <div v-if="pinned.length" class="pinned">
@@ -276,7 +281,13 @@ function createThread() {
             :show-forum="false"
           />
 
-          <LoadMore v-if="items.length" :state="state" @more="loadMore" @retry="reset">
+          <BlockedThreads
+            v-if="items.length && !visible.length && !error && !loading"
+            :count="items.length"
+            :has-more="hasMore"
+            @more="loadMore"
+          />
+          <LoadMore v-else-if="items.length" :state="state" @more="loadMore" @retry="reset()">
             <template #error>{{ error }}</template>
           </LoadMore>
           <div v-else-if="state === 'loading'" class="empty bar-state"><span class="spinner"></span>加载中…</div>
@@ -284,7 +295,7 @@ function createThread() {
             <Icon name="info" :size="28" />
             <b>加载失败</b>
             <span>{{ failed }}</span>
-            <button class="btn" type="button" @click="reset">重试</button>
+            <button class="btn" type="button" @click="reset()">重试</button>
           </div>
           <div v-else-if="detail" class="empty bar-state">
             <Icon name="comment" :size="28" />
@@ -340,9 +351,17 @@ function createThread() {
 }
 .bar-cta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+.bar-tools {
+  flex-wrap: wrap;
+}
+.bar-tools > .seg {
+  max-width: 100%;
+  overflow-x: auto;
 }
 .pinned {
   margin-bottom: 4px;
@@ -361,6 +380,9 @@ function createThread() {
   color: var(--text-3);
 }
 @container pane (max-width: 640px) {
+  .bar-hero {
+    padding-inline: var(--pane-pad);
+  }
   .bar-id {
     flex-wrap: wrap;
   }

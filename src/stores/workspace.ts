@@ -5,8 +5,7 @@
    · one `tabs` array; each tab belongs to a pane ('left' | 'right') and owns a
      history stack. Clicking things navigates the active tab in place, so the
      titlebar Back / Forward always work and restore scroll position.
-   · new tabs are only created on explicit actions (Ctrl+click, "+", drag to a
-     pane) or via the "open threads in new tab" setting.
+   · opening a thread follows the user's preference unless a modifier overrides it.
    · the split is a property of the window: turning it on reveals a second pane;
      "side open" (hover ⫿ / Shift+click / middle-click) targets the other pane.
    · when the split is on and the other pane is showing a thread, clicking a
@@ -48,7 +47,7 @@ export interface Route {
   postId?: number
   /** 进帖子后跳到第几楼。 */
   floor?: number
-  /** 进帖子后要高亮的楼中楼（配合 postId = 它所在的楼层）。 */
+  /** 进帖子后要高亮的楼中楼。没给 postId 时由阅读页查询父楼层。 */
   commentId?: number
   q?: string
   cat?: string
@@ -384,6 +383,8 @@ export function navigate(
   let tab = tabId ? ws.tabs.find((t) => t.id === tabId) : activeTab(pane)
   if (!tab) tab = createTab(pane, route, { activate: false })
   if (routeKey(current(tab)) === routeKey(route)) {
+    // 关闭楼中楼后再点同一通知，重新定位但不增加后退记录。
+    if (route.commentId) tab.history[tab.index] = route
     if (activate) activateTab(tab.id, { focus })
     return tab
   }
@@ -458,11 +459,17 @@ export function openSearch(q: string, cat?: string): Tab {
   return navigate({ view: 'search', q: q || '', cat: cat || 'all' })
 }
 
+/** 所有帖子入口共享同一套鼠标修饰键。 */
+export function threadClick(e: MouseEvent) {
+  return { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, middle: e.button === 1 }
+}
+
 interface OpenThreadOptions {
   pane?: Pane
   ctrl?: boolean
   shift?: boolean
   middle?: boolean
+  page?: number
   floor?: number
   /** 定位到某一层（搜索命中、通知定位、回复列表）。 */
   postId?: number
@@ -474,24 +481,32 @@ interface OpenThreadOptions {
  * Open a thread from `pane`.
  *   Ctrl  → new tab (active)
  *   Shift / middle → the other pane (side open)
- *   plain → in place; but when the split is on, this pane is a list and the
- *           other pane is a reader → update the reader (master/detail)
+ *   普通点击遵循设置。「当前页」保留手动分屏时的列表与阅读页联动。
  */
 export function openThread(
   threadId: number,
-  { pane = ws.focused, ctrl = false, shift = false, middle = false, floor, postId, commentId }: OpenThreadOptions = {}
+  {
+    pane = ws.focused,
+    ctrl = false,
+    shift = false,
+    middle = false,
+    page,
+    floor,
+    postId,
+    commentId
+  }: OpenThreadOptions = {}
 ): 'new' | 'side' | 'inplace' {
-  const route: Route = { view: 'thread', threadId, floor, postId, commentId }
+  const route: Route = { view: 'thread', threadId, page, floor, postId, commentId }
   if (ctrl) {
     createTab(pane, route, { activate: true })
     return 'new'
   }
-  if (shift || middle) {
+  if (shift || middle || settings.threadOpenMode === 'split') {
     openSide(route, { fromPane: pane })
     return 'side'
   }
   const tab = activeTab(pane)
-  if (settings.openThreadsInNewTab) {
+  if (settings.threadOpenMode === 'tab') {
     createTab(pane, route, { activate: true, openerId: tab ? tab.id : null })
     return 'new'
   }

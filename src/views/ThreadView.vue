@@ -23,10 +23,11 @@ import FloorNav from '../components/thread/FloorNav.vue'
 import FloorItem from '../components/thread/FloorItem.vue'
 import ReplyComposer from '../components/thread/ReplyComposer.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
-import { call, errorMessage } from '../lib/api'
+import { ApiError, call, errorMessage } from '../lib/api'
 import {
   commands,
   type AgreeTarget,
+  type CommentPage,
   type ForumCard,
   type Post,
   type PostsPageInfo,
@@ -37,11 +38,19 @@ import { avatarUrl, formatCount, formatTime } from '../lib/format'
 import { copyText, openExternal, threadUrl } from '../lib/external'
 import type { FloorNavForum, FloorNavItem, SubReplyOptions } from '../lib/models'
 import { usePaged } from '../composables/usePaged'
-import { forumOf, levelOf, recordHistory, rememberForum, rememberThread, type ForumRef } from '../stores/library'
+import {
+  forumOf,
+  levelOf,
+  recordHistory,
+  recordingOwner,
+  rememberForum,
+  rememberThread,
+  type ForumRef
+} from '../stores/library.ts'
 import { session } from '../stores/session'
 import { settings } from '../stores/settings.ts'
 import { navigate, type Pane, type Route } from '../stores/workspace.ts'
-import { openModal, openCtx, toast } from '../stores/ui'
+import { openModal, openCtx, toast, ui } from '../stores/ui.ts'
 
 /** 每页楼层数。与网页版一致（站内链接的页码直接对应）。 */
 const PAGE_SIZE = 30
@@ -54,7 +63,8 @@ const props = defineProps({
 })
 
 const root = ref<HTMLElement | null>(null)
-const opOnly = ref(settings.defaultOpOnly)
+// 指定落点可能来自普通吧友，不能被默认的「只看楼主」过滤掉。
+const opOnly = ref(!props.route.postId && !props.route.commentId && settings.defaultOpOnly)
 const reverse = ref(false)
 const noImg = ref(false)
 const narrative = ref(settings.subpostNarrative)
@@ -78,11 +88,15 @@ const authorName = computed(() => (meta.value ? meta.value.author.nickName || me
 /** 起始页：站内链接带页码就用它；要跳到某一楼时按每页楼层数估一页。 */
 let headPage = 1
 let recorded = false
-/** 进页面时要落到的位置（楼层 pid / 要高亮的楼中楼）：只定位一次，之后切换排序、刷新都从页首重新看。 */
-let arrival: { postId: number; commentId?: number } | null =
-  props.route.postId !== undefined && props.route.page === undefined && props.route.floor === undefined
-    ? { postId: props.route.postId, commentId: props.route.commentId }
-    : null
+const visitOwner = recordingOwner.value
+interface Arrival {
+  postId: number
+  commentId?: number
+  context?: CommentPage
+}
+let pendingArrival: Arrival | null = null
+let resetVersion = 0
+const locationError = ref('')
 
 function fetchPosts(page: number, anchor: number | null = null): Promise<ThreadDetail> {
   return call(commands.getPosts(tid.value, page, PAGE_SIZE, reverse.value ? 'desc' : 'asc', opOnly.value, true, anchor))
@@ -91,15 +105,21 @@ function fetchPosts(page: number, anchor: number | null = null): Promise<ThreadD
 /**
  * 某一层在第几页（对照 Oolong `ThreadCursor.Anchor`）：按楼层定位的请求只取页码。
  * 服务端回的是「从这一层往后」的窗口而不是整页，直接当首页会在往上翻时漏层，
- * 所以正序、倒序都先问页码再按正常分页加载。问不到（层已删除等）就按第 1 页走。
+ * 所以正序、倒序都先问页码再按正常分页加载。
  */
 async function locate(postId: number): Promise<number> {
-  try {
-    const detail = await call(commands.getPosts(tid.value, 1, PAGE_SIZE, 'asc', opOnly.value, false, postId))
-    return pageNo(detail.page, detail.page.currentPage || 1)
-  } catch {
-    return 1
-  }
+  const detail = await call(commands.getPosts(tid.value, 1, PAGE_SIZE, 'asc', opOnly.value, false, postId))
+  return pageNo(detail.page, detail.page.currentPage || 1)
+}
+
+/** 对照 Oolong 的 loadFromSubPost。楼中楼 id 只传给 getComments，不能当作楼层 id。 */
+async function resolveArrival(): Promise<Arrival | null> {
+  const { postId, commentId } = props.route
+  if (postId) return { postId, commentId }
+  if (!commentId) return null
+  const context = await call(commands.getComments(tid.value, commentId, 1, true, 'asc'))
+  if (!context.floor.id) throw new Error('未找到这条回复所在的楼层')
+  return { postId: context.floor.id, commentId, context }
 }
 
 /** 这一页实际是第几页：超出末页的请求（站内链接的页码过大）服务端会回末页的内容，按末页算。 */
@@ -118,7 +138,7 @@ function adopt(detail: ThreadDetail): void {
   ensureForumAvatar()
   if (!recorded) {
     recorded = true
-    recordHistory(detail.thread.id, detail.thread.title, forumOf(detail.forum.id))
+    recordHistory(detail.thread.id, detail.thread.title, forumOf(detail.forum.id), visitOwner)
   }
 }
 
@@ -191,23 +211,37 @@ const headerSub = computed(() => {
  * 所以先拉一次第 1 页；站内链接带了页码 / 楼层时直接落在那一页；
  * 带了某一层（通知、搜索命中、回复列表）时先问出它在第几页。
  */
-async function reset(): Promise<void> {
-  headPage = props.route.page ?? (props.route.floor ? Math.max(1, Math.ceil(props.route.floor / PAGE_SIZE)) : 1)
-  const hit = arrival
-  arrival = null
-  if (hit) {
-    headPage = await locate(hit.postId)
+async function reset(position = false): Promise<void> {
+  const version = ++resetVersion
+  pendingArrival = null
+  locationError.value = ''
+  let page = props.route.page ?? (props.route.floor ? Math.max(1, Math.ceil(props.route.floor / PAGE_SIZE)) : 1)
+  let hit: Arrival | null = null
+  if (position && (props.route.commentId || props.route.postId)) {
+    try {
+      hit = await resolveArrival()
+      if (version !== resetVersion) return
+      if (hit && !props.route.page) page = await locate(hit.postId)
+    } catch (err) {
+      if (version !== resetVersion) return
+      hit = null
+      locationError.value =
+        err instanceof ApiError && err.code === 29 ? '这条回复所在的楼层已不存在' : `无法定位回复：${errorMessage(err)}`
+    }
   } else if (reverse.value && props.route.page === undefined && !props.route.floor) {
     try {
-      totalPage.value = (await fetchPosts(1)).page.totalPage
-      headPage = totalPage.value
+      page = (await fetchPosts(1)).page.totalPage
     } catch {
       // 失败就按第 1 页走，错误由下面的加载显示出来
     }
   }
+  if (version !== resetVersion) return
+  headPage = page
   await reloadList()
   await nextTick()
-  jumpToTarget(hit)
+  if (version !== resetVersion || error.value) return
+  pendingArrival = hit
+  if (scroller) jumpToTarget()
 }
 
 /** 顶部的「查看前面 / 后面的楼层」：把相邻的一页补到列表前面，滚动位置跟着内容走。 */
@@ -243,18 +277,26 @@ const showAbove = computed(() => hasAbove.value)
 const listShown = computed(() => replies.value.length > 0 || (!!opPost.value && state.value !== 'end'))
 
 /* ---------- 进页面后定位：站内链接带的楼层 pid / 楼层数 ---------- */
-function jumpToTarget(hit: { postId: number; commentId?: number } | null): void {
+function jumpToTarget(): void {
   if (!root.value) return
+  const hit = pendingArrival
+  pendingArrival = null
   if (hit && root.value.querySelector(`#floor-${hit.postId}`)) {
     jumpTo(String(hit.postId))
     // 从回复列表的楼中楼条目进来：顺带打开这一层的楼中楼面板，高亮那一条
     // （不套叙事线过滤：要找的那条回复不一定在对话链里）
     if (hit.commentId !== undefined) {
+      if (ui.modal) {
+        locationError.value = '已定位到所在楼层，可重新定位以查看目标回复'
+        return
+      }
       const post = posts.value.find((item) => item.id === hit.postId)
-      if (post) openSubs(post, { comment: null, narrative: false, focus: false, highlightId: hit.commentId })
+      if (post)
+        openSubs(post, { comment: null, narrative: false, focus: false, highlightId: hit.commentId }, hit.context)
     }
     return
   }
+  if (hit) locationError.value = '当前页面未找到目标楼层'
   const floor = props.route.floor
   if (floor) {
     // 楼层号不连续（有被删的楼）：落到不小于目标的第一层
@@ -271,8 +313,7 @@ let scroller: HTMLElement | null = null
 let spyTimer = 0
 let scrollRevealTimer = 0
 let lastScrollTop = 0
-let contentObserver: ResizeObserver | null = null
-let viewObserver: ResizeObserver | null = null
+let sizeObserver: ResizeObserver | null = null
 const currentFloor = ref(0)
 const currentKey = ref('') // key of the floor in view (the post's pid)
 const scrolling = ref(false)
@@ -343,47 +384,57 @@ function onScroll(): void {
   }, 16)
 }
 
-onMounted(() => {
+// 每个窗格共用一个滚动容器。KeepAlive 初次挂载也会激活，避免重复绑定。
+function startTracking(): void {
+  if (scroller) return
   scroller = root.value?.closest<HTMLElement>('.pane-scroll') ?? null
   if (!scroller) return
   lastScrollTop = scroller.scrollTop
   updateScrollBottom()
   scroller.addEventListener('scroll', onScroll, { passive: true })
   // images / fonts / resizing change the layout → re-measure
-  contentObserver = new ResizeObserver(measure)
-  if (root.value) contentObserver.observe(root.value)
-  viewObserver = new ResizeObserver(measure)
-  viewObserver.observe(scroller)
+  sizeObserver = new ResizeObserver(measure)
+  if (root.value) sizeObserver.observe(root.value)
+  sizeObserver.observe(scroller)
   measure()
   runSpy()
-  void reset()
-})
-onActivated(() => {
-  scrolling.value = false
-  if (scroller) {
-    lastScrollTop = scroller.scrollTop
-    updateScrollBottom()
-  }
-  measure()
-  runSpy()
-})
-onDeactivated(() => {
+  if (pendingArrival) jumpToTarget()
+}
+function stopTracking(): void {
+  scroller?.removeEventListener('scroll', onScroll)
+  scroller = null
+  sizeObserver?.disconnect()
+  sizeObserver = null
   clearTimeout(spyTimer)
   clearTimeout(scrollRevealTimer)
   spyTimer = 0
   scrollRevealTimer = 0
   scrolling.value = false
+}
+onMounted(() => {
+  startTracking()
+  void reset(true)
 })
+onActivated(startTracking)
+onDeactivated(stopTracking)
 onBeforeUnmount(() => {
-  clearTimeout(spyTimer)
-  clearTimeout(scrollRevealTimer)
-  scroller && scroller.removeEventListener('scroll', onScroll)
-  contentObserver?.disconnect()
-  viewObserver?.disconnect()
+  resetVersion++
+  stopTracking()
 })
 
 /* reordering or appending the floors changes the layout */
-watch(posts, () => nextTick(measure))
+watch(posts, () =>
+  nextTick(() => {
+    measure()
+    runSpy()
+  })
+)
+watch(
+  () => props.route,
+  (route) => {
+    if (route.commentId) void reset(true)
+  }
+)
 watch(
   () => props.reload,
   () => void reset()
@@ -506,7 +557,7 @@ async function share(): Promise<void> {
   toast((await copyText(threadUrl(tid.value))) ? '链接已复制' : '复制失败', { icon: 'copy' })
 }
 
-function openSubs(post: Post, options: SubReplyOptions): void {
+function openSubs(post: Post, options: SubReplyOptions, context?: CommentPage): void {
   openModal('subReply', {
     threadId: tid.value,
     postId: post.id,
@@ -515,6 +566,7 @@ function openSubs(post: Post, options: SubReplyOptions): void {
     narrative: options.narrative,
     focus: options.focus,
     highlightId: options.highlightId ?? options.comment?.id ?? null,
+    context,
     onPosted: () => patchPost(post.id, { replyNum: post.replyNum + 1 })
   })
 }
@@ -564,6 +616,10 @@ async function onSent(postId: number): Promise<void> {
       />
       <div class="page-duo">
         <div class="page-col">
+          <div v-if="locationError" class="th-prev">
+            <span>{{ locationError }}</span>
+            <button class="btn btn-ghost btn-sm" type="button" @click="reset(true)">重新定位</button>
+          </div>
           <ForumBadge
             v-if="forumBadge"
             class="th-forum"
@@ -691,6 +747,7 @@ async function onSent(postId: number): Promise<void> {
             @pointerleave="composerHover = false"
           >
             <ReplyComposer
+              :key="session.user?.uid"
               :thread-id="tid"
               :forum-id="forum.id"
               :forum-name="forum.name"
@@ -715,7 +772,7 @@ async function onSent(postId: number): Promise<void> {
       <Icon v-else name="info" :size="28" />
       <b v-if="state !== 'loading'">加载失败</b>
       <span v-if="error">{{ error }}</span>
-      <button v-if="state === 'error'" class="btn" type="button" @click="reset">重试</button>
+      <button v-if="state === 'error'" class="btn" type="button" @click="reset(true)">重试</button>
       <span v-else-if="state === 'loading'">加载中…</span>
     </div>
   </div>
@@ -764,6 +821,22 @@ async function onSent(postId: number): Promise<void> {
   margin-top: 1px;
   font-size: var(--fs-xs);
   color: var(--text-3);
+}
+@container pane (max-width: 460px) {
+  .th-meta {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+    gap: 6px;
+  }
+  .th-meta .grow {
+    display: contents;
+  }
+  .th-author {
+    overflow-wrap: anywhere;
+  }
+  .th-sub {
+    grid-area: 2 / 1 / auto / -1;
+  }
 }
 .th-tools {
   margin-top: 14px;

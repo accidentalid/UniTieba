@@ -41,7 +41,17 @@ import {
   type ForumRef
 } from '../stores/library'
 import { session } from '../stores/session'
-import { createTab, navigate, openSide, openThread, openUser, ws, type Pane, type Route } from '../stores/workspace.ts'
+import {
+  createTab,
+  navigate,
+  openSide,
+  openThread,
+  openUser,
+  threadClick as where,
+  ws,
+  type Pane,
+  type Route
+} from '../stores/workspace.ts'
 import { openModal, toast } from '../stores/ui'
 import { settings } from '../stores/settings.ts'
 
@@ -393,16 +403,9 @@ watch(
 )
 
 /* ---------- 打开 ---------- */
-/** 怎么打开：Ctrl 点开新标签页，Shift / 中键开到另一侧窗格；键盘进来就是原地打开。 */
-interface OpenWhere {
-  ctrl: boolean
-  shift: boolean
-  middle: boolean
-}
+/** 不带修饰键时，帖子按用户设置打开，吧页在原地打开。 */
+type OpenWhere = ReturnType<typeof where>
 const IN_PLACE: OpenWhere = { ctrl: false, shift: false, middle: false }
-function where(e: MouseEvent): OpenWhere {
-  return { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, middle: e.button === 1 }
-}
 
 function openStored(row: StoredRow, target: OpenWhere = IN_PLACE): void {
   if (row.gone) return
@@ -438,25 +441,10 @@ function openOrigin(group: ReplyGroup, target: OpenWhere = IN_PLACE): void {
   openThread(group.tid, target)
 }
 
-/**
- * 点一条回复：进帖并定位到那一层。
- * 楼中楼条目对照 Oolong `SubPostsKey(loadFromSubPost)`：先用它的 id 问出所在的楼层
- * （`is_comment` 查询的返回里带父楼层），再进帖定位并打开那层的楼中楼面板。
- */
-async function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_PLACE): Promise<void> {
+/** 先打开目标窗格，父楼层由帖子页解析，避免等待时切换标签造成落点错误。 */
+function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_PLACE): void {
   rememberThread(group.tid, group.title)
-  if (!reply.isSubPost) {
-    openThread(group.tid, { ...target, postId: reply.pid })
-    return
-  }
-  try {
-    const page = await call(commands.getComments(group.tid, reply.pid, 1, true, 'asc'))
-    openThread(group.tid, { ...target, postId: page.floor.id, commentId: reply.pid })
-  } catch {
-    // 所在的楼层已被删除（服务端回 floor not exist）：退回到打开原帖
-    toast('这条回复所在的楼层已不存在，打开原帖', { icon: 'info' })
-    openThread(group.tid, target)
-  }
+  openThread(group.tid, { ...target, ...(reply.isSubPost ? { commentId: reply.pid } : { postId: reply.pid }) })
 }
 
 async function onClearHistory() {
@@ -583,7 +571,13 @@ async function onClearHistory() {
                 />
                 <span class="rg-time">{{ timeAgo(reply.time) }}</span>
               </div>
-              <button class="rg-origin" type="button" title="查看原帖" @click="openOrigin(entry.group, where($event))">
+              <button
+                class="rg-origin"
+                type="button"
+                title="查看原帖"
+                @click="openOrigin(entry.group, where($event))"
+                @auxclick.middle.prevent="openOrigin(entry.group, where($event))"
+              >
                 <Icon name="messageThread" :size="14" />{{ entry.group.title }}
               </button>
             </article>

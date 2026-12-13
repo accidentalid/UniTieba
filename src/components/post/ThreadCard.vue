@@ -5,7 +5,7 @@ import Icon from '../ui/Icon.vue'
 import Avatar from '../ui/Avatar.vue'
 import ForumBadge from '../ui/ForumBadge.vue'
 import MediaGrid from './MediaGrid.vue'
-import { openThreadCard, openUser, navigate } from '../../stores/workspace.ts'
+import { openThreadCard, openUser, navigate, threadClick } from '../../stores/workspace.ts'
 import { rememberForum } from '../../stores/library'
 import { avatarUrl, formatCount, timeAgo } from '../../lib/format'
 import type { ThreadCard } from '../../lib/models'
@@ -34,7 +34,7 @@ function side() {
 }
 function onClick(e: MouseEvent) {
   if ((e.target as Element).closest('button, .mgrid-item, a')) return
-  open({ ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
+  open(threadClick(e))
 }
 function goForum() {
   rememberForum(props.card.forum)
@@ -63,7 +63,7 @@ function more(e: MouseEvent) {
     tabindex="0"
     @click="onClick"
     @auxclick.middle.prevent="side"
-    @keydown.enter="open()"
+    @keydown.enter.self="open()"
   >
     <header class="pc-head">
       <button
