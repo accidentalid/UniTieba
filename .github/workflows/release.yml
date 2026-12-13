@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: '发布版本号 Tag（首个版本建议 v0.1.0-pre.1）'
+        description: '发布版本标签，例如 v0.1.1-beta.1'
         required: true
-        default: 'v0.1.0-pre.1'
         type: string
       prerelease:
         description: '标记为 Pre-release（当前测试阶段默认勾选）'
@@ -36,6 +35,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve release metadata
         id: meta
@@ -48,7 +49,6 @@ jobs:
         run: |
           if ($env:EVENT_NAME -eq 'workflow_dispatch') {
             $tag = $env:INPUT_TAG_NAME.Trim()
-            if (-not $tag) { $tag = 'v0.1.0-pre.1' }
             $isPre = ($env:INPUT_PRERELEASE -eq 'true')
             $isDraft = ($env:INPUT_DRAFT -eq 'true')
           } else {
@@ -58,15 +58,28 @@ jobs:
             $isPre = ($tag -match '-') -or ($tag -match '^v0\.')
             $isDraft = $false
           }
-          $notice = if ($isPre) {
-            '> **Pre-release 测试声明**：本版本为 UniTieba 非官方第三方百度贴吧桌面端（Windows x64）早期预览测试版，部分功能仍在完善中，欢迎附带脱敏诊断包提交 Issue 反馈。'
+          if ($tag -cnotmatch '^v[0-9][0-9A-Za-z.+_-]*$') {
+            throw "无效的版本标签 $tag"
+          }
+
+          # 优先使用随版本提交的完整说明。未提供时，列出自上个版本以来的变更。
+          $notes = ".github/release-notes/$tag.md"
+          if (Test-Path -LiteralPath $notes) {
+            $body = Get-Content -LiteralPath $notes -Raw -Encoding utf8
+            if ([string]::IsNullOrWhiteSpace($body)) { throw "版本说明为空 $notes" }
           } else {
-            '> 本版本为 UniTieba 非官方第三方百度贴吧桌面端（Windows x64）发布版本，欢迎通过 Issues 反馈问题与建议。'
+            $previous = git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude $tag HEAD
+            if ($LASTEXITCODE -ne 0) { throw "找不到上个版本，请提供 $notes" }
+            $changes = git log --no-merges --format=%s "$previous..HEAD"
+            if ($LASTEXITCODE -ne 0 -or -not $changes) { throw "没有可列出的更新，请提供 $notes" }
+            $items = $changes | ForEach-Object { '- ' + ($_ -replace '^[a-z]+(?:\([^)]+\))?!?:\s*', '') }
+            $body = @('### 本版更新', '', ($items -join "`n"), '', '下载 `*_x64-setup.exe` 安装或覆盖升级，升级前请先关闭 UniTieba。') -join "`n"
           }
           "tag_name=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "prerelease=$($isPre.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "draft=$($isDraft.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "release_notice=$notice" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $delimiter = [guid]::NewGuid().ToString('N')
+          @("release_body<<$delimiter", $body.Trim(), $delimiter) | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -112,15 +125,9 @@ jobs:
         with:
           tagName: ${{ steps.meta.outputs.tag_name }}
           releaseName: 'UniTieba ${{ steps.meta.outputs.tag_name }}'
-          releaseBody: |
-            ${{ steps.meta.outputs.release_notice }}
-
-            ### 下载与安装说明
-            - **推荐**：下载 `*_x64-setup.exe`（NSIS 安装向导）运行安装或覆盖升级（升级前请先关闭正在运行的 UniTieba）。
-            - **备选**：下载 `*_x64_en-US.msi`（Windows Installer 安装包）。
-            - **运行环境**：需 Microsoft Edge WebView2 运行时（Windows 11 及主流 Windows 10 通常已内置）。
+          releaseBody: ${{ steps.meta.outputs.release_body }}
           releaseDraft: ${{ steps.meta.outputs.draft }}
           prerelease: ${{ steps.meta.outputs.prerelease }}
-          generateReleaseNotes: true
+          generateReleaseNotes: false
           uploadUpdaterJson: false
           uploadUpdaterSignatures: false

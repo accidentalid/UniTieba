@@ -55,6 +55,10 @@ Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 +
 
 > 客户端依赖 Microsoft Edge WebView2 运行时（Windows 11 与主流 Windows 10 系统已预装；如启动提示缺失，请安装 [WebView2 Evergreen Bootstrapper](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)）。
 
+### 2. 选择更新通道
+
+在设置中选择「预览版」（默认）可收到 `pre`、`beta` 等预发布版本和正式版。选择「正式版」只会收到 GitHub 上未标记为 Pre-release 的公开版本。从 `pre` 升级到 `beta` 时，无需切换通道。
+
 ---
 
 ## 常用快捷键
@@ -119,6 +123,14 @@ cargo test
 
 > [!IMPORTANT]
 > **凭据安全提示**：开发或运行 `src-tauri/examples/probe_*.rs` 时如需登录态，可通过环境变量 `UNITIEBA_BDUSS_FILE`（仅 Debug 构建生效）指向**仓库目录之外**的只读 BDUSS 文件，切勿将任何个人 BDUSS / STOKEN / `tbs` 写入代码、日志或 Git 提交历史。
+
+---
+
+## 版本发布
+
+推送版本标签后，GitHub Actions 的 [Release 工作流](.github/workflows/release.yml) 会检查代码、构建 Windows 安装包并发布。带预发布后缀的标签和 `v0.x` 标签默认标记为 Pre-release。如需发布 `v0.x` 正式版，可手动运行工作流并取消勾选 Pre-release。
+
+发版前在 `.github/release-notes/<版本标签>.md` 写好本版更新内容，随代码一起提交。[首个 Beta](.github/release-notes/v0.1.1-beta.1.md) 只介绍软件。若未提供对应文件，工作流会列出上个版本以来的提交标题。
 
 ---
 
