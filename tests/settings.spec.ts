@@ -81,11 +81,21 @@ describe('settings store', () => {
     expect(DEFAULT_SETTINGS.blockKeywords).toEqual([])
   })
 
-  it('updateChannel 在 stable / prerelease 间切换并容忍非法缓存值', async () => {
-    expect(settings.updateChannel).toBe('prerelease')
-    settings.updateChannel = 'stable'
+  it('新安装与重置设置时默认只接收正式版更新', () => {
     expect(settings.updateChannel).toBe('stable')
+    settings.updateChannel = 'prerelease'
     resetSettings()
-    expect(settings.updateChannel).toBe('prerelease')
+    expect(settings.updateChannel).toBe('stable')
+  })
+
+  it.each([
+    ['stable', 'stable'],
+    ['prerelease', 'prerelease'],
+    ['invalid', 'stable']
+  ])('覆盖升级保留有效的更新通道 %s', async (saved, expected) => {
+    localStorage.setItem('unitieba.settings.v1', JSON.stringify({ updateChannel: saved }))
+    vi.resetModules()
+    const { settings: restored } = await import('../src/stores/settings.ts')
+    expect(restored.updateChannel).toBe(expected)
   })
 })

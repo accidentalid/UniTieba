@@ -735,7 +735,10 @@ async function onExportBundle(): Promise<void> {
             <div class="set-row">
               <div class="grow">
                 <b>UniTieba</b>
-                <small>{{ aboutMeta?.version ?? 'v0.1.0' }} · Tauri 2 + Vue 3 · GPL-3.0 开源协议</small>
+                <small
+                  ><template v-if="aboutMeta">{{ aboutMeta.version }} · </template>Tauri 2 + Vue 3 · GPL-3.0
+                  开源协议</small
+                >
               </div>
             </div>
             <div class="set-row">
@@ -755,7 +758,7 @@ async function onExportBundle(): Promise<void> {
             <div class="set-row">
               <div class="grow">
                 <b>更新通道</b>
-                <small>切换正式版或包含 Pre-release 的预览版</small>
+                <small>正式版只提示稳定更新，预览版还会提示 Beta 等测试版本。</small>
               </div>
               <SegmentedControl v-model="settings.updateChannel" :options="updateChannelOpts" />
             </div>

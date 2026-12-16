@@ -1,6 +1,6 @@
 {
   "name": "unitieba",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Windows 第三方百度贴吧桌面客户端（Tauri 2 + Vue 3）",

@@ -407,12 +407,12 @@ function mockGetFollowForums(): FollowedForumsPage {
   }
 }
 
-const MOCK_VERSION = 'v0.1.1-beta.1'
+const MOCK_VERSION = 'v1.0.0'
 
 function mockGetAppAboutMeta(): AppAboutMeta {
   return {
     version: MOCK_VERSION,
-    isPrereleaseBuild: true,
+    isPrereleaseBuild: false,
     repoUrl: 'https://github.com/accidentalid/UniTieba',
     releasesUrl: 'https://github.com/accidentalid/UniTieba/releases'
   }
@@ -423,14 +423,14 @@ function mockCheckAppUpdate(args: { channel: UpdateChannel }): UpdateCheckResult
     currentVersion: MOCK_VERSION,
     channel: args.channel,
     hasUpdate: false,
-    latestVersion: args.channel === 'prerelease' ? MOCK_VERSION : null,
-    releaseName: args.channel === 'prerelease' ? `UniTieba ${MOCK_VERSION}` : null,
-    isPrerelease: args.channel === 'prerelease',
+    latestVersion: MOCK_VERSION,
+    releaseName: `UniTieba ${MOCK_VERSION}`,
+    isPrerelease: false,
     publishedAt: null,
     notes: '',
     releaseUrl: 'https://github.com/accidentalid/UniTieba/releases',
     downloadUrl: null,
-    latestPrereleaseVersion: MOCK_VERSION
+    latestPrereleaseVersion: 'v0.1.1-beta.3'
   }
 }
 

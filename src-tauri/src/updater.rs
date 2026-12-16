@@ -363,6 +363,41 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn 两个通道都能从最后一个测试版升级到首个正式版() {
+        let raw = json!([
+            {
+                "tag_name": "v0.1.1-beta.3",
+                "name": "UniTieba v0.1.1-beta.3",
+                "prerelease": true,
+                "draft": false,
+                "html_url": "https://github.com/accidentalid/UniTieba/releases/tag/v0.1.1-beta.3",
+                "assets": []
+            },
+            {
+                "tag_name": "v1.0.0",
+                "name": "UniTieba v1.0.0",
+                "prerelease": false,
+                "draft": false,
+                "html_url": "https://github.com/accidentalid/UniTieba/releases/tag/v1.0.0",
+                "assets": [{
+                    "name": "UniTieba_1.0.0_x64-setup.exe",
+                    "browser_download_url": "https://github.com/accidentalid/UniTieba/releases/download/v1.0.0/UniTieba_1.0.0_x64-setup.exe"
+                }]
+            }
+        ])
+        .to_string();
+        for channel in [UpdateChannel::Stable, UpdateChannel::Prerelease] {
+            let update = select_release_update("v0.1.1-beta.3", channel, &raw).unwrap();
+            assert!(update.has_update);
+            assert_eq!(update.latest_version.as_deref(), Some("v1.0.0"));
+            assert!(!update.is_prerelease);
+            assert!(update.download_url.is_some());
+            let current = select_release_update("v1.0.0", channel, &raw).unwrap();
+            assert!(!current.has_update);
+        }
+    }
+
+    #[test]
     fn 语义版本排序正确区分预发布与数字段() {
         let order = [
             "v0.1.0-alpha.1",

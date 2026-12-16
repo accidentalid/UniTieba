@@ -9,12 +9,12 @@ Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 +
 ![Platform](<https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-0078D4?style=flat-square>)
 ![Tech](https://img.shields.io/badge/Built%20With-Tauri%202%20%2B%20Vue%203%20%2B%20Rust-F74C00?style=flat-square)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
-![Stage](https://img.shields.io/badge/Stage-Pre--release-orange?style=flat-square)
+[![Release](https://img.shields.io/github/v/release/accidentalid/UniTieba?style=flat-square)](https://github.com/accidentalid/UniTieba/releases/latest)
 
 </div>
 
 > [!NOTE]
-> 本项目处于预览测试阶段。最新版本及变更见 [Releases](../../releases)。
+> [下载 Windows 正式版](https://github.com/accidentalid/UniTieba/releases/latest) · [查看全部版本与更新记录](../../releases)
 
 ---
 
@@ -47,9 +47,9 @@ Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 +
 
 ## 安装与使用
 
-### 1. 下载 Pre-release 安装包（推荐）
+### 1. 下载正式版安装包
 
-前往本仓库的 [Releases 页面](../../releases) 下载最新 **Pre-release** 产物（Windows 10 1803+ / Windows 11 x64）：
+在[最新正式版页面](https://github.com/accidentalid/UniTieba/releases/latest)下载 Windows x64 安装包。更新前先关闭正在运行的 UniTieba，可直接覆盖安装。
 
 | 安装包类型                         | 说明                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------ |
@@ -66,7 +66,7 @@ Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 +
 
 ### 3. 选择更新通道
 
-在设置中选择「预览版」（默认）可收到 `pre`、`beta` 等预发布版本和正式版。选择「正式版」只会收到 GitHub 上未标记为 Pre-release 的公开版本。从 `pre` 升级到 `beta` 时，无需切换通道。
+新安装默认使用「正式版」通道。覆盖升级保留已保存的通道选择。两个通道都能收到正式版更新，「预览版」还会提示 Beta 等测试版本。可在「设置 → 关于 → 更新通道」切换。
 
 ---
 
@@ -147,7 +147,7 @@ cargo test
 
 ```text
 UniTieba/
-├── .github/workflows/       # GitHub Actions CI 检查与 Pre-release 自动打包发布工作流
+├── .github/workflows/       # GitHub Actions CI 检查与版本发布工作流
 ├── scripts/                 # Fluent 图标生成与多宽度截图校验脚本
 ├── src/                     # 前端源码（Vue 3 + TypeScript，Fluent 界面与工作区状态）
 │   ├── components/          # Shell 框架、卡片/富文本/视频、楼层/回帖器、弹层/Lightbox

@@ -91,7 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   threadOpenMode: 'tab',
   clipboardLinks: true,
   incognito: false,
-  updateChannel: 'prerelease',
+  updateChannel: 'stable',
   blockKeywords: []
 }
 

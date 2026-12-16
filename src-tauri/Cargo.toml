@@ -1,6 +1,6 @@
 [package]
 name = "unitieba"
-version = "0.1.1"
+version = "1.0.0"
 description = "UniTieba — Windows 第三方百度贴吧桌面客户端"
 authors = ["accidentalid"]
 license = "GPL-3.0-only"
