@@ -3,6 +3,7 @@ import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import Icon from '../ui/Icon.vue'
 import Avatar from '../ui/Avatar.vue'
+import { forumLabel } from '../../lib/format.ts'
 import { confirmKey } from '../../lib/keyboard.ts'
 import { tiebaLinkFromText, type TiebaLink } from '../../lib/external'
 import { settings } from '../../stores/settings.ts'
@@ -199,12 +200,12 @@ function goTopic(topic: TopicItem) {
       <div v-if="link" class="direct">
         <button type="button" class="direct-open" @click="direct($event)" @auxclick.middle.prevent="direct($event)">
           <span class="meta"
-            >{{ manualLink ? '已粘贴' : '来自剪贴板' }} · {{ preview?.forum ? preview.forum + '吧' : '百度贴吧'
+            >{{ manualLink ? '已粘贴' : '来自剪贴板' }} · {{ preview?.forum ? forumLabel(preview.forum) : '百度贴吧'
             }}<span v-if="destination"> · {{ destination }}</span></span
           >
           <b>{{
             link.view === 'bar'
-              ? link.forumName + '吧'
+              ? forumLabel(link.forumName)
               : preview?.title || (checking ? '正在获取帖子标题…' : '帖子 ' + link.threadId)
           }}</b>
           <span class="action"

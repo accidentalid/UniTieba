@@ -7,7 +7,7 @@ import Icon from '../ui/Icon.vue'
 import SegmentedControl from '../ui/SegmentedControl.vue'
 import { call } from '../../lib/api'
 import { commands, type AgreeItem, type AtItem, type ReplyItem } from '../../bindings'
-import { avatarUrl, timeAgo } from '../../lib/format'
+import { avatarUrl, forumLabel, timeAgo } from '../../lib/format'
 import { usePaged } from '../../composables/usePaged'
 import { openThread, threadClick } from '../../stores/workspace.ts'
 import { closePopover } from '../../stores/ui'
@@ -48,7 +48,7 @@ function replyRow(item: ReplyItem): Row {
     text: item.text,
     quote: item.quotePost?.text ?? item.quoteThread?.text ?? '',
     threadId: item.threadId,
-    threadTitle: `${item.forumName}吧`,
+    threadTitle: forumLabel(item.forumName),
     ...(item.isFloor ? { commentId: item.postId } : { postId: item.postId })
   }
 }

@@ -8,8 +8,6 @@ import RichContent from '../../post/RichContent.vue'
 import LoadMore from '../../ui/LoadMore.vue'
 import CaptchaChallenge from '../../thread/CaptchaChallenge.vue'
 import EmoticonPicker from '../../thread/EmoticonPicker.vue'
-import { commentsMarkdown } from '../../../lib/markdown.ts'
-import { copyText } from '../../../lib/external'
 import { call, errorMessage } from '../../../lib/api'
 import {
   commands,
@@ -31,7 +29,6 @@ import { useReplyDraft } from '../../../stores/replyDrafts.ts'
 
 const props = defineProps({
   threadId: { type: Number, required: true },
-  threadTitle: { type: String, default: '' },
   /** 楼层 pid。 */
   postId: { type: Number, required: true },
   floor: { type: Number, default: 0 },
@@ -94,13 +91,6 @@ const chain = computed(() => {
 const shown = computed(() =>
   chain.value ? items.value.filter((c) => chain.value?.has(c.id) || c.id === props.highlightId) : items.value
 )
-
-async function copyMarkdown() {
-  const ok = await copyText(
-    commentsMarkdown(props.threadId, props.postId, props.floor, props.excerpt, shown.value, props.threadTitle)
-  )
-  toast(ok ? '已复制当前楼中楼的 Markdown' : '复制失败', { icon: ok ? 'copy' : 'info' })
-}
 
 function name(comment: Comment): string {
   return comment.author.nickName || comment.author.userName
@@ -250,15 +240,6 @@ async function onCaptcha(code: string) {
   <div class="modal-body">
     <div class="sr-floor">
       <span class="muted">#{{ floor }} · 楼中楼</span>
-      <button
-        v-if="shown.length"
-        type="button"
-        class="btn btn-ghost btn-xs"
-        title="复制当前显示的楼中楼"
-        @click="copyMarkdown"
-      >
-        <Icon name="copy" :size="14" />复制 Markdown
-      </button>
       <div class="sr-quote">{{ excerpt }}</div>
     </div>
     <div v-if="chain" class="sr-note"><Icon name="spark" :size="14" />已聚焦这条对话叙事线（高亮为互相回复的部分）</div>

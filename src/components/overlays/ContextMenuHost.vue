@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { menuPlacement } from '../../lib/menuPlacement.ts'
 import Icon from '../ui/Icon.vue'
 import { ui, closeCtx, toast, openModal } from '../../stores/ui'
 import {
@@ -31,22 +32,25 @@ interface CtxItem {
 
 const SEP = { sep: true }
 
-const el = ref<HTMLElement | null>(null)
-const pos = ref({ x: 0, y: 0 })
+const menu = ref<HTMLElement | null>(null)
+const position = ref<ReturnType<typeof menuPlacement>>()
 
+// 动画起始时 getBoundingClientRect 会缩小 4%，这里使用真实布局宽高。
 watch(
-  () => ui.ctx,
-  async (c) => {
-    if (!c) return
-    pos.value = { x: c.x, y: c.y }
-    await nextTick()
-    const r = el.value && el.value.getBoundingClientRect()
-    if (r) {
-      pos.value = {
-        x: Math.max(8, Math.min(c.x, window.innerWidth - r.width - 8)),
-        y: Math.max(8, Math.min(c.y, window.innerHeight - r.height - 8))
-      }
+  [() => ui.ctx, menu],
+  ([anchor, node], _, onCleanup) => {
+    if (!anchor || !node) return
+    const update = () => {
+      position.value = menuPlacement(anchor, node, window)
     }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    window.addEventListener('resize', update)
+    onCleanup(() => {
+      observer.disconnect()
+      window.removeEventListener('resize', update)
+    })
   },
   { flush: 'post' }
 )
@@ -155,7 +159,7 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
     }
     const markdown = data.markdown
     if (typeof markdown === 'string' && markdown)
-      out.push({ label: '复制为 Markdown', icon: 'copy', on: () => copyString(markdown, '已复制 Markdown') })
+      out.push({ label: '复制本楼为 Markdown', icon: 'copy', on: () => copyString(markdown, '已复制 Markdown') })
     if (tid) out.push({ label: '复制帖子链接', icon: 'link', on: () => copyLink(tid) })
     out.push({ label: '刷新', icon: 'refresh', hint: 'Ctrl R', on: () => reload(pane) })
     out.push({ label: '回到顶部', icon: 'arrowUp', on: () => scrollPaneToTop(pane) })
@@ -223,7 +227,7 @@ function click(it: CtxItem) {
 <template>
   <Teleport to="body">
     <Transition name="ctx">
-      <div v-if="ui.ctx && items.length" ref="el" class="ctx-menu" :style="{ left: pos.x + 'px', top: pos.y + 'px' }">
+      <div v-if="ui.ctx && items.length" ref="menu" class="ctx-menu" :style="position">
         <template v-for="(it, i) in items" :key="i">
           <div v-if="'sep' in it" class="ctx-sep" />
           <button

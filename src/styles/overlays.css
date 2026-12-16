@@ -4,21 +4,25 @@
 
 /* ---------- 右键菜单 ---------- */
 .ctx-menu {
+  --available-w: calc(100vw - 16px);
   position: fixed;
   z-index: 1000;
-  min-width: 208px;
+  width: max-content;
+  min-width: min(208px, var(--available-w));
+  max-width: var(--available-w);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
   padding: 5px;
   background: var(--bg-surface);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-pop);
-  transform-origin: top left;
 }
 .ctx-item {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 32px;
+  min-height: 32px;
   padding: 0 10px;
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
@@ -45,7 +49,11 @@
   pointer-events: none;
 }
 .ctx-item .grow {
-  flex: 1;
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+.ctx-item .kbd {
+  flex-shrink: 0;
 }
 .ctx-sep {
   height: 1px;

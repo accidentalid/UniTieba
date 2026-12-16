@@ -20,6 +20,7 @@ export interface CtxMenuState {
   kind: CtxKind
   x: number
   y: number
+  triggerTop?: number
   data: Record<string, unknown>
 }
 
@@ -87,7 +88,14 @@ export function closeModal(): void {
 export function openCtx(kind: CtxKind, event: MouseEvent, data: Record<string, unknown> = {}): void {
   event.preventDefault()
   event.stopPropagation()
-  ui.ctx = { kind, x: event.clientX, y: event.clientY, data }
+  // “更多”菜单避开整颗按钮，右键菜单以鼠标位置为准。
+  const button =
+    event.type === 'click' && event.currentTarget instanceof HTMLButtonElement
+      ? event.currentTarget.getBoundingClientRect()
+      : null
+  ui.ctx = button
+    ? { kind, x: button.left + button.width / 2, y: button.bottom, triggerTop: button.top, data }
+    : { kind, x: event.clientX, y: event.clientY, data }
   ui.popover = null
 }
 

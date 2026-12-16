@@ -35,7 +35,7 @@ import {
   type ThreadMeta
 } from '../bindings'
 import { avatarUrl, formatCount, formatTime } from '../lib/format'
-import { threadMarkdown } from '../lib/markdown.ts'
+import { replyMarkdown } from '../lib/markdown.ts'
 import { copyText, openExternal, threadUrl } from '../lib/external'
 import type { FloorNavForum, FloorNavItem, SubReplyOptions } from '../lib/models'
 import { usePaged } from '../composables/usePaged'
@@ -583,11 +583,55 @@ async function toggleFavorite(): Promise<void> {
   }
 }
 
-async function copyMarkdown() {
-  if (!meta.value || !forum.value) return
-  const ok = await copyText(threadMarkdown(tid.value, meta.value.title, forum.value.name, posts.value))
-  toast(ok ? '已复制为 Markdown（已加载楼层）' : '复制失败', { icon: ok ? 'copy' : 'info' })
+const copyingContent = ref(false)
+async function copyContent() {
+  const thread = meta.value
+  if (!thread || copyingContent.value) return
+  copyingContent.value = true
+  try {
+    // 定位到深页时也只取主帖，不能把当前页第一条回复误作主帖。
+    const isMain = (post: Post) => post.id === thread.firstPostId || post.floor === 1
+    let main = posts.value.find(isMain)
+    if (!main) {
+      const first = await call(commands.getPosts(thread.id, 1, 2, 'asc', false, false, null))
+      main = first.posts.find(isMain)
+    }
+    // Post.text 末尾可能有独立签名，只复制正文。
+    const text =
+      main?.sign && main.text.endsWith('\n' + main.sign)
+        ? main.text.slice(0, -main.sign.length - 1).trim()
+        : main?.text.trim()
+    if (!text) {
+      toast('主帖没有可复制的文字', { icon: 'info' })
+      return
+    }
+    const ok = await copyText(text)
+    toast(ok ? '已复制主帖内容' : '复制失败', { icon: ok ? 'copy' : 'info' })
+  } catch (err) {
+    toast(errorMessage(err), { icon: 'info' })
+  } finally {
+    copyingContent.value = false
+  }
 }
+
+function replyMenu(event: MouseEvent, post: Post) {
+  if (!meta.value || post.id === meta.value.firstPostId || post.floor <= 1) return
+  const target = event.target
+  // 图片仍走看图菜单。楼中楼预览不继承父楼层的 Markdown 操作。
+  if (
+    !(target instanceof Element) ||
+    target.closest('img[data-full-src], .mgrid-item, .fl-subposts, video, input, textarea')
+  )
+    return
+  openCtx('threadPage', event, {
+    pane: props.pane,
+    threadId: tid.value,
+    selected: window.getSelection()?.toString().trim(),
+    blockText: post.text,
+    markdown: replyMarkdown(tid.value, meta.value.title, post)
+  })
+}
+
 async function share(): Promise<void> {
   toast((await copyText(threadUrl(tid.value))) ? '链接已复制' : '复制失败', { icon: 'copy' })
 }
@@ -595,7 +639,6 @@ async function share(): Promise<void> {
 function openSubs(post: Post, options: SubReplyOptions, context?: CommentPage): void {
   openModal('subReply', {
     threadId: tid.value,
-    threadTitle: meta.value?.title,
     postId: post.id,
     floor: post.floor,
     excerpt: post.text,
@@ -689,13 +732,7 @@ async function onSent(postId: number): Promise<void> {
             >
               <Icon :name="favorited ? 'favoriteFilled' : 'favorite'" :size="18" />
             </button>
-            <button
-              class="icon-btn"
-              type="button"
-              title="复制已加载楼层为 Markdown"
-              :disabled="!posts.length"
-              @click="copyMarkdown"
-            >
+            <button class="icon-btn" type="button" title="复制内容" :disabled="copyingContent" @click="copyContent">
               <Icon name="copy" :size="18" />
             </button>
             <button class="icon-btn" type="button" title="复制帖子链接" @click="share">
@@ -765,6 +802,7 @@ async function onSent(postId: number): Promise<void> {
             :no-img="noImg"
             :narrative="narrative"
             :expanded="!!expanded[post.id]"
+            @contextmenu="replyMenu($event, post)"
             @like="toggleLike(post)"
             @expand="expanded[post.id] = true"
             @open-subs="openSubs(post, $event)"

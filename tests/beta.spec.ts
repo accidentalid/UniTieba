@@ -10,7 +10,10 @@ import { commands } from '../src/bindings.ts'
 import { installMockBackend } from '../src/dev/mock-backend.ts'
 import { call } from '../src/lib/api.ts'
 import { tiebaLinkFromText, tiebaLinkRoute } from '../src/lib/external.ts'
-import { quoteMarkdown, threadMarkdown, commentsMarkdown } from '../src/lib/markdown.ts'
+import { replyMarkdown } from '../src/lib/markdown.ts'
+import { menuPlacement } from '../src/lib/menuPlacement.ts'
+import ThreadView from '../src/views/ThreadView.vue'
+import ForumBadge from '../src/components/ui/ForumBadge.vue'
 import { usePaged } from '../src/composables/usePaged.ts'
 import { session } from '../src/stores/session.ts'
 import { resetSettings, settings } from '../src/stores/settings.ts'
@@ -182,14 +185,74 @@ it('空页暂停自动加载，可重试原页或跳到下一页，重复游标�
   await list.loadMore()
   expect(list.hasMore.value).toBe(false)
 })
-it('Markdown 标注实际楼层和原帖链接，引用不执行 HTML，附带楼中楼链接', async () => {
-  const detail = await call(commands.getPosts(1, 1, 30, 'asc', false, false, null))
-  const post = detail.posts[1]!
-  const md = threadMarkdown(1, '主题', '测试', [post])
+it('卡片、读帖标识和提示保留接口原名并追加“吧”，不修改数据', async () => {
+  const forum = { id: 1, name: '抗压背锅', avatar: '' }
+  const badge = mount(ForumBadge, { props: { forum } })
+  expect(badge.get('.fb-name').text()).toBe('抗压背锅吧')
+  expect(badge.attributes('title')).toBe('进入 抗压背锅吧')
+  expect(forum.name).toBe('抗压背锅')
+  await badge.setProps({ size: 'md', forum: { ...forum, name: '贴吧' } })
+  expect(badge.get('.fb-name').text()).toBe('贴吧吧')
+  expect(badge.attributes('title')).toBe('进入 贴吧吧')
+  await badge.setProps({ forum: { ...forum, name: '其他名字' } })
+  expect(badge.get('.fb-name').text()).toBe('其他名字吧')
+})
+
+it('帖子菜单按未缩放宽高选择展开方向，缩小窗口后仍留在视口内', () => {
+  const viewport = { innerWidth: 720, innerHeight: 560 }
+  const menu = { offsetWidth: 243, offsetHeight: 147 }
+  const place = (x: number, y: number) => menuPlacement({ x, y }, menu, viewport)
+  expect(place(100, 100)).toEqual({ left: '103px', top: '103px', transformOrigin: 'left top' })
+  expect(place(468, 120)).toEqual({ left: '222px', top: '123px', transformOrigin: 'right top' })
+  expect(place(710, 550)).toEqual({ left: '464px', top: '400px', transformOrigin: 'right bottom' })
+  expect(place(0, 0)).toMatchObject({ left: '8px', top: '8px' })
+  expect(place(1200, 760)).toMatchObject({ left: '469px', top: '405px' })
+  const trigger = { x: 670, y: 540, triggerTop: 508 }
+  expect(menuPlacement(trigger, menu, viewport).top).toBe('358px')
+})
+
+it('只有单条回复能复制 Markdown，楼中楼和跨楼选区不混入', async () => {
+  const { posts } = await call(commands.getPosts(1, 1, 30, 'asc', false, false, null))
+  expect(replyMarkdown(1, '主题', posts[0]!)).toBe('')
+  const post = {
+    ...posts[1]!,
+    contents: [{ type: 'text' as const, text: '<img>\n第二行' }],
+    comments: [{ ...posts[2]!, id: 888, text: '楼中楼内容', replyToUserId: 0 }]
+  }
+  const md = replyMarkdown(1, '主题', post)
   expect(md).toContain('第 2 楼](https://tieba.baidu.com/p/1?pid=102)')
-  expect(md).not.toContain('第 1 楼')
-  expect(quoteMarkdown(1, '主题', '<img>\n第二行', 102, 2)).toContain('> \\<img\\>\n> 第二行')
-  expect(commentsMarkdown(1, 102, 2, '摘要', [{ ...post, id: 888, replyToUserId: 0 }], '主题')).toContain(
-    '?pid=102&spid=888'
-  )
+  expect(md).toContain('> \\<img\\>\n> 第二行')
+  expect(md).not.toContain('楼中楼内容')
+})
+
+it('帖头复制主帖纯文本，右键 Markdown 只出现在普通楼层', async () => {
+  const detail = await call(commands.getPosts(1, 1, 30, 'asc', false, false, null))
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const wrapper = mount(ThreadView, { props: { route: { view: 'thread', threadId: 1 } } })
+  await flushPromises()
+  await wrapper.get('button[title="复制内容"]').trigger('click')
+  expect(writeText).toHaveBeenCalledWith(detail.posts[0]!.text.trim())
+  expect(wrapper.find('[title*="Markdown"]').exists()).toBe(false)
+  await wrapper.get('#floor-101 .fl-text').trigger('contextmenu')
+  expect(ui.ctx?.data.markdown).toBeUndefined()
+  await wrapper.get('#floor-102 .fl-text').trigger('contextmenu')
+  expect(ui.ctx?.data.markdown).toContain('?pid=102')
+  expect(ui.ctx?.data.markdown).not.toContain('?pid=101')
+})
+
+it('从深页打开时，复制内容不会误用该页的第一条回复', async () => {
+  const detail = await call(commands.getPosts(1, 1, 30, 'asc', false, false, null))
+  const deep = { ...detail, posts: detail.posts.slice(1), page: { ...detail.page, currentPage: 2, totalPage: 2 } }
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const get = vi.spyOn(commands, 'getPosts').mockResolvedValueOnce({ status: 'ok', data: deep })
+  const wrapper = mount(ThreadView, { props: { route: { view: 'thread', threadId: 1, page: 2 } } })
+  await flushPromises()
+  await wrapper.get('button[title="复制内容"]').trigger('click')
+  await flushPromises()
+  expect(get).toHaveBeenLastCalledWith(1, 1, 2, 'asc', false, false, null)
+  expect(writeText).toHaveBeenCalledWith(detail.posts[0]!.text.trim())
+  expect(writeText).not.toHaveBeenCalledWith(detail.posts[1]!.text.trim())
+  expect(wrapper.find('#floor-101').exists()).toBe(false)
 })

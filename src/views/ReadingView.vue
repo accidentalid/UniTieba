@@ -6,7 +6,7 @@ import LoadMore from '../components/ui/LoadMore.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import { usePaged } from '../composables/usePaged'
 import { call } from '../lib/api'
-import { timeAgo } from '../lib/format'
+import { forumLabel, timeAgo } from '../lib/format'
 import { history, rememberThread } from '../stores/library.ts'
 import { session } from '../stores/session.ts'
 import { settings } from '../stores/settings.ts'
@@ -101,7 +101,7 @@ function read(row: Row, event: MouseEvent, fromStart = false) {
               @click="read(row, $event)"
               @auxclick.middle.prevent="read(row, $event)"
             >
-              <span class="hint">{{ row.forum ? row.forum + '吧' : '贴吧' }} · {{ row.info }}</span>
+              <span class="hint">{{ forumLabel(row.forum) }} · {{ row.info }}</span>
               <b>{{ row.title || '无标题帖子' }}</b>
               <span v-if="row.position && !row.gone" class="position">
                 <Icon name="book" :size="16" />{{ row.floor ? '从第 ' + row.floor + ' 楼继续' : '从收藏位置继续' }}

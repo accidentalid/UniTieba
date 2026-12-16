@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
+import { forumLabel } from '../../lib/format.ts'
 import type { FloorNavForum, FloorNavItem } from '../../lib/models'
 
 /* Neotieba-style floor navigator, pinned to the right edge of the pane.
@@ -197,7 +198,7 @@ const excerpt = (text: string): string =>
 
         <div v-if="forum" class="fnav-me">
           <img v-if="forum.avatar" class="avatar" :src="forum.avatar" alt="" />
-          <span class="fnav-forum">{{ forum.name }}</span>
+          <span class="fnav-forum">{{ forumLabel(forum.name) }}</span>
           <span v-if="forum.level !== null" class="num">Lv{{ forum.level }}</span>
         </div>
       </div>

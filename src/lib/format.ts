@@ -1,5 +1,10 @@
 /* 展示用的格式化：计数、时间、头像地址。 */
 
+/** 接口给的是吧名本身。即使原名以“吧”结尾，也保留原名再加展示后缀。 */
+export function forumLabel(name: string): string {
+  return name ? name + '吧' : '贴吧'
+}
+
 const WAN = 1e4
 const YI = 1e8
 

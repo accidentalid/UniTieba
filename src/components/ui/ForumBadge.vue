@@ -2,6 +2,7 @@
 /* 吧标识：带描边框的吧头像 + 吧名。信息流卡片右上角（sm）和帖子页头（md）共用。
    头像地址为空或加载失败时退回首字占位，不留裂图。点击行为由使用方挂在根元素上。 */
 import { computed, type PropType } from 'vue'
+import { forumLabel } from '../../lib/format.ts'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
 import type { ForumRef } from '../../stores/library.ts'
@@ -14,15 +15,15 @@ const props = defineProps({
   arrow: { type: Boolean, default: false }
 })
 
-const title = computed(() => `进入 ${props.forum.name}`)
+const label = computed(() => forumLabel(props.forum.name))
 const iconSize = computed(() => (props.size === 'md' ? 24 : 20))
 const iconRadius = computed(() => (props.size === 'md' ? 7 : 6))
 </script>
 
 <template>
-  <a class="forum-badge" :class="size" :title="title">
+  <a class="forum-badge" :class="size" :title="`进入 ${label}`">
     <Avatar :src="forum.avatar" :name="forum.name" :size="iconSize" :radius="iconRadius" />
-    <span class="fb-name">{{ forum.name }}</span>
+    <span class="fb-name">{{ label }}</span>
     <Icon v-if="arrow" class="fb-arrow" name="chevronRight" :size="13" />
   </a>
 </template>

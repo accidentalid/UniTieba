@@ -27,7 +27,6 @@ import {
 import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
 import { navOpen, toggleNav } from './stores/settings.ts'
 import SearchPopover from './components/overlays/SearchPopover.vue'
-import { quoteMarkdown } from './lib/markdown.ts'
 import { syncDiagnosticPage } from './lib/diagnostics'
 import { isImeKey } from './lib/keyboard.ts'
 
@@ -186,20 +185,7 @@ function onCtxMenu(e: MouseEvent) {
     const view = route?.view
     if (view === 'thread') {
       const blockText = selected ? '' : extractReadingBlockText(target)
-      const floor = target?.closest<HTMLElement>('.floor')
-      const title = paneEl.querySelector('.th-title')?.textContent ?? ''
-      const markdown =
-        route?.threadId && (selected || blockText)
-          ? quoteMarkdown(
-              route.threadId,
-              title,
-              selected || blockText,
-              Number(floor?.id.slice(6)),
-              Number(floor?.dataset.floor)
-            )
-          : ''
       openCtx('threadPage', e, {
-        markdown,
         pane,
         threadId: route?.threadId,
         selected: selected || undefined,
