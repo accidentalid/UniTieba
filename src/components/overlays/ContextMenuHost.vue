@@ -153,6 +153,9 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
       out.push({ label: '复制本段文字', icon: 'copy', on: () => copyString(blockText, '已复制文字') })
       out.push(SEP)
     }
+    const markdown = data.markdown
+    if (typeof markdown === 'string' && markdown)
+      out.push({ label: '复制为 Markdown', icon: 'copy', on: () => copyString(markdown, '已复制 Markdown') })
     if (tid) out.push({ label: '复制帖子链接', icon: 'link', on: () => copyLink(tid) })
     out.push({ label: '刷新', icon: 'refresh', hint: 'Ctrl R', on: () => reload(pane) })
     out.push({ label: '回到顶部', icon: 'arrowUp', on: () => scrollPaneToTop(pane) })

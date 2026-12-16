@@ -182,6 +182,9 @@ export function clearRecentForums(): void {
 /* ---------- 浏览历史（只存本机） ---------- */
 
 export interface HistoryEntry {
+  /** 以 pid 定位。展示楼号时保留服务端的原始编号。 */
+  postId?: number
+  floor?: number
   tid: number
   title: string
   forumId: number
@@ -192,12 +195,14 @@ export interface HistoryEntry {
 
 function isHistoryEntry(value: unknown): value is HistoryEntry {
   if (typeof value !== 'object' || value === null) return false
-  const { tid, title, forumId, forumName, at } = value as Record<string, unknown>
+  const { tid, title, forumId, forumName, at, postId, floor } = value as Record<string, unknown>
   return (
     typeof tid === 'number' &&
     typeof title === 'string' &&
     typeof forumId === 'number' &&
     typeof forumName === 'string' &&
+    (postId === undefined || (typeof postId === 'number' && Number.isSafeInteger(postId) && postId > 0)) &&
+    (floor === undefined || (typeof floor === 'number' && Number.isSafeInteger(floor) && floor > 0)) &&
     typeof at === 'number'
   )
 }
@@ -214,6 +219,7 @@ export function recordHistory(
 ): void {
   if (!visitOwner || visitOwner !== recordingOwner.value) return
   const entry: HistoryEntry = {
+    ...history.value.find((item) => item.tid === tid),
     tid,
     title,
     forumId: forum?.id ?? 0,
@@ -221,6 +227,31 @@ export function recordHistory(
     at: Math.floor(Date.now() / 1000)
   }
   history.value = [entry, ...history.value.filter((x) => x.tid !== tid)].slice(0, HISTORY_MAX)
+  saveList('history', history.value)
+}
+
+/** 只更新原访问所属的现有记录。清空后、切换账号或开启无痕时，迟到的滚动事件不得写回。 */
+export function saveReadingProgress(
+  tid: number,
+  postId: number,
+  floor: number,
+  visitOwner: typeof recordingOwner.value
+): void {
+  if (
+    !visitOwner ||
+    visitOwner !== recordingOwner.value ||
+    !Number.isSafeInteger(postId) ||
+    postId <= 0 ||
+    !Number.isSafeInteger(floor) ||
+    floor <= 0
+  )
+    return
+  const entry = history.value.find((item) => item.tid === tid)
+  if (!entry || (entry === history.value[0] && entry.postId === postId && entry.floor === floor)) return
+  history.value = [
+    { ...entry, postId, floor, at: Math.floor(Date.now() / 1000) },
+    ...history.value.filter((item) => item.tid !== tid)
+  ]
   saveList('history', history.value)
 }
 

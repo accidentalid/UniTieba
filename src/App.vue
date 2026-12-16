@@ -26,17 +26,13 @@ import {
 } from './stores/workspace.ts'
 import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
 import { navOpen, toggleNav } from './stores/settings.ts'
-import { refreshUser } from './stores/session'
+import SearchPopover from './components/overlays/SearchPopover.vue'
+import { quoteMarkdown } from './lib/markdown.ts'
 import { syncDiagnosticPage } from './lib/diagnostics'
 import { isImeKey } from './lib/keyboard.ts'
 
 const frame = ref<HTMLElement | null>(null)
 let frameObserver: ResizeObserver | null = null
-
-onMounted(() => {
-  // 启动时向后端确认当前账号（登录态相关的列表会跟着 session 变化自动加载）
-  void refreshUser()
-})
 
 watch(
   () => {
@@ -44,6 +40,7 @@ watch(
     return r ? `${routeKey(r)}@${ws.focused}` : ''
   },
   () => {
+    if (ui.popover === 'search') closePopover()
     const r = activeRoute(ws.focused)
     const desc = r
       ? [r.view, r.forumName || r.forumId, r.threadId, r.userId, r.channel, r.tab, r.section]
@@ -63,6 +60,7 @@ function onKey(e: KeyboardEvent) {
     if (closeOverlays()) e.preventDefault()
     return
   }
+  if (ui.modal) return
   if (e.altKey && e.key === 'ArrowLeft') {
     e.preventDefault()
     back()
@@ -120,7 +118,7 @@ function onPointerDown(e: PointerEvent) {
   if (ui.popover && !target?.closest('[data-popover-root]')) closePopover()
 }
 
-const PAGE_MENU_VIEWS = new Set<ViewName>(['home', 'forums', 'bar', 'search', 'profile'])
+const PAGE_MENU_VIEWS = new Set<ViewName>(['home', 'forums', 'bar', 'search', 'reading', 'profile'])
 
 function extractReadingBlockText(target: Element | null): string {
   const rich = target?.closest<HTMLElement>('.fl-text, .sr-text, .th-title')
@@ -188,7 +186,20 @@ function onCtxMenu(e: MouseEvent) {
     const view = route?.view
     if (view === 'thread') {
       const blockText = selected ? '' : extractReadingBlockText(target)
+      const floor = target?.closest<HTMLElement>('.floor')
+      const title = paneEl.querySelector('.th-title')?.textContent ?? ''
+      const markdown =
+        route?.threadId && (selected || blockText)
+          ? quoteMarkdown(
+              route.threadId,
+              title,
+              selected || blockText,
+              Number(floor?.id.slice(6)),
+              Number(floor?.dataset.floor)
+            )
+          : ''
       openCtx('threadPage', e, {
+        markdown,
         pane,
         threadId: route?.threadId,
         selected: selected || undefined,
@@ -232,6 +243,7 @@ onBeforeUnmount(() => {
     <TitleBar />
     <NavRail />
     <WorkStage />
+    <SearchPopover v-if="ui.popover === 'search'" />
     <ContextMenuHost />
     <ModalHost />
     <ToastHost />

@@ -51,7 +51,15 @@ const width = computed(() => {
         <div v-else class="modal" :style="{ width }">
           <header v-if="meta.title" class="modal-head">
             <h2>{{ meta.title }}</h2>
-            <IconButton icon="close" title="关闭 (Esc)" @click="closeModal()" />
+            <button
+              v-if="ui.modal.type === 'login' && ui.modal.welcome"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              @click="closeModal()"
+            >
+              不想登录，先逛逛
+            </button>
+            <IconButton v-else icon="close" title="关闭 (Esc)" @click="closeModal()" />
           </header>
           <!-- 弹窗都直接调 ui store 的 closeModal，不走事件 -->
           <component :is="meta.comp" v-bind="props" />

@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import App from './App.vue'
+import Bootstrap from './Bootstrap.vue'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/shell.css'
@@ -17,6 +17,6 @@ if (import.meta.env.DEV) {
   }
 }
 
-const app = createApp(App)
+const app = createApp(Bootstrap)
 installGlobalErrorHandlers(app)
 app.mount('#app')

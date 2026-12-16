@@ -3,7 +3,7 @@
    ========================================================================== */
 import { reactive } from 'vue'
 
-export type PopoverName = 'tabs' | 'notifications' | 'split'
+export type PopoverName = 'tabs' | 'notifications' | 'split' | 'search'
 
 /** 与 ModalHost.vue 的 META 表保持一致 */
 export type ModalType =
@@ -56,7 +56,7 @@ export interface UiState {
 let seq = 1
 
 export const ui = reactive<UiState>({
-  popover: null, // 'tabs' | 'notifications' | 'split' | null
+  popover: null,
   modal: null, // { type, ...props }
   ctx: null, // { kind, x, y, data }
   toasts: [],
@@ -64,7 +64,7 @@ export const ui = reactive<UiState>({
   loadingText: '',
   refreshing: false, // titlebar refresh spinner
   hoverPreview: null, // { src, x, y }
-  searchFocus: 0, // bump to focus the titlebar search (Ctrl+K)
+  searchFocus: 0, // bump to focus the open search dialog (Ctrl+K)
   appWidth: typeof window !== 'undefined' ? window.innerWidth : 1280 // live width of the app frame (ResizeObserver in App.vue)
 })
 
@@ -143,5 +143,8 @@ export function flashRefresh(): void {
 }
 
 export function focusSearch(): void {
+  if (ui.modal) return
+  closeCtx()
+  if (ui.popover !== 'search') ui.popover = 'search'
   ui.searchFocus++
 }

@@ -3,7 +3,9 @@ import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { focusedTab, current, focusedView, navTo, openBar } from '../../stores/workspace.ts'
 import { recentForums, threadForumOf } from '../../stores/library'
-import { openModal } from '../../stores/ui'
+import { openModal, togglePopover, ui } from '../../stores/ui.ts'
+import { session } from '../../stores/session.ts'
+import NotificationsPopover from '../overlays/NotificationsPopover.vue'
 
 const view = computed(() => focusedView())
 
@@ -20,6 +22,11 @@ const activeForum = computed(() => {
   if (r.view === 'thread' && r.threadId !== undefined) return threadForumOf(r.threadId) ?? null
   return null
 })
+
+function messages() {
+  if (session.user) togglePopover('notifications')
+  else openModal('login')
+}
 
 function goBar(id: number) {
   openBar(id)
@@ -41,6 +48,28 @@ function goBar(id: number) {
     >
       <span class="rail-ico"><Icon :name="view === 'forums' ? 'navForumsActive' : 'navForums'" :size="22" /></span>
       <span class="rail-label">贴吧</span>
+    </button>
+    <button
+      class="rail-item"
+      :class="{ active: view === 'reading' }"
+      type="button"
+      data-tip="阅读中心"
+      @click="navTo('reading')"
+    >
+      <span class="rail-ico"><Icon :name="view === 'reading' ? 'bookFilled' : 'book'" :size="22" /></span>
+      <span class="rail-label">阅读中心</span>
+    </button>
+    <button
+      class="rail-item"
+      :class="{ active: ui.popover === 'notifications' }"
+      type="button"
+      data-tip="消息"
+      :aria-expanded="ui.popover === 'notifications'"
+      data-popover-root
+      @click="messages"
+    >
+      <span class="rail-ico"><Icon name="bell" :size="22" /></span>
+      <span class="rail-label">消息</span>
     </button>
     <button
       class="rail-item"
@@ -89,4 +118,7 @@ function goBar(id: number) {
       <span class="rail-label">设置</span>
     </button>
   </nav>
+  <KeepAlive v-if="session.user" :key="session.epoch">
+    <NotificationsPopover v-if="ui.popover === 'notifications'" />
+  </KeepAlive>
 </template>

@@ -1,21 +1,23 @@
-<script setup>
+<script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { ui } from '../../stores/ui'
+import { ui, type HoverPreviewState } from '../../stores/ui'
 import { settings } from '../../stores/settings.ts'
 import { ws } from '../../stores/workspace.ts'
 
-const el = ref(null)
-let timer = null
+const el = ref<HTMLImageElement | null>(null)
+let timer = 0
 
-function onOver(e) {
-  const t = e.target.closest('[data-preview]')
-  if (!t || !settings.hoverImagePreview || settings.noImageMode || ws.drag) return
+function onOver(e: MouseEvent) {
+  if (!(e.target instanceof Element)) return
+  const t = e.target.closest<HTMLElement>('[data-preview]')
+  const src = t?.dataset.preview
+  if (!src || !settings.hoverImagePreview || settings.noImageMode || ws.drag) return
   clearTimeout(timer)
-  timer = setTimeout(() => {
-    ui.hoverPreview = { src: t.dataset.preview, x: e.clientX, y: e.clientY }
+  timer = window.setTimeout(() => {
+    ui.hoverPreview = { src, x: e.clientX, y: e.clientY }
   }, 220)
 }
-function onMove(e) {
+function onMove(e: MouseEvent) {
   if (ws.drag) {
     clearTimeout(timer)
     ui.hoverPreview = null
@@ -25,8 +27,8 @@ function onMove(e) {
   ui.hoverPreview.x = e.clientX
   ui.hoverPreview.y = e.clientY
 }
-function onOut(e) {
-  if (!e.target.closest('[data-preview]')) return
+function onOut(e: Event) {
+  if (e.type !== 'scroll' && (!(e.target instanceof Element) || !e.target.closest('[data-preview]'))) return
   clearTimeout(timer)
   ui.hoverPreview = null
 }
@@ -38,13 +40,14 @@ onMounted(() => {
   window.addEventListener('scroll', onOut, true)
 })
 onBeforeUnmount(() => {
+  clearTimeout(timer)
   window.removeEventListener('mouseover', onOver)
   window.removeEventListener('mousemove', onMove)
   window.removeEventListener('mouseout', onOut)
   window.removeEventListener('scroll', onOut, true)
 })
 
-function style(p) {
+function style(p: HoverPreviewState) {
   const w = el.value ? el.value.offsetWidth : 360
   const h = el.value ? el.value.offsetHeight : 300
   let x = p.x + 18

@@ -12,7 +12,6 @@ import { describe, expect, it } from 'vitest'
 const SRC_DIR = resolve(process.cwd(), 'src')
 
 const ALLOWLIST = [
-  'components/overlays/HoverPreview.vue',
   'components/overlays/LoadingPill.vue',
   'components/overlays/SplitPicker.vue',
   'components/overlays/TabsPopover.vue',
@@ -26,8 +25,7 @@ const ALLOWLIST = [
   'components/ui/SegmentedControl.vue',
   'components/ui/ToggleSwitch.vue',
   'lib/assets.js',
-  'lib/data.js',
-  'views/index.js'
+  'lib/data.js'
 ]
 
 function collectFiles(dir: string, out: string[] = []): string[] {

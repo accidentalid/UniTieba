@@ -4,8 +4,8 @@ import { cardFromBrief, cardFromSearch, cardFromUserThread } from '../src/lib/mo
 import { routeKey, ws } from '../src/stores/workspace.ts'
 
 describe('workspace 路由与默认状态', () => {
-  it('首页初始默认频道为 recommended', () => {
-    expect(ws.tabs[0]?.history[0]).toEqual({ view: 'home', channel: 'recommended' })
+  it('首页不预设频道，由登录态决定默认内容', () => {
+    expect(ws.tabs[0]?.history[0]).toEqual({ view: 'home' })
   })
 
   it('routeKey 能区分 floor 与 section 等深链字段', () => {

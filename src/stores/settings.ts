@@ -63,6 +63,7 @@ export interface Settings {
   recentForumsCollapsed: boolean
   forumsViewMode: ForumsViewMode
   threadOpenMode: ThreadOpenMode
+  clipboardLinks: boolean
   incognito: boolean
   updateChannel: UpdateChannel
   blockKeywords: string[]
@@ -88,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recentForumsCollapsed: false,
   forumsViewMode: 'grid',
   threadOpenMode: 'tab',
+  clipboardLinks: true,
   incognito: false,
   updateChannel: 'prerelease',
   blockKeywords: []
@@ -163,6 +165,7 @@ function load(): Settings {
         THREAD_OPEN_MODES,
         obj.openThreadsInNewTab === false ? 'current' : base.threadOpenMode
       ),
+      clipboardLinks: bool(obj.clipboardLinks, base.clipboardLinks),
       incognito: bool(obj.incognito, base.incognito),
       updateChannel: oneOf(obj.updateChannel, UPDATE_CHANNELS, base.updateChannel),
       blockKeywords: keywords(obj.blockKeywords)

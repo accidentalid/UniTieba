@@ -205,6 +205,7 @@ interface ReplyItem {
 }
 
 interface StoredRow {
+  postId?: number
   tid: number
   title: string
   forumName: string
@@ -217,6 +218,7 @@ interface StoredRow {
 }
 
 interface HistoryRow {
+  postId?: number
   tid: number
   title: string
   forum: ForumRef | undefined
@@ -281,6 +283,7 @@ function storedEntries(page: StoredThreadsPage): Entry[] {
       forumName: item.forumName,
       authorName: item.author.nameShow || item.author.name,
       authorPortrait: item.author.portrait,
+      postId: item.markPid > 0 ? item.markPid : undefined,
       fresh: item.newPostCount,
       gone: item.isDeleted
     }
@@ -358,7 +361,13 @@ const historyEntries = computed<Entry[]>(() =>
   history.value.map((entry) => ({
     kind: 'history',
     key: `h:${entry.tid}`,
-    row: { tid: entry.tid, title: entry.title || '（无标题）', forum: forumOf(entry.forumId), at: entry.at }
+    row: {
+      tid: entry.tid,
+      postId: entry.postId,
+      title: entry.title || '（无标题）',
+      forum: forumOf(entry.forumId),
+      at: entry.at
+    }
   }))
 )
 
@@ -410,12 +419,12 @@ const IN_PLACE: OpenWhere = { ctrl: false, shift: false, middle: false }
 function openStored(row: StoredRow, target: OpenWhere = IN_PLACE): void {
   if (row.gone) return
   rememberThread(row.tid, row.title)
-  openThread(row.tid, target)
+  openThread(row.tid, { ...target, postId: row.postId })
 }
 
 function openHistory(row: HistoryRow, target: OpenWhere = IN_PLACE): void {
   rememberThread(row.tid, row.title, row.forum?.id)
-  openThread(row.tid, target)
+  openThread(row.tid, { ...target, postId: row.postId })
 }
 
 function openForum(forum: FollowedForum, target: OpenWhere = IN_PLACE): void {

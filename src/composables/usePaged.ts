@@ -6,6 +6,8 @@ import { ref, shallowRef, type Ref } from 'vue'
 import { errorMessage } from '../lib/api'
 
 export interface PagedSource<Page, Item, Cursor> {
+  /** 回复页可能被删空，游标前进时允许手动跨过空页。 */
+  manualOnEmpty?: boolean
   /** 首页的游标。 */
   head: () => Cursor
   /** 拉一页。 */
@@ -23,9 +25,17 @@ export function usePaged<Page, Item, Cursor>(source: PagedSource<Page, Item, Cur
   const loading = ref(false)
   const error = ref('')
   const hasMore = ref(true)
+  const paused = ref(false)
   /** 是否已经拿到过第一页（区分「还没加载」与「加载出来是空的」）。 */
   const loaded = ref(false)
   let cursor: Cursor | null = null
+  let emptyCursor: Cursor | null = null
+
+  function retryEmpty() {
+    if (!paused.value || emptyCursor === null) return
+    cursor = emptyCursor
+    return loadMore()
+  }
   // 每次 reload 自增；过期的响应（reload 之后才回来的旧请求）直接丢弃
   let run = 0
 
@@ -34,6 +44,7 @@ export function usePaged<Page, Item, Cursor>(source: PagedSource<Page, Item, Cur
     const myRun = run
     const pageCursor = cursor
     loading.value = true
+    paused.value = false
     error.value = ''
     try {
       const page = await source.fetch(pageCursor)
@@ -47,8 +58,14 @@ export function usePaged<Page, Item, Cursor>(source: PagedSource<Page, Item, Cur
         return true
       })
       items.value = [...items.value, ...fresh]
-      // 这一页一条新内容都没有：后面的页也不会有了，就地收尾（防止重复页把翻页拖成死循环）
-      cursor = fresh.length === 0 && before > 0 ? null : source.next(page, pageCursor)
+      const next = source.next(page, pageCursor)
+      if (source.manualOnEmpty && fresh.length === 0) {
+        emptyCursor = pageCursor
+        cursor = Object.is(pageCursor, next) ? null : next
+        paused.value = cursor !== null
+      } else {
+        cursor = fresh.length === 0 && before > 0 ? null : next
+      }
       hasMore.value = cursor !== null
     } catch (err) {
       if (myRun === run) error.value = errorMessage(err)
@@ -63,6 +80,7 @@ export function usePaged<Page, Item, Cursor>(source: PagedSource<Page, Item, Cur
   async function reload(): Promise<void> {
     run += 1
     items.value = []
+    paused.value = false
     hasMore.value = true
     loaded.value = false
     error.value = ''
@@ -72,5 +90,5 @@ export function usePaged<Page, Item, Cursor>(source: PagedSource<Page, Item, Cur
     await loadMore()
   }
 
-  return { items, loading, error, hasMore, loaded, loadMore, reload }
+  return { items, paused, retryEmpty, loading, error, hasMore, loaded, loadMore, reload }
 }

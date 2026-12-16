@@ -1,24 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import { library } from '../stores/library'
 import { navigate, openSearch } from '../stores/workspace.ts'
 import { loadTopics, topics } from '../stores/explore'
 import { BRAND } from '../lib/brand.ts'
-import { confirmKey } from '../lib/keyboard.ts'
+import { focusSearch } from '../stores/ui.ts'
 import type { TopicItem } from '../bindings'
 
 defineProps({ tabId: String, route: Object, pane: String, reload: Number })
-const q = ref('')
 
 const recent = computed(() => library.recent.slice(0, 8))
 const hotTopics = computed(() => topics.value.slice(0, 6))
 
 onMounted(() => loadTopics().catch(() => undefined))
 
-function search() {
-  if (q.value.trim()) openSearch(q.value.trim())
-}
 function goTopic(topic: TopicItem) {
   openSearch(topic.topicName)
 }
@@ -30,16 +26,11 @@ function goTopic(topic: TopicItem) {
       <div class="nt-mark"><Icon name="brandChat" :size="26" /></div>
       <h1>{{ BRAND.name }}</h1>
       <p class="nt-sub">{{ BRAND.slogan }}</p>
-      <div class="input nt-search">
+      <button class="input nt-search" type="button" @click="focusSearch">
         <Icon name="search" :size="18" />
-        <input
-          v-model="q"
-          placeholder="搜索帖子、贴吧，回车搜索"
-          spellcheck="false"
-          @keydown.enter="confirmKey($event, search)"
-        />
+        <span class="grow">搜索帖子、贴吧或粘贴贴吧链接</span>
         <span class="kbd">Ctrl K</span>
-      </div>
+      </button>
 
       <div v-if="recent.length" class="sec-head"><h2>常逛的吧</h2></div>
       <div v-if="recent.length" class="nt-forums">
@@ -99,6 +90,10 @@ h1 {
   margin-top: 4px;
 }
 .nt-search {
+  width: 100%;
+  text-align: left;
+  cursor: text;
+  color: var(--text-3);
   margin-top: 22px;
   height: 40px;
   border-radius: var(--radius-md);

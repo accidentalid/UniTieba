@@ -34,6 +34,7 @@ const CHANNELS = [
 
 const channel = computed(() => {
   const value = props.route.channel
+  if (!value && session.ready && !session.user) return 'hot'
   return value === 'following' || value === 'hot' ? value : 'recommended'
 })
 const channelModel = computed({
@@ -187,7 +188,7 @@ const styleOpts = [
         <div v-if="needLogin" class="empty feed-state">
           <Icon name="user" :size="30" />
           <b>{{ channel === 'following' ? '登录后查看你关注的用户的动态' : '登录后查看为你推荐的帖子' }}</b>
-          <span>登录后还可以回复、点赞、收藏和签到</span>
+          <span>登录后可点赞、收藏和签到，发帖与回复可在实验室开启</span>
           <div class="feed-actions">
             <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
             <button v-if="channel !== 'hot'" class="btn" type="button" @click="channelModel = 'hot'">先看看热门</button>

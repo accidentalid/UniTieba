@@ -11,6 +11,7 @@ import {
   recentForums,
   recordHistory,
   recordingOwner,
+  saveReadingProgress,
   searchHistory,
   touchForum
 } from '../src/stores/library.ts'
@@ -43,6 +44,28 @@ afterEach(() => {
 })
 
 describe('本地记录', () => {
+  it('续读按真实回复编号恢复，重复访问不丢失，清除、无痕和切号后不补记', () => {
+    session.ready = true
+    browse()
+    const guest = recordingOwner.value
+    saveReadingProgress(42, 1234, 78, guest)
+    browse()
+    session.ready = false
+    session.ready = true
+    expect(history.value[0]).toMatchObject({ tid: 42, postId: 1234, floor: 78 })
+    settings.incognito = true
+    saveReadingProgress(42, 2222, 79, guest)
+    expect(history.value[0]?.postId).toBe(1234)
+    settings.incognito = false
+    session.user = alice
+    browse()
+    saveReadingProgress(42, 2222, 79, guest)
+    expect(history.value[0]?.postId).toBeUndefined()
+    session.user = null
+    clearHistory()
+    saveReadingProgress(42, 2222, 79, guest)
+    expect(history.value).toEqual([])
+  })
   it('进入无痕后不改写已有列表，也不调整旧条目的顺序', () => {
     session.ready = true
     browse()

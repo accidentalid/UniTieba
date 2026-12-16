@@ -65,6 +65,12 @@ pub fn run() {
         eprintln!("导出 TypeScript 绑定失败: {err}");
     }
 
+    // 可在不创建 WebView、不读取用户数据的情况下生成 IPC 绑定。
+    #[cfg(debug_assertions)]
+    if std::env::args().nth(1).as_deref() == Some("--export-bindings") {
+        return;
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -150,7 +156,6 @@ pub fn run() {
                 Ok(None) => {}
                 Err(err) => log::warn!("读取凭据失败，保持游客态: {err}"),
             }
-            let has_creds = session.creds.is_some();
 
             app.manage(AppState {
                 client: ApiClient::new()?,
@@ -162,16 +167,7 @@ pub fn run() {
                 auth_sync: Mutex::new(()),
             });
 
-            // 有凭据时后台调用 login 校验登录态并填充 user / tbs，校验结束通过事件通知前端；
-            // 若前端在此之前查询 get_current_user，也会通过 auth_sync 等待这次校验完成。
-            if has_creds {
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    let state = handle.state::<AppState>();
-                    let _ = verify_stored_session(Some(&handle), &state).await;
-                });
-            }
-
+            // 前端确认使用声明后才会请求 get_current_user，由该命令恢复会话。
             Ok(())
         })
         .run(tauri::generate_context!())

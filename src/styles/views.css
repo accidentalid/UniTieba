@@ -462,7 +462,8 @@
   border-top: 1px solid var(--stroke);
   scroll-margin-top: 58px;
 }
-.floor.is-target {
+.floor.is-target,
+.sr.is-target {
   animation: floorFlash 1.6s var(--ease-out);
 }
 /* 主楼：并入帖子页头，不占头像列、不画分隔线（作者和时间在页头） */

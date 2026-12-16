@@ -8,6 +8,7 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	/**  拉取指定吧的主题帖列表（游客或当前登录账号）。 */
 	getThreads: (fname: string, page: number, pageSize: number, sort: ThreadSort, isGood: boolean, options?: InvokeOptions) => typedError<ThreadPage, ErrorPayload>(__TAURI_INVOKE("get_threads", { fname, page, pageSize, sort, isGood }, options)),
+	readTiebaLink: (options?: InvokeOptions) => typedError<string | null, ErrorPayload>(__TAURI_INVOKE("read_tieba_link", undefined, options)),
 	/**
 	 *  取帖子详情（楼层列表）。
 	 * 
@@ -1828,6 +1829,7 @@ async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; dat
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
     getThreads: (args: { fname: string; page: number; pageSize: number; sort: ThreadSort; isGood: boolean }) => ThreadPage | Promise<ThreadPage>,
+    readTiebaLink: () => string | null | Promise<string | null>,
     getPosts: (args: { tid: number; page: number; pageSize: number; sort: PostSort; onlyThreadAuthor: boolean; withComments: boolean; anchorPid: number | null }) => ThreadDetail | Promise<ThreadDetail>,
     getComments: (args: { tid: number; pid: number; page: number; isComment: boolean; sort: CommentSort }) => CommentPage | Promise<CommentPage>,
     getFid: (args: { fname: string }) => number | Promise<number>,
@@ -1927,6 +1929,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
     return __TAURI_MOCK_IPC((cmd, args) => {
         switch (cmd) {
             case "get_threads": return mockCommandHandler(mockHandlers.getThreads, "get_threads", args);
+            case "read_tieba_link": return mockCommandHandler(mockHandlers.readTiebaLink, "read_tieba_link", args);
             case "get_posts": return mockCommandHandler(mockHandlers.getPosts, "get_posts", args);
             case "get_comments": return mockCommandHandler(mockHandlers.getComments, "get_comments", args);
             case "get_fid": return mockCommandHandler(mockHandlers.getFid, "get_fid", args);

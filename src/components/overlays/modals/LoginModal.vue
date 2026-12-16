@@ -22,7 +22,7 @@ const method = ref<Method>('qr')
 const methods = [
   { value: 'qr', label: '扫码登录' },
   { value: 'browser', label: '浏览器登录' },
-  { value: 'bduss', label: 'BDUSS' }
+  { value: 'bduss', label: '高级导入' }
 ]
 const agreed = ref(false)
 const busy = ref(false)
@@ -47,7 +47,7 @@ function fail(err: unknown): void {
 
 /* ---------- 扫码登录 ---------- */
 const qrImage = ref('')
-const qrStage = ref<'loading' | 'waiting' | 'scanned' | 'expired'>('loading')
+const qrStage = ref<'loading' | 'waiting' | 'scanned' | 'expired' | 'error'>('loading')
 let pollTimer = 0
 let expireTimer = 0
 let pollIntervalMs = 2000
@@ -87,7 +87,11 @@ async function startQr(): Promise<void> {
     }, view.validSecs * 1000)
     await poll(run)
   } catch (err) {
-    if (run === qrRun) fail(err)
+    if (run === qrRun) {
+      stopQr()
+      qrStage.value = 'error'
+      fail(err)
+    }
   }
 }
 
@@ -107,7 +111,11 @@ async function poll(run: number): Promise<void> {
     qrStage.value = status
     pollTimer = window.setTimeout(() => void poll(run), pollIntervalMs)
   } catch (err) {
-    if (run === qrRun) fail(err)
+    if (run === qrRun) {
+      stopQr()
+      qrStage.value = 'error'
+      fail(err)
+    }
   }
 }
 
@@ -192,7 +200,11 @@ function stopAll(): void {
 watch(
   [method, agreed],
   ([current, ok]) => {
-    if (current === 'qr' && ok && !qrImage.value) void startQr()
+    if (current === 'qr' && ok) void startQr()
+    else if (qrImage.value || qrRun > 0) {
+      stopQr()
+      qrImage.value = ''
+    }
   },
   { immediate: true }
 )
@@ -215,7 +227,7 @@ onBeforeUnmount(() => {
       <span class="login-mark"><Icon name="brandChat" :size="18" /></span>
       <div class="grow">
         <b>登录百度账号</b>
-        <div class="login-sub">登录后即可回复、收藏、签到，并同步你关注的贴吧</div>
+        <div class="login-sub">登录后可以查看消息、收藏和关注的吧。发帖与回帖可在实验室开启。</div>
       </div>
     </div>
 
@@ -226,7 +238,11 @@ onBeforeUnmount(() => {
       <div class="qr-box" :class="{ 'is-scanned': qrStage === 'scanned' }">
         <img v-if="qrImage" class="qr" :src="qrImage" alt="登录二维码" />
         <span v-if="qrImage" class="qr-logo"><Icon name="brandChat" :size="14" /></span>
-        <div v-if="qrStage === 'loading'" class="qr-state"><span class="spinner"></span></div>
+        <div v-if="!agreed" class="qr-state">
+          <Icon name="qrCode" :size="28" /><span>同意下方百度协议后<br />显示登录二维码</span>
+        </div>
+        <div v-else-if="qrStage === 'error'" class="qr-state">登录未成功，请刷新二维码</div>
+        <div v-else-if="qrStage === 'loading'" class="qr-state"><span class="spinner"></span></div>
         <div v-else-if="qrStage === 'scanned'" class="qr-state qr-done">
           <Icon name="checkCircle" :size="30" /><span>扫描成功，请在手机上确认</span>
         </div>
@@ -236,7 +252,9 @@ onBeforeUnmount(() => {
       </div>
       <p class="login-tip"><Icon name="qrCode" :size="16" />打开百度 App，依次点「我的 → 扫一扫」</p>
       <div class="login-links">
-        <button type="button" class="link" @click="startQr">刷新二维码</button>
+        <button type="button" class="link" :disabled="!agreed || qrStage === 'loading'" @click="startQr">
+          刷新二维码
+        </button>
       </div>
     </div>
 
@@ -281,7 +299,7 @@ onBeforeUnmount(() => {
     <label class="login-agree">
       <input v-model="agreed" type="checkbox" />
       <span>
-        我已阅读并同意<a
+        我已阅读并同意百度的<a
           href="https://tieba.baidu.com/tb/eula.html"
           @click.prevent="openExternal('https://tieba.baidu.com/tb/eula.html')"
           >《用户协议》</a

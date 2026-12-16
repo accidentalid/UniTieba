@@ -8,6 +8,8 @@ import RichContent from '../../post/RichContent.vue'
 import LoadMore from '../../ui/LoadMore.vue'
 import CaptchaChallenge from '../../thread/CaptchaChallenge.vue'
 import EmoticonPicker from '../../thread/EmoticonPicker.vue'
+import { commentsMarkdown } from '../../../lib/markdown.ts'
+import { copyText } from '../../../lib/external'
 import { call, errorMessage } from '../../../lib/api'
 import {
   commands,
@@ -29,6 +31,7 @@ import { useReplyDraft } from '../../../stores/replyDrafts.ts'
 
 const props = defineProps({
   threadId: { type: Number, required: true },
+  threadTitle: { type: String, default: '' },
   /** 楼层 pid。 */
   postId: { type: Number, required: true },
   floor: { type: Number, default: 0 },
@@ -51,7 +54,12 @@ const forumName = ref('')
 const listEl = ref<HTMLElement | null>(null)
 const inContext = ref(!!props.context?.comments.some((c) => c.id === props.highlightId))
 
-const { items, loading, error, hasMore, loaded, loadMore, reload } = usePaged<CommentPage, Comment, number>({
+const { items, paused, retryEmpty, loading, error, hasMore, loaded, loadMore, reload } = usePaged<
+  CommentPage,
+  Comment,
+  number
+>({
+  manualOnEmpty: true,
   head: () => 1,
   fetch: async (page) => {
     const data =
@@ -86,6 +94,13 @@ const chain = computed(() => {
 const shown = computed(() =>
   chain.value ? items.value.filter((c) => chain.value?.has(c.id) || c.id === props.highlightId) : items.value
 )
+
+async function copyMarkdown() {
+  const ok = await copyText(
+    commentsMarkdown(props.threadId, props.postId, props.floor, props.excerpt, shown.value, props.threadTitle)
+  )
+  toast(ok ? '已复制当前楼中楼的 Markdown' : '复制失败', { icon: ok ? 'copy' : 'info' })
+}
 
 function name(comment: Comment): string {
   return comment.author.nickName || comment.author.userName
@@ -235,6 +250,15 @@ async function onCaptcha(code: string) {
   <div class="modal-body">
     <div class="sr-floor">
       <span class="muted">#{{ floor }} · 楼中楼</span>
+      <button
+        v-if="shown.length"
+        type="button"
+        class="btn btn-ghost btn-xs"
+        title="复制当前显示的楼中楼"
+        @click="copyMarkdown"
+      >
+        <Icon name="copy" :size="14" />复制 Markdown
+      </button>
       <div class="sr-quote">{{ excerpt }}</div>
     </div>
     <div v-if="chain" class="sr-note"><Icon name="spark" :size="14" />已聚焦这条对话叙事线（高亮为互相回复的部分）</div>
@@ -289,7 +313,11 @@ async function onCaptcha(code: string) {
         </div>
       </div>
 
-      <LoadMore v-if="shown.length && !inContext" :state="state" @more="loadMore" @retry="loadMore">
+      <div v-if="paused" class="sr-state">
+        本页没有新回复 <button class="btn btn-sm" type="button" @click="retryEmpty">重试本页</button
+        ><button class="btn btn-sm" type="button" @click="loadMore">继续加载下一页</button>
+      </div>
+      <LoadMore v-else-if="shown.length && !inContext" :state="state" @more="loadMore" @retry="loadMore">
         <template #error>{{ error }}</template>
       </LoadMore>
       <div v-else-if="state === 'loading'" class="sr-state"><span class="spinner"></span>加载中…</div>
@@ -394,9 +422,7 @@ async function onCaptcha(code: string) {
 .sr.is-chain {
   background: var(--accent-soft);
 }
-.sr.is-target {
-  box-shadow: inset 0 0 0 1px var(--accent-border);
-}
+
 .sr-head {
   display: flex;
   align-items: center;

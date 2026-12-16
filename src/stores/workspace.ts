@@ -32,7 +32,7 @@ const RATIO_KEY = 'tieba-desktop-proto.splitRatio'
 let seq = 1
 
 export type Pane = 'left' | 'right'
-export type ViewName = 'home' | 'newtab' | 'forums' | 'bar' | 'thread' | 'search' | 'profile' | 'settings'
+export type ViewName = 'home' | 'newtab' | 'forums' | 'bar' | 'thread' | 'search' | 'reading' | 'profile' | 'settings'
 
 /** 标签页历史里的一条路由。 */
 export interface Route {
@@ -126,6 +126,8 @@ export function tabTitle(tab: Tab): string {
       return threadTitle(r.threadId ?? 0)
     case 'search':
       return r.q ? `“${r.q}”` : '搜索'
+    case 'reading':
+      return '阅读中心'
     case 'profile':
       return r.userId ? userName(r.userId) : '我的'
     case 'settings':
@@ -148,6 +150,7 @@ export function tabIcon(tab: Tab): { kind: 'forum'; avatar: string } | { kind: '
     newtab: 'newTab',
     forums: 'navForums',
     search: 'search',
+    reading: 'book',
     profile: 'navProfile',
     settings: 'navSettings'
   }
@@ -191,7 +194,7 @@ export const ws = reactive<Workspace>({
     {
       id: 'home',
       pane: 'left',
-      history: [{ view: 'home', channel: 'recommended' }],
+      history: [{ view: 'home' }],
       index: 0,
       active: true,
       openerId: null,
@@ -384,7 +387,7 @@ export function navigate(
   if (!tab) tab = createTab(pane, route, { activate: false })
   if (routeKey(current(tab)) === routeKey(route)) {
     // 关闭楼中楼后再点同一通知，重新定位但不增加后退记录。
-    if (route.commentId) tab.history[tab.index] = route
+    if (route.commentId || route.postId) tab.history[tab.index] = route
     if (activate) activateTab(tab.id, { focus })
     return tab
   }

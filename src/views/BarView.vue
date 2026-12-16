@@ -27,7 +27,7 @@ import {
   touchForum
 } from '../stores/library'
 import { session } from '../stores/session'
-import type { Pane, Route } from '../stores/workspace.ts'
+import { activeRoute, otherPane, ws, openThreadCard, threadClick, type Pane, type Route } from '../stores/workspace.ts'
 import { openCtx, openModal, toast } from '../stores/ui'
 import { isThreadBlocked, settings } from '../stores/settings.ts'
 
@@ -102,7 +102,14 @@ const {
 
 // 第 1 页里带置顶标志的帖子单独排在最前面；同时套用本地屏蔽关键词
 const visible = computed(() => items.value.filter((card) => !isThreadBlocked(card.title, card.summary)))
+const pinsOpen = ref(false)
 const pinned = computed(() => visible.value.filter((card) => card.isTop))
+const rules = computed(() => pinned.value.find((card) => /吧规|版规/.test(card.title)))
+const readingId = computed(() => {
+  if (!ws.split || !props.pane) return
+  const route = activeRoute(otherPane(props.pane))
+  return route?.view === 'thread' ? route.threadId : undefined
+})
 const rest = computed(() => visible.value.filter((card) => !card.isTop))
 
 let run = 0
@@ -256,12 +263,28 @@ function createThread() {
             </div>
           </div>
 
-          <div v-if="pinned.length" class="pinned">
+          <div v-if="pinned.length > 1" class="pin-tools">
+            <button type="button" class="btn btn-sm btn-ghost" :aria-expanded="pinsOpen" @click="pinsOpen = !pinsOpen">
+              <Icon name="pinFilled" :size="14" />置顶 {{ pinned.length
+              }}<Icon :name="pinsOpen ? 'chevronUp' : 'chevronDown'" :size="14" />
+            </button>
+            <button
+              v-if="rules && !pinsOpen"
+              type="button"
+              class="rule-link"
+              :title="rules.title"
+              @click="openThreadCard(rules, threadClick($event))"
+            >
+              {{ rules.title }}
+            </button>
+          </div>
+          <div v-if="pinned.length === 1 || (pinned.length && pinsOpen)" class="pinned">
             <ThreadCard
               v-for="card in pinned"
               :key="card.id"
               :card="card"
-              layout="divider"
+              :class="{ 'reading-now': card.id === readingId }"
+              :layout="settings.feedStyle"
               :show-forum="false"
               pinned
             />
@@ -277,6 +300,7 @@ function createThread() {
             v-for="card in rest"
             :key="card.id"
             :card="card"
+            :class="{ 'reading-now': card.id === readingId }"
             :layout="settings.feedStyle"
             :show-forum="false"
           />
@@ -362,6 +386,23 @@ function createThread() {
 .bar-tools > .seg {
   max-width: 100%;
   overflow-x: auto;
+}
+.pin-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rule-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+}
+.reading-now {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .pinned {
   margin-bottom: 4px;

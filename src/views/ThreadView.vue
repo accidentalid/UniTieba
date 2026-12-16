@@ -35,6 +35,7 @@ import {
   type ThreadMeta
 } from '../bindings'
 import { avatarUrl, formatCount, formatTime } from '../lib/format'
+import { threadMarkdown } from '../lib/markdown.ts'
 import { copyText, openExternal, threadUrl } from '../lib/external'
 import type { FloorNavForum, FloorNavItem, SubReplyOptions } from '../lib/models'
 import { usePaged } from '../composables/usePaged'
@@ -42,6 +43,7 @@ import {
   forumOf,
   levelOf,
   recordHistory,
+  saveReadingProgress,
   recordingOwner,
   rememberForum,
   rememberThread,
@@ -144,6 +146,8 @@ function adopt(detail: ThreadDetail): void {
 
 const {
   items: posts,
+  paused,
+  retryEmpty,
   loading,
   error,
   hasMore,
@@ -151,6 +155,7 @@ const {
   loadMore,
   reload: reloadList
 } = usePaged<ThreadDetail, Post, number>({
+  manualOnEmpty: true,
   head: () => headPage,
   fetch: async (page) => {
     const detail = await fetchPosts(page)
@@ -211,24 +216,26 @@ const headerSub = computed(() => {
  * 所以先拉一次第 1 页；站内链接带了页码 / 楼层时直接落在那一页；
  * 带了某一层（通知、搜索命中、回复列表）时先问出它在第几页。
  */
-async function reset(position = false): Promise<void> {
+async function reset(position = false, fromFirst = false): Promise<void> {
   const version = ++resetVersion
   pendingArrival = null
   locationError.value = ''
-  let page = props.route.page ?? (props.route.floor ? Math.max(1, Math.ceil(props.route.floor / PAGE_SIZE)) : 1)
+  let page = fromFirst
+    ? 1
+    : (props.route.page ?? (props.route.floor ? Math.max(1, Math.ceil(props.route.floor / PAGE_SIZE)) : 1))
   let hit: Arrival | null = null
   if (position && (props.route.commentId || props.route.postId)) {
     try {
       hit = await resolveArrival()
       if (version !== resetVersion) return
-      if (hit && !props.route.page) page = await locate(hit.postId)
+      if (hit) page = await locate(hit.postId)
     } catch (err) {
       if (version !== resetVersion) return
       hit = null
       locationError.value =
         err instanceof ApiError && err.code === 29 ? '这条回复所在的楼层已不存在' : `无法定位回复：${errorMessage(err)}`
     }
-  } else if (reverse.value && props.route.page === undefined && !props.route.floor) {
+  } else if (!fromFirst && reverse.value && props.route.page === undefined && !props.route.floor) {
     try {
       page = (await fetchPosts(1)).page.totalPage
     } catch {
@@ -266,6 +273,10 @@ async function loadAbove(): Promise<void> {
   }
 }
 
+function fromStart() {
+  toTop()
+  void reset(false, true)
+}
 const state = computed(() => {
   if (loading.value || !loaded.value) return 'loading'
   if (error.value) return 'error'
@@ -311,6 +322,19 @@ function jumpToTarget(): void {
 const geo = reactive({ tops: {} as Record<string, number>, contentH: 0, viewH: 0 })
 let scroller: HTMLElement | null = null
 let spyTimer = 0
+let progressTimer = 0
+
+function savePosition() {
+  if (!progressTimer) return
+  clearTimeout(progressTimer)
+  progressTimer = 0
+  saveReadingProgress(tid.value, Number(currentKey.value), currentFloor.value, visitOwner)
+}
+function scheduleProgress() {
+  if (!visitOwner || visitOwner !== recordingOwner.value) return
+  clearTimeout(progressTimer)
+  progressTimer = window.setTimeout(savePosition, 320)
+}
 let scrollRevealTimer = 0
 let lastScrollTop = 0
 let sizeObserver: ResizeObserver | null = null
@@ -348,6 +372,8 @@ function runSpy(): void {
   }
   // above the first floor (thread header in view) the first floor counts as current
   cur ||= els[0]
+  if (scroller.scrollTop > 0 && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 3)
+    cur = els[els.length - 1]
   if (cur) {
     currentKey.value = cur.id.slice(6)
     if (cur.dataset.floor) currentFloor.value = Number(cur.dataset.floor)
@@ -377,6 +403,7 @@ function onScroll(): void {
       scrolling.value = false
     }
   }
+  scheduleProgress()
   if (spyTimer) return
   spyTimer = window.setTimeout(() => {
     spyTimer = 0
@@ -391,6 +418,7 @@ function startTracking(): void {
   if (!scroller) return
   lastScrollTop = scroller.scrollTop
   updateScrollBottom()
+  window.addEventListener('pagehide', savePosition)
   scroller.addEventListener('scroll', onScroll, { passive: true })
   // images / fonts / resizing change the layout → re-measure
   sizeObserver = new ResizeObserver(measure)
@@ -401,6 +429,8 @@ function startTracking(): void {
   if (pendingArrival) jumpToTarget()
 }
 function stopTracking(): void {
+  savePosition()
+  window.removeEventListener('pagehide', savePosition)
   scroller?.removeEventListener('scroll', onScroll)
   scroller = null
   sizeObserver?.disconnect()
@@ -432,7 +462,7 @@ watch(posts, () =>
 watch(
   () => props.route,
   (route) => {
-    if (route.commentId) void reset(true)
+    if (route.commentId || route.postId) void reset(true)
   }
 )
 watch(
@@ -553,6 +583,11 @@ async function toggleFavorite(): Promise<void> {
   }
 }
 
+async function copyMarkdown() {
+  if (!meta.value || !forum.value) return
+  const ok = await copyText(threadMarkdown(tid.value, meta.value.title, forum.value.name, posts.value))
+  toast(ok ? '已复制为 Markdown（已加载楼层）' : '复制失败', { icon: ok ? 'copy' : 'info' })
+}
 async function share(): Promise<void> {
   toast((await copyText(threadUrl(tid.value))) ? '链接已复制' : '复制失败', { icon: 'copy' })
 }
@@ -560,6 +595,7 @@ async function share(): Promise<void> {
 function openSubs(post: Post, options: SubReplyOptions, context?: CommentPage): void {
   openModal('subReply', {
     threadId: tid.value,
+    threadTitle: meta.value?.title,
     postId: post.id,
     floor: post.floor,
     excerpt: post.text,
@@ -619,6 +655,7 @@ async function onSent(postId: number): Promise<void> {
           <div v-if="locationError" class="th-prev">
             <span>{{ locationError }}</span>
             <button class="btn btn-ghost btn-sm" type="button" @click="reset(true)">重新定位</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click="fromStart">从头看</button>
           </div>
           <ForumBadge
             v-if="forumBadge"
@@ -651,6 +688,15 @@ async function onSent(postId: number): Promise<void> {
               @click="toggleFavorite"
             >
               <Icon :name="favorited ? 'favoriteFilled' : 'favorite'" :size="18" />
+            </button>
+            <button
+              class="icon-btn"
+              type="button"
+              title="复制已加载楼层为 Markdown"
+              :disabled="!posts.length"
+              @click="copyMarkdown"
+            >
+              <Icon name="copy" :size="18" />
             </button>
             <button class="icon-btn" type="button" title="复制帖子链接" @click="share">
               <Icon name="link" :size="18" />
@@ -725,7 +771,11 @@ async function onSent(postId: number): Promise<void> {
             @report="reportPost(post)"
           />
 
-          <LoadMore v-if="listShown" :state="state" @more="loadMore" @retry="loadMore">
+          <div v-if="paused" class="th-prev">
+            <span>本页没有新楼层</span><button class="btn btn-sm" type="button" @click="retryEmpty">重试本页</button
+            ><button class="btn btn-sm" type="button" @click="loadMore">继续加载下一页</button>
+          </div>
+          <LoadMore v-else-if="listShown" :state="state" @more="loadMore" @retry="loadMore">
             <template #error>{{ error }}</template>
           </LoadMore>
           <div v-else-if="state === 'loading'" class="empty th-state"><span class="spinner"></span>加载中…</div>

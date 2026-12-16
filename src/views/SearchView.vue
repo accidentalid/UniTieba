@@ -22,7 +22,8 @@ import { avatarUrl, formatCount } from '../lib/format'
 import { usePaged } from '../composables/usePaged'
 import { pushSearchHistory, rememberForum, searchHistory } from '../stores/library'
 import { loadTopics, topics } from '../stores/explore'
-import { navigate, openUser, type Pane, type Route } from '../stores/workspace.ts'
+import { tiebaLinkFromText } from '../lib/external'
+import { navigate, openThread, openUser, type Pane, type Route } from '../stores/workspace.ts'
 import { isThreadBlocked, settings } from '../stores/settings.ts'
 
 type Cat = 'all' | 'thread' | 'forum' | 'user'
@@ -72,6 +73,13 @@ onMounted(() => loadTopics().catch(() => undefined))
 function submit() {
   const s = q.value.trim()
   if (!s) return
+  const link = tiebaLinkFromText(s)
+  if (link) {
+    q.value = kw.value
+    if (link.view === 'thread') openThread(link.threadId, link)
+    else navigate(link, { tabId: props.tabId })
+    return
+  }
   pushSearchHistory(s)
   navigate({ view: 'search', q: s, cat: 'all' }, { tabId: props.tabId })
 }

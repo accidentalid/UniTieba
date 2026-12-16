@@ -10,7 +10,7 @@ const groups: Array<{ title: string; rows: Array<[string, string, string]> }> = 
       ['Ctrl', '1 … 8', '切换到同侧第 N 个标签页'],
       ['Ctrl', 'Tab', '在同侧标签页间循环'],
       ['Alt', '← / →', '后退 / 前进（当前窗格）'],
-      ['Ctrl', 'K', '聚焦搜索框']
+      ['Ctrl', 'K', '打开搜索浮窗']
     ]
   },
   {

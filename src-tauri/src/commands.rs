@@ -14,6 +14,7 @@
 //! 跑一次调试版应用重新生成 `src/bindings.ts`。
 
 mod auth;
+mod clipboard;
 mod diagnostics;
 mod discovery;
 mod feeds;
@@ -46,6 +47,7 @@ pub fn builder() -> Builder<tauri::Wry> {
         .disable_serde_phases()
         .commands(collect_commands![
             get_threads,
+            clipboard::read_tieba_link,
             thread_detail::get_posts,
             thread_detail::get_comments,
             discovery::get_fid,

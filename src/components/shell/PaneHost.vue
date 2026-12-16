@@ -14,7 +14,7 @@ import {
   type Pane,
   type Route
 } from '../../stores/workspace.ts'
-import { VIEWS } from '../../views/index.js'
+import { VIEWS } from '../../views/index.ts'
 
 const props = defineProps<{ pane: Pane }>()
 const scroller = ref<HTMLElement | null>(null)

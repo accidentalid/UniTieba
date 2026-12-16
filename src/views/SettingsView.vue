@@ -482,6 +482,15 @@ async function onExportBundle(): Promise<void> {
               <SegmentedControl v-model="settings.threadOpenMode" :options="threadOpenOpts" aria-label="帖子打开方式" />
             </div>
             <div class="set-row">
+              <div class="grow">
+                <b>搜索时识别剪贴板链接</b
+                ><small
+                  >主动打开搜索时读取一次文本，用贴吧链接中的帖子编号、回复编号或页码查询预览。关闭后仍可手动粘贴。</small
+                >
+              </div>
+              <ToggleSwitch v-model="settings.clipboardLinks" />
+            </div>
+            <div class="set-row">
               <div class="grow"><b>无痕模式</b><small>不记录浏览的帖子、吧和搜索词，保留已有历史</small></div>
               <ToggleSwitch v-model="settings.incognito" />
             </div>

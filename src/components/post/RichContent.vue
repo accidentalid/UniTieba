@@ -45,7 +45,12 @@ function openLink(item: Link, event: MouseEvent): void {
     return
   }
   if (route.view === 'thread') {
-    openThread(route.threadId, { ...threadClick(event), page: route.page, postId: route.postId })
+    openThread(route.threadId, {
+      ...threadClick(event),
+      page: route.page,
+      postId: route.postId,
+      commentId: route.commentId
+    })
   } else if (event.ctrlKey || event.metaKey) createTab(ws.focused, route)
   else navigate(route)
 }

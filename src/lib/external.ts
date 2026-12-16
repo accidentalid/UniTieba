@@ -50,26 +50,64 @@ export function threadUrl(tid: number): string {
 }
 
 export type TiebaLink =
-  { view: 'thread'; threadId: number; page?: number; postId?: number } | { view: 'bar'; forumName: string }
+  | { view: 'thread'; threadId: number; page?: number; postId?: number; commentId?: number }
+  | { view: 'bar'; forumName: string }
 
-const THREAD_LINK = /tieba\.baidu\.com\/p\/(\d+)(\?[^#]*)?/i
-const FORUM_LINK = /tieba\.baidu\.com\/f\?(?:[^#]*&)?kw=([^&#]+)/i
+// 与 commands/clipboard.rs 的原生筛选保持一致。只从明确支持的贴吧地址取路由参数。
+const tiebaHosts = new Set([
+  'tieba.baidu.com',
+  'www.tieba.baidu.com',
+  'm.tieba.baidu.com',
+  'c.tieba.baidu.com',
+  'static.tieba.baidu.com',
+  'tieba.baidu.cn',
+  'tieba.com'
+])
+function positiveId(value: string | null | undefined): number | undefined {
+  if (!value || !/^\d+$/.test(value)) return
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
 
-/** 贴吧站内链接 → 应用内路由；不是站内链接返回 null。 */
 export function tiebaLinkRoute(rawUrl: string): TiebaLink | null {
-  const thread = rawUrl.match(THREAD_LINK)
-  if (thread?.[1]) {
-    const params = new URLSearchParams(thread[2] ?? '')
-    const page = Number(params.get('pn'))
-    const postId = Number(params.get('pid'))
+  const url = parseExternal(rawUrl)
+  if (
+    !url ||
+    !['https:', 'http:'].includes(url.protocol) ||
+    !tiebaHosts.has(url.hostname) ||
+    url.username ||
+    url.password ||
+    url.port
+  )
+    return null
+  const path = url.pathname.replace(/\/+$/, '')
+  const thread = /^\/p\/(\d+)$/.exec(path)
+  if (!thread && !['/f', '/mo/q', '/mo/q/m', '/mo/q/m/post'].includes(path)) return null
+  const params = url.searchParams
+  const threadId = positiveId(thread ? thread[1] : (params.get('kz') ?? params.get('tid')))
+  if (threadId) {
+    const page = positiveId(params.get('pn'))
+    const commentId = positiveId(params.get('spid')) ?? positiveId(params.get('cid'))
+    const postId = positiveId(params.get('pid')) ?? positiveId(url.hash.slice(1))
     return {
       view: 'thread',
-      threadId: Number(thread[1]),
-      ...(page >= 2 ? { page } : {}),
-      ...(postId >= 1 ? { postId } : {})
+      threadId,
+      ...(page && page >= 2 && page <= 2147483647 ? { page } : {}),
+      ...(commentId ? { commentId } : postId ? { postId } : {})
     }
   }
-  const forum = rawUrl.match(FORUM_LINK)
-  if (forum?.[1]) return { view: 'bar', forumName: decodeURIComponent(forum[1].replace(/\+/g, ' ')) }
+  const forumName = (params.get('kw') ?? params.get('word'))?.trim()
+  return !thread && forumName && forumName.length <= 100 && !forumName.includes('\uFFFD')
+    ? { view: 'bar', forumName }
+    : null
+}
+
+/** 分享文本可以在网址前后夹带帖子名、括号和标点。 */
+export function tiebaLinkFromText(text: string): TiebaLink | null {
+  if (text.length > 8192) return null
+  for (const [url] of text.matchAll(/https?:\/\/[^\s】），。！？、”》」>"]+/gi)) {
+    const link = tiebaLinkRoute(url.replace(/[)\],.!]+$/, ''))
+    if (link) return link
+  }
   return null
 }

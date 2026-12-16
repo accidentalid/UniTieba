@@ -1,16 +1,16 @@
 <script setup lang="ts">
 /* 通知浮层：回复我的 / @我的 / 收到的赞。三类各自分页，切到哪类才拉哪类。
    接口不下发已读状态，所以没有未读标记。 */
-import { computed, ref, watch } from 'vue'
+import { computed, onActivated, ref, watch } from 'vue'
+import Avatar from '../ui/Avatar.vue'
 import Icon from '../ui/Icon.vue'
 import SegmentedControl from '../ui/SegmentedControl.vue'
 import { call } from '../../lib/api'
 import { commands, type AgreeItem, type AtItem, type ReplyItem } from '../../bindings'
 import { avatarUrl, timeAgo } from '../../lib/format'
 import { usePaged } from '../../composables/usePaged'
-import { openThread, navTo, threadClick } from '../../stores/workspace.ts'
-import { closePopover, openModal } from '../../stores/ui'
-import { session } from '../../stores/session'
+import { openThread, threadClick } from '../../stores/workspace.ts'
+import { closePopover } from '../../stores/ui'
 import { rememberThread } from '../../stores/library'
 
 type Cat = 'replies' | 'mentions' | 'likes'
@@ -121,6 +121,16 @@ const likes = usePaged<Rows, Row, number>({
 const lists = { replies, mentions, likes }
 
 const cat = ref<Cat>('replies')
+const listEl = ref<HTMLElement | null>(null)
+const offsets: Record<Cat, number> = { replies: 0, mentions: 0, likes: 0 }
+function rememberOffset() {
+  if (listEl.value) offsets[cat.value] = listEl.value.scrollTop
+}
+function restoreOffset() {
+  if (listEl.value) listEl.value.scrollTop = offsets[cat.value]
+}
+onActivated(restoreOffset)
+watch(cat, restoreOffset, { flush: 'post' })
 const cats = [
   { value: 'replies', label: '回复' },
   { value: 'mentions', label: '@我' },
@@ -157,26 +167,25 @@ function open(row: Row, event: MouseEvent): void {
     commentId: row.commentId || undefined
   })
 }
-
-function goProfile() {
-  closePopover()
-  navTo('profile')
-}
-function openAccount() {
-  openModal('account')
-  closePopover()
-}
 </script>
 
 <template>
-  <div class="popover notif-pop" style="width: 380px">
+  <div class="popover notif-pop" data-popover-root role="dialog" aria-label="消息">
     <div class="pop-head">
-      <span>通知</span>
+      <span>消息</span>
+      <button type="button" class="btn btn-xs btn-ghost" :disabled="active.loading" @click="lists[cat].reload()">
+        <Icon name="refresh" :size="14" />刷新
+      </button>
     </div>
     <div style="padding: 2px 6px 6px">
       <SegmentedControl v-model="cat" :options="cats" style="width: 100%" />
     </div>
-    <div class="scroll" style="max-height: 420px; padding: 2px">
+    <div
+      ref="listEl"
+      class="scroll"
+      style="max-height: min(420px, calc(100vh - 220px)); padding: 2px"
+      @scroll="rememberOffset"
+    >
       <button
         v-for="row in active.rows"
         :key="row.key"
@@ -185,7 +194,7 @@ function openAccount() {
         @click="open(row, $event)"
         @auxclick.middle.prevent="open(row, $event)"
       >
-        <img class="avatar" :src="row.avatar" alt="" style="width: 36px; height: 36px" />
+        <Avatar :src="row.avatar" :name="row.author" :size="36" :radius="18" />
         <span class="notif-body">
           <span class="notif-top"
             ><b>{{ row.author }}</b
@@ -212,21 +221,17 @@ function openAccount() {
         加载更多
       </button>
     </div>
-    <div class="pop-actions">
-      <button class="btn btn-sm" type="button" @click="goProfile"><Icon name="navProfile" :size="16" />个人中心</button>
-      <button class="btn btn-sm" type="button" @click="openAccount"><Icon name="user" :size="16" />账号</button>
-      <span class="spacer" />
-      <img
-        v-if="session.user"
-        :src="avatarUrl(session.user.portrait)"
-        alt=""
-        style="width: 24px; height: 24px; border-radius: 50%"
-      />
-    </div>
   </div>
 </template>
 
 <style scoped>
+.notif-pop {
+  position: fixed;
+  top: calc(var(--titlebar-h) + 82px);
+  left: calc(var(--rail-cur) + 4px);
+  right: auto;
+  width: min(380px, calc(100vw - var(--rail-cur) - 16px));
+}
 .notif-pop :deep(.seg) {
   display: flex;
   width: 100%;
