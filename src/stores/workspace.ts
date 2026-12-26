@@ -29,8 +29,7 @@ import {
 import type { ThreadCard } from '../lib/models'
 
 const RATIO_KEY = 'tieba-desktop-proto.splitRatio'
-export const MAX_THREAD_TABS = 15
-const SCROLL_LIMIT = 300
+export const MAX_THREAD_TABS = 20
 let seq = 1
 
 export type Pane = 'left' | 'right'
@@ -164,11 +163,10 @@ const scrollMemo = new Map<string, number>()
 const memoKey = (tabId: string, r: Route): string => `${tabId}|${routeKey(r)}`
 export function saveScroll(tabId: string, r: Route, top: number): void {
   const key = memoKey(tabId, r)
-  scrollMemo.delete(key)
   // PaneHost 在 closeTab 之后才收到切换通知，不能把刚清除的记录再写回来。
-  if (top <= 0 || !ws.tabs.some((t) => t.id === tabId && t.history.includes(r))) return
-  scrollMemo.set(key, top)
-  if (scrollMemo.size > SCROLL_LIMIT) scrollMemo.delete(scrollMemo.keys().next().value!)
+  if (!ws.tabs.some((t) => t.id === tabId && t.history.includes(r))) return
+  if (top > 0) scrollMemo.set(key, top)
+  else scrollMemo.delete(key)
 }
 export function loadScroll(tabId: string, r: Route): number {
   return scrollMemo.get(memoKey(tabId, r)) || 0
