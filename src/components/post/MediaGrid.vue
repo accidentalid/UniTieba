@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, watch, inject } from 'vue'
+/* 正文按图片比例排版，参考 Oolong 的 PostBody.kt / PostImage。 */
+import { computed, reactive, inject } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { openCtx, openModal } from '../../stores/ui.ts'
 import { galleryKey } from '../../lib/gallery.ts'
@@ -12,6 +13,8 @@ const props = withDefaults(
     images?: string[]
     /** 高清/原图预览列表（与 images 按下标对应）；缺省时退回 images。 */
     fullImages?: string[]
+    /** 正文的图片尺寸按下标对应，先预留版面，图片加载后再以真实比例为准。 */
+    dimensions?: { width: number; height: number }[]
     compact?: boolean
     /** 列表卡片模式：使用固定大小的清晰缩略图框裁剪展示，超长图仅露出一截并在点开看图器后展开原图。 */
     fixedThumb?: boolean
@@ -25,19 +28,28 @@ const props = withDefaults(
   }
 )
 
-const longFlags = reactive<Record<number, boolean>>({})
-watch(
-  () => props.images,
-  () => {
-    for (const key of Object.keys(longFlags)) delete longFlags[Number(key)]
-  }
-)
+const portraitRatio = 1.5
+const foldRatio = 4
+const loadedRatios = reactive(new Map<string, number>())
+const expanded = reactive(new Map<number, string>())
 
 const single = computed(() => settings.imageGridMode === 'list' && !props.compact)
 const shown = computed(() => {
-  if (props.compact) return props.images.slice(0, 1)
-  if (single.value) return props.images.slice(0, 9)
-  return props.images.slice(0, 3)
+  const reading = !!props.dimensions && !props.compact
+  // 正文的第 4 张及后续图片也可能是长截图。数量上限只用于列表预览。
+  const images = reading ? props.images : props.images.slice(0, props.compact ? 1 : single.value ? 9 : 3)
+  const ownRow = single.value || props.images.length === 1
+  return images.map((src, i) => {
+    const size = props.dimensions?.[i]
+    const ratio = loadedRatios.get(src) ?? (size && size.width > 0 && size.height > 0 ? size.height / size.width : 0)
+    return {
+      src,
+      ratio,
+      inline: reading && (ownRow || ratio >= portraitRatio),
+      folded: reading && ratio > foldRatio && expanded.get(i) !== src,
+      longThumb: props.fixedThumb && !props.compact && ownRow && ratio >= portraitRatio
+    }
+  })
 })
 const resolvedFull = computed(() =>
   props.images.map((thumb, idx) => props.fullImages[idx] || thumb).filter((url): url is string => Boolean(url))
@@ -47,15 +59,12 @@ function fullAt(i: number): string {
   return props.fullImages[i] || props.images[i] || ''
 }
 
-function isLong(i: number): boolean {
-  return Boolean(props.fixedThumb && !props.compact && (shown.value.length === 1 || single.value) && longFlags[i])
-}
-
-function onImgLoad(i: number, event: Event): void {
-  if (!props.fixedThumb || props.compact) return
+function onImgLoad(src: string, event: Event): void {
+  if (props.compact) return
   const img = event.target
-  if (!(img instanceof HTMLImageElement) || !img.naturalWidth) return
-  longFlags[i] = img.naturalHeight / img.naturalWidth >= 1.5
+  if (img instanceof HTMLImageElement && img.naturalWidth && img.naturalHeight) {
+    loadedRatios.set(src, img.naturalHeight / img.naturalWidth)
+  }
 }
 
 const getGallery = inject(galleryKey, null)
@@ -88,33 +97,42 @@ function imageMenu(e: MouseEvent, i: number) {
     }"
   >
     <div
-      v-for="(src, i) in shown"
-      :key="i"
-      class="mgrid-item"
-      :class="{ compact, 'is-long': isLong(i) }"
-      role="button"
-      :aria-label="'查看第 ' + (offset + i + 1) + ' 张图片'"
-      tabindex="0"
-      @contextmenu="imageMenu($event, i)"
-      @click.stop="open(i)"
-      @keydown.enter.stop="open(i)"
+      v-for="({ src, ratio, inline, folded, longThumb }, i) in shown"
+      :key="i + ':' + src"
+      class="mgrid-cell"
+      :class="{ 'is-inline': inline, 'is-folded': folded }"
     >
-      <img
-        :src="src"
-        :data-preview="fullAt(i)"
-        :data-full-src="fullAt(i)"
-        alt=""
-        loading="lazy"
-        draggable="false"
-        @load="onImgLoad(i, $event)"
-      />
-      <div v-if="compact && images.length > 1" class="mgrid-badge">
-        <Icon name="imageMultiple" :size="12" />{{ images.length }}
+      <div
+        class="mgrid-item"
+        :class="{ compact, 'is-long': longThumb }"
+        role="button"
+        :aria-label="'查看第 ' + (offset + i + 1) + ' 张图片'"
+        tabindex="0"
+        @contextmenu="imageMenu($event, i)"
+        @click.stop="open(i)"
+        @keydown.enter.stop="open(i)"
+      >
+        <img
+          :src="src"
+          :data-preview="fullAt(i)"
+          :data-full-src="fullAt(i)"
+          alt=""
+          loading="lazy"
+          draggable="false"
+          :style="inline && ratio ? { aspectRatio: 'auto 1 / ' + ratio } : undefined"
+          @load="onImgLoad(src, $event)"
+        />
+        <div v-if="compact && images.length > 1" class="mgrid-badge">
+          <Icon name="imageMultiple" :size="12" />{{ images.length }}
+        </div>
+        <div v-else-if="!compact && !single && i === 2 && images.length > shown.length" class="mgrid-more">
+          +{{ images.length - 3 }}
+        </div>
+        <div v-else-if="longThumb" class="mgrid-tag">长图</div>
       </div>
-      <div v-else-if="!compact && !single && i === 2 && images.length > 3" class="mgrid-more">
-        +{{ images.length - 3 }}
-      </div>
-      <div v-else-if="isLong(i)" class="mgrid-tag">长图</div>
+      <button v-if="folded" type="button" class="mgrid-expand" @click.stop="expanded.set(i, src)">
+        展开长图 <Icon name="chevronDown" :size="14" />
+      </button>
     </div>
   </div>
 </template>

@@ -4,9 +4,10 @@
 
 # UniTieba
 
-Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 + TypeScript** 构建，遵循 **Fluent Design 2** 桌面交互风格。
+第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 + TypeScript** 构建，遵循 **Fluent Design 2** 桌面交互风格。
 
-![Platform](<https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-0078D4?style=flat-square>)
+![Windows](<https://img.shields.io/badge/Windows-10%2F11%20(x64)-0078D4?style=flat-square>)
+![macOS and Linux Beta](https://img.shields.io/badge/macOS%20%26%20Linux-Beta-805AD5?style=flat-square)
 ![Tech](https://img.shields.io/badge/Built%20With-Tauri%202%20%2B%20Vue%203%20%2B%20Rust-F74C00?style=flat-square)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 [![Release](https://img.shields.io/github/v/release/accidentalid/UniTieba?style=flat-square)](https://github.com/accidentalid/UniTieba/releases/latest)
@@ -14,7 +15,7 @@ Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 +
 </div>
 
 > [!NOTE]
-> [下载 Windows 正式版](https://github.com/accidentalid/UniTieba/releases/latest) · [查看全部版本与更新记录](../../releases)
+> [下载 Windows 正式版](https://github.com/accidentalid/UniTieba/releases/latest) · [下载各平台测试版与查看更新记录](https://github.com/accidentalid/UniTieba/releases)
 
 ---
 
@@ -30,17 +31,18 @@ Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 +
 ### 贴吧内容与阅读增强
 
 - **链接直达** 顶栏搜索图标、新标签页和 `Ctrl + K` 打开同一个浮窗。可搜索关键词、粘贴贴吧地址或确认剪贴板中的链接。帖子预览显示吧名、标题和可确认的楼层。回复编号优先于页码，目标已删除时可从头看。
+- **我的贴吧** 关注的吧和吧热榜每行最多显示三张卡片，窄窗口和分屏会自动减少列数。悬停可查看完整吧名，也可切换为列表。
 - **阅读中心** 游客可以查看本机历史和续读进度，登录后还可从收藏位置接着读。帖头的「复制内容」只复制主帖正文的纯文本。右键点击某一楼回复，选择「复制本楼为 Markdown」可复制该条回复，附带作者、楼层和原帖链接。
 - **消息浮窗** 从左栏进入回复、@我和赞。点击消息后浮窗收起，按看帖偏好打开原帖并短暂高亮对应回复。
 - **发现与信息流**：首页支持推荐流、关注流、热门流（含服务端热门频道分类）、热议话题、帖子热榜与吧热榜；支持吧页面（多排序与吧信息详情）、贴吧/帖子/用户综合搜索与联想建议。
 - **读帖沉浸优化**：支持只看楼主、倒序浏览、按楼层与楼中楼深链跳页高亮、右侧实时楼层导览、官方贴吧表情解析与内置视频播放器。
 - **帖内搜索与排版** 在帖子里按 `Ctrl + F` 搜索标题和已加载的楼层正文。可在「设置 → 外观」选择默认、暖纸、柔和灰或深夜底色，预览字号、行距和阅读宽度。
-- **看图** 长图适宽并从顶部开始显示，滚轮上下阅读。普通图片滚轮缩放，长图按住 `Ctrl` 滚轮缩放。双击切换原始尺寸与自适应显示。可以展开缩略图、切换当前回复和全部已加载图片，或右键复制、保存原图。
+- **看图** 读帖时普通截图按原比例展示，高度超过宽度 4 倍的长图可以原地展开。进入看图器后，长图适宽并从顶部开始显示，滚轮上下阅读。普通图片滚轮缩放，长图按住 `Ctrl` 滚轮缩放。双击切换原始尺寸与自适应显示。可以展开缩略图、切换当前回复和全部已加载图片，或右键复制、保存原图。
 - **个人中心** 从「我的」进入阅读中心续读、查看收藏和历史。可以筛选已加载的主题、本人回复和关注的吧，查看关注与粉丝列表。
 
 ### 登录安全与实验室功能
 
-- **多方式登录**：支持 **扫码登录**、**内置浏览器网页登录** 与 **BDUSS 导入**；凭据统一由 Rust 侧托管并持久化至 Windows 凭据管理器，WebView 不直接请求贴吧 API。
+- **多方式登录**：支持 **扫码登录**、**内置浏览器网页登录** 与 **BDUSS 导入**；凭据由 Rust 侧托管，保存在 Windows 凭据管理器、macOS 钥匙串或 Linux Secret Service 中，WebView 不直接请求贴吧 API。
 - **MCP 只读服务（实验性）** 登录后可在「设置 → 实验室 → MCP 只读服务」打开连接设置，复制 Claude Code 命令、Codex 配置或通用 JSON。本机服务仅支持搜帖、读取楼层和楼中楼，默认关闭，仅本次开启。
 - **发帖实验室（默认关闭）**：可在「设置 → 实验室」手动开启，体验主帖发布（吧分区选择、求助贴、内容声明等）与帖子底部自动隐藏浮动回帖栏，支持表情选择、剪贴板粘贴 / 拖拽传图、基于文件魔数的 EXIF 旋正脱敏上传与网页安全滑块验证。
 - **日志与异常诊断**：内置本地滚动日志（默认脱敏处理）、崩溃与非预期异常记录、支持自定义日志存储目录，并可在「设置 → 日志与诊断」一键导出脱敏 `.zip` 诊断包。
@@ -49,16 +51,28 @@ Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 +
 
 ## 安装与使用
 
-### 1. 下载正式版安装包
+### 1. 下载安装包
 
-在[最新正式版页面](https://github.com/accidentalid/UniTieba/releases/latest)下载 Windows x64 安装包。更新前先关闭正在运行的 UniTieba，可直接覆盖安装。
+**Windows x64** 可下载[最新正式版](https://github.com/accidentalid/UniTieba/releases/latest)，或在[全部版本](https://github.com/accidentalid/UniTieba/releases)中选择标记为 Pre-release 的测试版。
 
 | 安装包类型                         | 说明                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------ |
 | `UniTieba_<version>_x64-setup.exe` | **推荐**。NSIS 安装向导，支持首次安装与覆盖升级（升级前请先关闭正在运行的 UniTieba） |
 | `UniTieba_<version>_x64_en-US.msi` | 标准 Windows Installer（MSI）安装包                                                  |
 
-> 客户端依赖 Microsoft Edge WebView2 运行时（Windows 11 与主流 Windows 10 系统已预装；如启动提示缺失，请安装 [WebView2 Evergreen Bootstrapper](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)）。
+> Windows 版依赖 Microsoft Edge WebView2 运行时（Windows 11 与主流 Windows 10 系统已预装；如启动提示缺失，请安装 [WebView2 Evergreen Bootstrapper](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)）。
+
+**macOS 和 Linux 版本仍在测试中，部分功能可能存在兼容性问题。** 在[全部版本](https://github.com/accidentalid/UniTieba/releases)中展开对应版本的 Assets，按下表选择安装包。
+
+| 平台               | 选择安装包                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| macOS · Apple 芯片 | `*_aarch64.dmg`                                                                    |
+| macOS · Intel      | `*_x64.dmg`                                                                        |
+| Linux · x64        | `*_amd64.AppImage` 或 `*_amd64.deb`。保存登录状态需要桌面环境提供 Secret Service。 |
+
+**macOS 首次打开**　打开 DMG，将 UniTieba 拖入「应用程序」，然后启动。测试包采用临时签名，尚未经过 Apple 公证。如果系统提示无法验证开发者，请先确认安装包来自本项目的 GitHub Releases 且未被篡改。确认可信后，可在「系统设置 → 隐私与安全性」中为 UniTieba 选择「仍要打开」。如系统提示检测到恶意软件，请停止安装。详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
+
+**Linux 首次使用**　使用 AppImage 时，在文件属性中允许作为程序执行，再打开文件。Debian 或 Ubuntu 用户也可选择 DEB 安装包。
 
 ### 2. 首次使用
 
@@ -99,9 +113,9 @@ Windows 第三方百度贴吧桌面客户端，采用 **Tauri 2 + Rust + Vue 3 +
 
 ### 环境要求
 
-- **操作系统**：Windows 10 / 11（x64）
+- **操作系统**　Windows 10 / 11（x64），或测试中的 macOS（Apple 芯片 / Intel）、Linux（x64）
 - **Node.js**：`>= 22.13.0` 与 **pnpm** `10.x`
-- **Rust 工具链**：`>= 1.92`（Rust 2024 edition），配套 Windows MSVC 生成工具（Visual Studio Build Tools）
+- **Rust 工具链**　`>= 1.92`（Rust 2024 edition）。按 [Tauri 环境准备指南](https://v2.tauri.app/start/prerequisites/)安装对应平台的构建依赖，Windows 使用 MSVC，macOS 使用 Xcode 命令行工具，Linux 需要 WebKitGTK 4.1 等开发包。
 - **注意**：贴吧 `.proto` 通过 `protox` + `prost-build` 在编译期自动处理，**无需额外安装 `protoc`**
 
 ### 常用命令
@@ -113,10 +127,10 @@ pnpm install
 # 启动 Tauri 桌面端开发模式（热重载）
 pnpm tauri dev
 
-# 构建 Release 安装包（NSIS + MSI）
-pnpm tauri build
-# 仅构建 NSIS 安装包
-pnpm tauri build --bundles nsis
+# 在对应系统上构建当前架构的安装包，三行任选其一
+pnpm tauri build --bundles nsis,msi    # Windows
+pnpm tauri build --bundles dmg         # macOS
+pnpm tauri build --bundles deb,appimage # Linux
 ```
 
 ### 代码校验与测试
@@ -142,7 +156,7 @@ cargo test
 
 ## 版本发布
 
-推送版本标签后，GitHub Actions 的 [Release 工作流](.github/workflows/release.yml) 会检查代码、构建 Windows 安装包并发布。带预发布后缀的标签和 `v0.x` 标签默认标记为 Pre-release。如需发布 `v0.x` 正式版，可手动运行工作流并取消勾选 Pre-release。
+推送版本标签后，GitHub Actions 的 [Release 工作流](.github/workflows/release.yml) 会检查代码，在 Windows、macOS 和 Linux 上分别打包，六个安装包全部通过检查后再统一发布。手动运行时勾选「仅构建和校验安装包」可在 Actions 下载测试产物，不创建标签或 Release。带预发布后缀的标签和 `v0.x` 标签默认标记为 Pre-release。如需发布 `v0.x` 正式版，可手动运行工作流并取消勾选 Pre-release。
 
 发版前在 `.github/release-notes/<版本标签>.md` 写好本版更新内容，随代码一起提交。[首个 Beta](.github/release-notes/v0.1.1-beta.1.md) 只介绍软件。若未提供对应文件，工作流会列出上个版本以来的提交标题。
 
@@ -164,7 +178,7 @@ UniTieba/
 │   ├── src/api/             # 按链路划分的贴吧协议实现（信息流/阅读/发现/互动/消息/发帖）
 │   ├── src/commands/        # 类型化 Tauri IPC 命令层（tauri-specta 导出 src/bindings.ts）
 │   ├── diagnostics.rs       # 日志脱敏轮转、Panic/异常捕获与诊断包导出
-│   └── store.rs / net.rs    # Windows 凭据库封装与外链 URL 安全校验
+│   └── store.rs / net.rs    # 系统凭据服务封装与外链 URL 安全校验
 └── tests/                   # Vitest 单元测试与 TypeScript 迁移棘轮
 ```
 

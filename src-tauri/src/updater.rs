@@ -247,7 +247,11 @@ fn select_release_update(
     let release_url = net::validate_url(&release.html_url)
         .map(|u| u.into())
         .unwrap_or_else(|_| PROJECT_RELEASES_URL.to_owned());
-    let download_url = pick_installer_asset(&release.assets);
+    let download_url = pick_installer_asset(
+        &release.assets,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
     let release_name = release
         .name
         .as_deref()
@@ -271,20 +275,25 @@ fn select_release_update(
     })
 }
 
-fn pick_installer_asset(assets: &[GhAsset]) -> Option<String> {
-    let pick = |predicate: fn(&str) -> bool| -> Option<String> {
+/// 使用 Tauri 的平台和架构后缀。找不到兼容的包时只展示版本页。
+fn pick_installer_asset(assets: &[GhAsset], os: &str, arch: &str) -> Option<String> {
+    let suffixes: &[&str] = match (os, arch) {
+        ("windows", "x86_64") => &["_x64-setup.exe", "_x64.exe", "_x64_en-us.msi", "_x64.msi"],
+        ("macos", "aarch64") => &["_aarch64.dmg", "_arm64.dmg", "_universal.dmg"],
+        ("macos", "x86_64") => &["_x64.dmg", "_x86_64.dmg", "_universal.dmg"],
+        ("linux", "x86_64") => &["_amd64.appimage", "_x86_64.appimage", "_amd64.deb"],
+        _ => return None,
+    };
+    suffixes.iter().find_map(|suffix| {
         assets
             .iter()
-            .filter(|a| predicate(&a.name.to_ascii_lowercase()))
+            .filter(|a| a.name.to_ascii_lowercase().ends_with(suffix))
             .find_map(|a| {
                 net::validate_url(&a.browser_download_url)
                     .ok()
                     .map(Into::into)
             })
-    };
-    pick(|name| name.ends_with("-setup.exe"))
-        .or_else(|| pick(|name| name.ends_with(".exe")))
-        .or_else(|| pick(|name| name.ends_with(".msi")))
+    })
 }
 
 fn trim_notes(raw: &str) -> String {
@@ -391,7 +400,10 @@ mod tests {
             assert!(update.has_update);
             assert_eq!(update.latest_version.as_deref(), Some("v1.0.0"));
             assert!(!update.is_prerelease);
-            assert!(update.download_url.is_some());
+            assert_eq!(
+                update.download_url.is_some(),
+                cfg!(all(windows, target_arch = "x86_64"))
+            );
             let current = select_release_update("v1.0.0", channel, &raw).unwrap();
             assert!(!current.has_update);
         }
@@ -416,6 +428,44 @@ mod tests {
         }
         assert_eq!(SemVer::parse("v1.2"), SemVer::parse("1.2.0"));
         assert!(SemVer::parse("not-a-ver").is_none());
+    }
+
+    #[test]
+    fn 安装包选择匹配当前系统和架构且跳过无效链接() {
+        let make = |suffix: &str| GhAsset {
+            name: format!("UniTieba_1.1.0_{suffix}"),
+            browser_download_url: format!(
+                "https://github.com/accidentalid/UniTieba/releases/download/v1.1.0/{suffix}"
+            ),
+        };
+        let mut bad = make("amd64.AppImage");
+        bad.browser_download_url = "http://127.0.0.1/bad".into();
+        let assets = [
+            make("x64_en-US.msi"),
+            make("amd64.deb"),
+            make("x64.dmg"),
+            make("aarch64.dmg"),
+            make("x64-setup.exe"),
+            bad,
+            make("amd64.AppImage"),
+        ];
+        for (os, arch, expected) in [
+            ("windows", "x86_64", 4),
+            ("macos", "x86_64", 2),
+            ("macos", "aarch64", 3),
+            ("linux", "x86_64", 6),
+        ] {
+            assert_eq!(
+                pick_installer_asset(&assets, os, arch).as_deref(),
+                Some(assets[expected].browser_download_url.as_str())
+            );
+        }
+        assert_eq!(
+            pick_installer_asset(&assets[..6], "linux", "x86_64"),
+            Some(assets[1].browser_download_url.clone())
+        );
+        assert_eq!(pick_installer_asset(&assets[..3], "macos", "aarch64"), None);
+        assert_eq!(pick_installer_asset(&assets, "linux", "aarch64"), None);
     }
 
     #[test]
@@ -459,7 +509,7 @@ mod tests {
         assert_eq!(res.latest_version.as_deref(), Some("v0.1.0-pre.2"));
         assert_eq!(
             res.download_url.as_deref(),
-            Some(
+            cfg!(all(windows, target_arch = "x86_64")).then_some(
                 "https://github.com/accidentalid/UniTieba/releases/download/v0.1.0-pre.2/a-setup.exe"
             )
         );

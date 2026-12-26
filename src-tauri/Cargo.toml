@@ -1,7 +1,7 @@
 [package]
 name = "unitieba"
 version = "1.1.0"
-description = "UniTieba — Windows 第三方百度贴吧桌面客户端"
+description = "UniTieba — 第三方百度贴吧桌面客户端"
 authors = ["accidentalid"]
 license = "GPL-3.0-only"
 edition = "2024"
@@ -27,8 +27,7 @@ tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-window-state = "2"
-arboard = { version = "3.7", default-features = false, features = ["windows-sys", "image-data"] }
-window-vibrancy = "0.5"
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 prost = "0.14.6"
 reqwest = { version = "0.13.5", features = ["gzip", "json"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
@@ -44,7 +43,8 @@ rand = "0.10"
 thiserror = "2.0.21"
 url = "2.5.9"
 bytes = "1.12.2"
-keyring = { version = "4.2.0", features = ["windows-native-keyring-store"] }
+# v1 默认按系统选择 Windows 凭据管理器、macOS 钥匙串或 Linux Secret Service。
+keyring = "4.2.0"
 chrono = "0.4"
 base64 = "0.23"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
@@ -53,3 +53,6 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2", "
 tauri-specta = { version = "=2.0.0-rc.29", features = ["typescript", "derive"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 specta-typescript = "0.0.15"
+
+[target.'cfg(windows)'.dependencies]
+window-vibrancy = "0.5"

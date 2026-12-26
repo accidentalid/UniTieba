@@ -11,6 +11,7 @@ import { ws } from '../src/stores/workspace.ts'
 import { recordHistory, rememberUser, history, saveReadingProgress, recordingOwner } from '../src/stores/library.ts'
 import { ACCENT_PRESETS, accentForeground, resetSettings, settings } from '../src/stores/settings.ts'
 import { closeOverlays, dismissTop, openCtx, openModal, ui } from '../src/stores/ui.ts'
+import MediaGrid from '../src/components/post/MediaGrid.vue'
 import RichContent from '../src/components/post/RichContent.vue'
 import LightboxModal from '../src/components/overlays/modals/LightboxModal.vue'
 import ThreadView from '../src/views/ThreadView.vue'
@@ -66,6 +67,52 @@ it('图文保持顺序，只合并相邻图片，跨组打开原图和右键查�
   await wrapper.setProps({ noImage: true })
   expect(wrapper.find('img').exists()).toBe(false)
   expect(wrapper.text()).toContain('甲乙')
+})
+
+it('正文按屏幕截图的比例展示，超过四倍高度才允许展开，原图下标不变', async () => {
+  const portrait = { ...image('phone'), showWidth: 1080, showHeight: 2400 }
+  const tall = { ...image('tall'), showWidth: 900, showHeight: 3600 }
+  const wrapper = mount(RichContent, { props: { contents: [portrait, tall, image('strip')] } })
+  expect(wrapper.findAll('.is-inline')).toHaveLength(2)
+  expect(wrapper.find('.mgrid-expand').exists()).toBe(false)
+  const target = wrapper.findAll('img')[2]!
+  Object.defineProperties(target.element, {
+    naturalWidth: { value: 900 },
+    naturalHeight: { value: 4500 }
+  })
+  await target.trigger('load')
+  expect(wrapper.findAll('.is-folded')).toHaveLength(1)
+  await wrapper.get('.mgrid-expand').trigger('click')
+  expect(wrapper.find('.is-folded').exists()).toBe(false)
+  expect(ui.modal).toBeFalsy()
+  await wrapper.findAll('.mgrid-item')[2]!.trigger('click')
+  expect(ui.modal).toMatchObject({ type: 'lightbox', index: 2, images: ['phone', 'tall', 'strip'] })
+})
+
+it('正文第四张长截图仍按原比例显示，列表多图保持三张预览', () => {
+  const contents = [image('a'), image('b'), image('c'), { ...image('phone'), showWidth: 560, showHeight: 1243 }]
+  const post = mount(RichContent, { props: { contents } })
+  expect(post.findAll('.mgrid-item')).toHaveLength(4)
+  expect(post.get('.is-inline img').attributes('data-preview')).toBe('phone')
+  expect(post.find('.mgrid-more').exists()).toBe(false)
+  const card = mount(MediaGrid, { props: { images: ['a', 'b', 'c', 'phone'], fixedThumb: true } })
+  expect(card.findAll('.mgrid-item')).toHaveLength(3)
+  expect(card.get('.mgrid-more').text()).toBe('+1')
+})
+
+it('超长图按接口尺寸预留裁剪框，实际比例修正后展开，信息流仍显示长图角标', async () => {
+  settings.imageGridMode = 'list'
+  const wrapper = mount(RichContent, { props: { contents: [{ ...image('a'), showWidth: 300, showHeight: 1900 }] } })
+  expect(wrapper.get('.mgrid-expand').text()).toContain('展开长图')
+  const thumb = mount(MediaGrid, { props: { images: ['thumb'], fixedThumb: true } })
+  for (const view of [wrapper, thumb]) {
+    const img = view.get('img')
+    Object.defineProperties(img.element, { naturalWidth: { value: 900 }, naturalHeight: { value: 1800 } })
+    await img.trigger('load')
+  }
+  expect(wrapper.find('.mgrid-expand').exists()).toBe(false)
+  expect(thumb.get('.mgrid-tag').text()).toBe('长图')
+  expect(thumb.find('.is-inline').exists()).toBe(false)
 })
 
 it('大图按真实尺寸适宽，切图保留滚动，旋转普通图仍适合窗口，失败可重试', async () => {

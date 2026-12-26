@@ -1,6 +1,6 @@
 //! 凭据持久化。
 //!
-//! 默认使用 Windows 凭据管理器（[`KeyringStore`]）；开发联调可通过环境变量
+//! 默认使用系统凭据服务（[`KeyringStore`]）；开发联调可通过环境变量
 //! `UNITIEBA_BDUSS_FILE` 指向一个只读的 BDUSS 文件（[`FileStore`]，仅调试构建生效）。
 //! 测试只用 [`MemoryStore`] 与 [`FileStore`]，绝不触碰真实凭据管理器。
 
@@ -22,7 +22,7 @@ pub trait CredentialStore: Send + Sync {
     fn clear(&self) -> Result<(), TiebaError>;
 }
 
-/// Windows 凭据管理器实现（keyring crate 4.x 的 v1 兼容接口）。
+/// 系统凭据服务实现（keyring crate 4.x 的 v1 兼容接口）。
 ///
 /// service 名固定 `UniTieba`、用户名固定 `default`，内容为 JSON 形式的
 /// `{"bduss": …, "stoken": …}`。Windows 单条凭据约 2560 字节上限，
@@ -30,7 +30,7 @@ pub trait CredentialStore: Send + Sync {
 pub struct KeyringStore;
 
 impl KeyringStore {
-    /// Windows 凭据管理器里的 service 名。
+    /// 跨平台共用的 service 名。
     const SERVICE: &str = "UniTieba";
     /// 固定的用户名（本应用只有一个账号槽位）。
     const USER: &str = "default";

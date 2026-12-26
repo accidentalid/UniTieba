@@ -17,8 +17,8 @@ export default defineConfig({
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
   build: {
-    // WebView2 (Chromium) on Windows only
-    target: ['es2022', 'chrome120'],
+    // Windows 使用 WebView2，macOS 和 Linux 使用 WebKit。
+    target: ['es2022', 'chrome120', 'safari16.4'],
     // Vite 8 默认用 oxc 压缩；调试构建关闭压缩并带 sourcemap
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG

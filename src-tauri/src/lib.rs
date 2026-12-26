@@ -40,7 +40,7 @@ pub struct AppState {
     /// 本机的设备标识（`cuid_galaxy2`），点赞等照 TiebaDesktop 发送的接口要带；
     /// 每次启动生成一次，与登录态无关（见 [`device`]）。
     pub cuid: String,
-    /// 凭据持久化（Windows 凭据管理器，或开发期的只读 BDUSS 文件）。
+    /// 凭据持久化（系统凭据服务，或开发期的只读 BDUSS 文件）。
     pub store: Box<dyn CredentialStore>,
     /// 进行中的扫码登录的轮询状态（sign / token / Cookie / 一次性凭据）。
     /// 只留在 Rust 侧，不序列化、不下发前端；取码时写入，完成 / 取消时清空。
@@ -148,7 +148,7 @@ pub fn run() {
                 let _ = window_vibrancy::apply_acrylic(window, None);
             }
 
-            // 初始化会话：从凭据存储读回凭据（可能是 Windows 凭据管理器或开发期文件）。
+            // 初始化会话：从凭据存储读回凭据（可能是 系统凭据服务或开发期文件）。
             let store = store::default_store();
             let mut session = Session::default();
             match store.load() {

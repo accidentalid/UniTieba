@@ -25,7 +25,7 @@ pub struct LoginOutcome {
     /// 本人用户信息。
     pub user: SelfInfo,
     /// 凭据是否已写进凭据存储。开发期用只读 BDUSS 文件（`UNITIEBA_BDUSS_FILE`）时恒为 false：
-    /// 会话已生效，但重启后读回的仍是文件里的那个账号；正式版走 Windows 凭据管理器。
+    /// 会话已生效，但重启后读回的仍是文件里的那个账号；正式版走系统凭据服务。
     pub persisted: bool,
 }
 

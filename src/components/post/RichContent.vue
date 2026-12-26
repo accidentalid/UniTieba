@@ -27,7 +27,13 @@ const failedEmojis = reactive(new Set<string>())
 
 type Section =
   | { kind: 'text'; items: Inline[] }
-  | { kind: 'images'; thumbs: string[]; originals: string[]; start: number }
+  | {
+      kind: 'images'
+      thumbs: string[]
+      originals: string[]
+      dimensions: { width: number; height: number }[]
+      start: number
+    }
   | { kind: 'video'; video: Video }
 const sections = computed(() => {
   const groups: Section[] = []
@@ -37,10 +43,12 @@ const sections = computed(() => {
     if (part.type === 'image') {
       const { url, thumb } = picture(part)
       if (!url || props.noImage) continue
+      const size = { width: part.showWidth, height: part.showHeight }
       if (last?.kind === 'images') {
         last.thumbs.push(thumb)
         last.originals.push(url)
-      } else groups.push({ kind: 'images', thumbs: [thumb], originals: [url], start: count })
+        last.dimensions.push(size)
+      } else groups.push({ kind: 'images', thumbs: [thumb], originals: [url], dimensions: [size], start: count })
       count++
     } else if (part.type === 'video') groups.push({ kind: 'video', video: part })
     else if (part.type !== 'tiebaPlus') {
@@ -132,7 +140,7 @@ function openLink(item: Link, event: MouseEvent): void {
         :full-images="section.originals"
         :owner="owner"
         :offset="section.start"
-        fixed-thumb
+        :dimensions="section.dimensions"
       />
       <VideoPlayer v-else :video="section.video" :no-image="noImage" />
     </template>

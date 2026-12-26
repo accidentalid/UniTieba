@@ -45,16 +45,22 @@ async function sign() {
 </script>
 
 <template>
-  <div class="fcard" role="button" tabindex="0" data-ctx="forum" :data-id="forum.id" @click="go" @keydown.enter="go">
+  <div
+    class="fcard"
+    role="button"
+    tabindex="0"
+    data-ctx="forum"
+    :data-id="forum.id"
+    @click="go"
+    @keydown.enter.self="go"
+  >
     <Avatar :src="forum.avatar" :name="forum.name" :size="48" :radius="12" />
     <div class="grow">
-      <div class="fc-name">
-        <span class="nm">{{ forum.name }}</span>
+      <div class="fc-name" :title="forum.name">{{ forum.name }}</div>
+      <div v-if="level !== undefined || (signable && signed) || meta" class="fc-meta">
         <LevelBadge v-if="level !== undefined" :level="level" :show-title="false" />
-      </div>
-      <div class="fc-meta">
         <span v-if="signable && signed" class="ok"><Icon name="check" :size="12" />今日已签到</span>
-        <span v-else>{{ meta }}</span>
+        <span v-else-if="meta" class="fc-count">{{ meta }}</span>
       </div>
     </div>
     <button
@@ -70,10 +76,6 @@ async function sign() {
 </template>
 
 <style scoped>
-.nm {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .fc-meta .ok {
   display: inline-flex;
   align-items: center;

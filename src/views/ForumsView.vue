@@ -120,6 +120,7 @@ watch(
               v-for="f in recentForums"
               :key="f.id"
               class="recent-item"
+              :title="f.name"
               type="button"
               @click="navigate({ view: 'bar', forumId: f.id })"
             >
@@ -173,6 +174,14 @@ watch(
 </template>
 
 <style scoped>
+.pv-head,
+.pv-tools,
+.sec-head {
+  flex-wrap: wrap;
+}
+.pv-tools {
+  max-width: 100%;
+}
 .is-confirm {
   color: var(--hot);
 }
