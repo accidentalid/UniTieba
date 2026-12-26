@@ -265,7 +265,28 @@ it('六组强调色在明暗两种模式下的按钮文字对比度均达到 4.5
     }
   }
 })
-it('阅读底色与行距持久化，纸张的颜色不影响窗口主题', async () => {
+it.each(['default', 'warm', 'gray'] as const)('阅读底色 %s 跟随窗口明暗，保留用户选择', (paper) => {
+  const root = document.documentElement
+  const preset = ACCENT_PRESETS[0]!
+  settings.paper = paper
+  for (const theme of ['light', 'dark', 'light'] as const) {
+    settings.theme = theme
+    expect(root.dataset.paper).toBe(paper)
+    expect(root.style.getPropertyValue('--paper-accent-rgb')).toBe(theme === 'dark' ? preset.darkRgb : preset.rgb)
+    expect(root.style.getPropertyValue('--paper-on-accent')).toBe(root.style.getPropertyValue('--on-accent'))
+  }
+})
+
+it('深夜底色独立于浅色窗口，换回暖纸后恢复日间配色', () => {
+  const root = document.documentElement
+  settings.paper = 'night'
+  expect(root.dataset.theme).toBe('light')
+  expect(root.style.getPropertyValue('--paper-accent-rgb')).toBe(ACCENT_PRESETS[0]!.darkRgb)
+  settings.paper = 'warm'
+  expect(root.style.getPropertyValue('--paper-accent-rgb')).toBe(ACCENT_PRESETS[0]!.rgb)
+})
+
+it('夜间模式保留阅读底色与行距的持久化设置', async () => {
   settings.theme = 'dark'
   settings.paper = 'warm'
   settings.leading = 'loose'
@@ -273,7 +294,7 @@ it('阅读底色与行距持久化，纸张的颜色不影响窗口主题', asyn
   const root = document.documentElement
   expect(root.dataset.theme).toBe('dark')
   expect(root.dataset.paper).toBe('warm')
-  expect(root.style.getPropertyValue('--paper-accent-rgb')).toBe(ACCENT_PRESETS[0]!.rgb)
+  expect(root.style.getPropertyValue('--paper-accent-rgb')).toBe(ACCENT_PRESETS[0]!.darkRgb)
   expect(JSON.parse(localStorage.getItem('unitieba.settings.v1')!)).toMatchObject({ paper: 'warm', leading: 'loose' })
   resetSettings()
   expect(root.dataset.paper).toBe('default')

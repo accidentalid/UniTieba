@@ -138,6 +138,9 @@
   --bg-active: rgba(255, 255, 255, 0.16);
   --bg-input: #1a1b1f;
 
+  --paper-warm: #28231f;
+  --paper-gray: #242b2e;
+
   --stroke: rgba(255, 255, 255, 0.085);
   --stroke-strong: rgba(255, 255, 255, 0.18);
 
@@ -198,7 +201,7 @@
   --fs-2xl: 25px;
 }
 
-/* 阅读底色仅作用于帖子和设置中的预览。浅色纸与夜间纸各自有独立的文字和强调色。 */
+/* 帖子页和设置预览共用配色。暖纸、柔和灰跟随主题，深夜始终保持暗色。 */
 :root[data-leading='tight'] .reading-paper {
   --lh-body: 1.5;
 }
@@ -210,6 +213,10 @@
   background-color: var(--bg-canvas);
   --find-bg: #ffe5a3;
   --find-text: #473509;
+}
+:root:is([data-theme='dark'], [data-paper='night']) .reading-paper {
+  --find-bg: #654c22;
+  --find-text: #ffedbe;
 }
 :root:not([data-paper='default']) .reading-paper {
   --accent-rgb: var(--paper-accent-rgb);
@@ -232,7 +239,6 @@
   --stroke-strong: color-mix(in srgb, var(--text-1) 20%, transparent);
 }
 :root[data-paper='warm'] .reading-paper {
-  color-scheme: light;
   --bg-canvas: var(--paper-warm);
   --bg-surface: #fffaf1;
   --text-1: #382e24;
@@ -240,14 +246,27 @@
   --text-3: #746450;
   --text-4: #988670;
 }
+:root[data-theme='dark'][data-paper='warm'] .reading-paper {
+  --bg-surface: #342e28;
+  --text-1: #e9dfd1;
+  --text-2: #c7b9a8;
+  --text-3: #b2a28f;
+  --text-4: #8f806e;
+}
 :root[data-paper='gray'] .reading-paper {
-  color-scheme: light;
   --bg-canvas: var(--paper-gray);
   --bg-surface: #f6f8f9;
   --text-1: #232c31;
   --text-2: #48565e;
   --text-3: #596770;
   --text-4: #899398;
+}
+:root[data-theme='dark'][data-paper='gray'] .reading-paper {
+  --bg-surface: #30383c;
+  --text-1: #e0e7e9;
+  --text-2: #bcc9cd;
+  --text-3: #a5b4ba;
+  --text-4: #788a91;
 }
 :root[data-paper='night'] .reading-paper {
   color-scheme: dark;

@@ -468,7 +468,7 @@ async function onExportBundle(): Promise<void> {
           <h3 class="paper-title">阅读排版</h3>
           <div class="set-group">
             <div class="set-row paper-row">
-              <div class="grow"><b>阅读底色</b><small>仅应用于帖子页</small></div>
+              <div class="grow"><b>阅读底色</b><small>帖子页随主题切换明暗，「深夜」始终为深色</small></div>
               <div class="papers">
                 <button
                   v-for="p in paperOpts"

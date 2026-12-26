@@ -317,7 +317,8 @@ export function applySettings(): void {
   root.dataset.theme = dark ? 'dark' : 'light'
   const preset = ACCENT_PRESETS.find((p) => p.id === settings.accentPreset) ?? DEFAULT_ACCENT
   applyAccent(root, '--', dark ? preset.darkRgb : preset.rgb)
-  const paperDark = settings.paper === 'default' ? dark : settings.paper === 'night'
+  // 深夜底色始终为暗色，其余纸张跟随窗口的实际主题。
+  const paperDark = dark || settings.paper === 'night'
   applyAccent(root, '--paper-', paperDark ? preset.darkRgb : preset.rgb)
   root.dataset.paper = settings.paper
   root.dataset.leading = settings.leading

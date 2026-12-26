@@ -67,6 +67,25 @@ describe('settings 实验室默认开关与深浅色圆形扩散切换', () => {
     expect(settings.labPosting).toBe(false)
   })
 
+  it('跟随系统时阅读底色一同切换，手动选定主题后忽略系统变化', async () => {
+    const listeners = new EventTarget()
+    vi.stubGlobal('window', { matchMedia: () => listeners })
+    localStorage.setItem('unitieba.settings.v1', JSON.stringify({ theme: 'system', paper: 'gray' }))
+    const { settings, ACCENT_PRESETS } = await import('../src/stores/settings.ts')
+    const root = document.documentElement
+    const change = (matches: boolean) => listeners.dispatchEvent(Object.assign(new Event('change'), { matches }))
+    change(true)
+    expect(root.dataset.theme).toBe('dark')
+    expect(root.style.getPropertyValue('--paper-accent-rgb')).toBe(ACCENT_PRESETS[0]!.darkRgb)
+    change(false)
+    expect(root.dataset.theme).toBe('light')
+    expect(root.style.getPropertyValue('--paper-accent-rgb')).toBe(ACCENT_PRESETS[0]!.rgb)
+    settings.theme = 'light'
+    change(true)
+    expect(root.dataset.theme).toBe('light')
+    expect(root.dataset.paper).toBe('gray')
+  })
+
   it('支持 View Transitions 时：浅→深扩张 new(root)，深→浅收缩 old(root)', async () => {
     const animateMock = vi.fn()
     const classSet = new Set<string>()
