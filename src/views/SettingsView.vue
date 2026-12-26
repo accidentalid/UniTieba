@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
+import McpSettings from '../components/settings/McpSettings.vue'
 import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import ToggleSwitch from '../components/ui/ToggleSwitch.vue'
@@ -17,6 +18,7 @@ import {
   searchHistory
 } from '../stores/library.ts'
 import { session } from '../stores/session.ts'
+import { mcpConnection, refreshMcp } from '../stores/mcp.ts'
 import { clearReplyDrafts, REPLY_DRAFT_LIMIT, replyDraftCount } from '../stores/replyDrafts.ts'
 import { openModal, toast } from '../stores/ui'
 import type { Pane, Route } from '../stores/workspace.ts'
@@ -38,6 +40,8 @@ const props = defineProps<{
   pane?: Pane
 }>()
 
+const inTauri = isTauri()
+const canUseMcp = computed(() => inTauri && !!session.user)
 const sections = [
   { id: 'appearance', label: '外观', icon: 'palette' },
   { id: 'browse', label: '浏览与互动', icon: 'sliders' },
@@ -57,8 +61,10 @@ function validSection(value: string | undefined): value is SectionId {
 
 const active = ref<SectionId>(validSection(props.route.section) ? props.route.section : 'appearance')
 const root = ref<HTMLElement | null>(null)
+const mcpOpen = ref(false)
 
-function go(id: SectionId) {
+function go(id: SectionId, openMcp = false) {
+  mcpOpen.value = id === 'lab' && openMcp && canUseMcp.value
   active.value = id
   const scroller = root.value?.closest('.pane-scroll')
   if (scroller) scroller.scrollTop = 0
@@ -67,8 +73,18 @@ function go(id: SectionId) {
 watch(
   () => props.route.section,
   (id) => {
-    if (validSection(id)) active.value = id
+    if (validSection(id)) go(id)
   }
+)
+
+watch(
+  [active, () => session.epoch],
+  ([section]) => {
+    if (section !== 'lab') return
+    if (canUseMcp.value) void refreshMcp()
+    else if (mcpOpen.value) go('lab')
+  },
+  { immediate: true }
 )
 
 const activeMeta = computed(() => sections.find((s) => s.id === active.value) ?? sections[0])
@@ -85,6 +101,17 @@ const shellOpts = [
 const feedOpts = [
   { value: 'card', icon: 'cards', label: '卡片' },
   { value: 'divider', icon: 'dividerLines', label: '分隔线' }
+]
+const paperOpts = [
+  { value: 'default', label: '默认' },
+  { value: 'warm', label: '暖纸' },
+  { value: 'gray', label: '柔和灰' },
+  { value: 'night', label: '深夜' }
+] as const
+const leadingOpts = [
+  { value: 'tight', label: '紧凑' },
+  { value: 'normal', label: '标准' },
+  { value: 'loose', label: '宽松' }
 ]
 const widthOpts = [
   { value: 'compact', label: '紧凑' },
@@ -121,10 +148,10 @@ function addKw() {
   toggleBlockKeyword(kw.value)
   kw.value = ''
 }
-function onClearHistory() {
+const clearVisits = useConfirm(async () => {
   clearHistory()
   toast('浏览历史已清空', { icon: 'delete' })
-}
+})
 function onClearSearchHistory() {
   clearSearchHistory()
   toast('搜索历史已清空', { icon: 'delete' })
@@ -154,7 +181,6 @@ function doReset() {
 }
 
 /* ---------- 日志与诊断 ---------- */
-const inTauri = isTauri()
 const diagLoading = ref(false)
 const diagExporting = ref(false)
 const diagSwitchingDir = ref(false)
@@ -394,16 +420,20 @@ async function onExportBundle(): Promise<void> {
       <div class="set-body">
         <div class="pv-head">
           <div>
-            <h1>{{ activeMeta.label }}</h1>
-            <p class="pv-sub">设置 · 所有修改即时生效并保存在本地</p>
+            <h1 v-if="mcpOpen" class="mcp-heading">MCP <span class="set-nav-tag">实验性</span></h1>
+            <h1 v-else>{{ activeMeta.label }}</h1>
+            <p v-if="mcpOpen" class="pv-sub">允许本机 AI 客户端搜索和阅读公开帖子</p>
+            <p v-else-if="active === 'lab'" class="pv-sub">设置 · 修改即时生效</p>
+            <p v-else class="pv-sub">设置 · 所有修改即时生效并保存在本地</p>
           </div>
+          <button v-if="mcpOpen" class="btn btn-sm" type="button" @click="go('lab')">返回实验室</button>
         </div>
 
         <!-- 外观 -->
         <section v-if="active === 'appearance'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
-              <div class="grow"><b>主题</b><small>深色模式按官方规范降低了强调色饱和度</small></div>
+              <div class="grow"><b>主题</b><small>跟随系统时，窗口和强调色会一起切换</small></div>
               <SegmentedControl v-model="settings.theme" :options="themeOpts" />
             </div>
             <div class="set-row">
@@ -434,6 +464,24 @@ async function onExportBundle(): Promise<void> {
               <div class="grow"><b>信息流样式</b><small>卡片带描边与间距；分隔线列表更紧凑、更像传统论坛</small></div>
               <SegmentedControl v-model="settings.feedStyle" :options="feedOpts" />
             </div>
+          </div>
+          <h3 class="paper-title">阅读排版</h3>
+          <div class="set-group">
+            <div class="set-row paper-row">
+              <div class="grow"><b>阅读底色</b><small>仅应用于帖子页</small></div>
+              <div class="papers">
+                <button
+                  v-for="p in paperOpts"
+                  :key="p.value"
+                  type="button"
+                  :aria-pressed="settings.paper === p.value"
+                  :data-color="p.value"
+                  @click="settings.paper = p.value"
+                >
+                  <span />{{ p.label }}
+                </button>
+              </div>
+            </div>
             <div class="set-row">
               <div class="grow"><b>阅读宽度</b><small>帖子正文列的最大宽度，右侧辅助栏会随窗格宽度自动隐藏</small></div>
               <SegmentedControl v-model="settings.readingWidth" :options="widthOpts" />
@@ -442,6 +490,21 @@ async function onExportBundle(): Promise<void> {
               <div class="grow"><b>字号</b><small>影响正文与标题的排版尺度</small></div>
               <SegmentedControl v-model="settings.fontSize" :options="fontOpts" />
             </div>
+            <div class="set-row">
+              <div class="grow"><b>正文行距</b><small>调整帖子与楼层正文的行间距</small></div>
+              <SegmentedControl v-model="settings.leading" :options="leadingOpts" />
+            </div>
+            <article class="reading-paper paper-preview">
+              <div>
+                <span
+                  >阅读预览 ·
+                  {{ settings.readingWidth === 'compact' ? 640 : settings.readingWidth === 'wide' ? 860 : 720 }}
+                  px</span
+                >
+                <h4>沿着海边慢慢走</h4>
+                <p>傍晚的风从码头吹过来，渔船陆续靠岸。沿着旧灯塔旁的石阶走下去，正好能看见落日映在潮水里。</p>
+              </div>
+            </article>
           </div>
         </section>
 
@@ -549,8 +612,8 @@ async function onExportBundle(): Promise<void> {
               <div class="grow">
                 <b>浏览历史</b><small>当前共 {{ history.length }} 篇，最多保留 200 篇，仅保存在本机</small>
               </div>
-              <button class="btn btn-sm" type="button" :disabled="!history.length" @click="onClearHistory">
-                清空历史
+              <button class="btn btn-sm" type="button" :disabled="!history.length" @click="clearVisits.run">
+                {{ clearVisits.confirming.value ? '确认清空历史？' : '清空历史' }}
               </button>
             </div>
             <div class="set-row">
@@ -586,21 +649,29 @@ async function onExportBundle(): Promise<void> {
         </section>
 
         <!-- 实验室 -->
+        <McpSettings v-else-if="mcpOpen && canUseMcp" />
         <section v-else-if="active === 'lab'" class="set-sec">
           <div class="lab-banner">
             <Icon name="beaker" :size="18" />
             <div class="grow">
               <b>实验性功能默认关闭</b>
-              <small>这里收纳正在完善或受限于账号风控的实验功能，后续新增的高实验特性也会放在此处按需开启。</small>
+              <small>这些功能仍在测试中，可以按需开启。发帖和回复可能触发贴吧的账号验证。</small>
             </div>
           </div>
           <div class="set-group">
             <div class="set-row">
               <div class="grow">
                 <b>发帖与回帖功能</b>
-                <small>开启后显示吧页发新帖、帖内底栏回复框与楼中楼回复框，包含原图无损上传、分区选择与声明开关</small>
+                <small>在吧页发新帖，在帖子和楼中楼中回复。支持原图上传、分区选择和声明设置。</small>
               </div>
               <ToggleSwitch v-model="settings.labPosting" />
+            </div>
+            <div v-if="canUseMcp" class="set-row">
+              <div class="grow">
+                <b>MCP 只读服务{{ mcpConnection ? ' · 运行中' : '' }}</b>
+                <small>允许本机 AI 客户端搜帖、读取楼层和楼中楼。仅本次开启。</small>
+              </div>
+              <button class="btn btn-sm" type="button" @click="go('lab', true)">连接设置</button>
             </div>
           </div>
         </section>
@@ -985,6 +1056,16 @@ async function onExportBundle(): Promise<void> {
   display: flex;
   gap: 8px;
 }
+.mcp-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mcp-heading .set-nav-tag {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+}
 .lab-banner {
   display: flex;
   align-items: flex-start;
@@ -1157,7 +1238,92 @@ async function onExportBundle(): Promise<void> {
   flex-wrap: wrap;
   gap: 8px;
 }
+.paper-title {
+  font-size: var(--fs-md);
+  margin: var(--space-xl) 0 var(--space-md);
+}
+.papers {
+  display: flex;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+.papers button {
+  font-size: var(--fs-xs);
+  border-radius: var(--radius-sm);
+  padding: var(--space-xs) var(--space-sm);
+  display: grid;
+  gap: var(--space-xs);
+  justify-items: center;
+  color: var(--text-2);
+}
+.papers button:hover {
+  background: var(--bg-subtle);
+}
+.papers button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+.papers span {
+  width: 34px;
+  height: 22px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-canvas);
+  box-shadow: inset 0 0 0 1px var(--stroke-strong);
+}
+.papers [data-color='warm'] span {
+  background: var(--paper-warm);
+}
+.papers [data-color='gray'] span {
+  background: var(--paper-gray);
+}
+.papers [data-color='night'] span {
+  background: var(--paper-night);
+}
+.paper-preview {
+  padding: var(--space-lg);
+  margin: 0 0 var(--space-md);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-md);
+}
+.paper-preview > div {
+  max-width: min(var(--reading-width), var(--paper-width));
+  margin: auto;
+}
+.paper-preview span {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.paper-preview h4 {
+  font-size: var(--fs-lg);
+  margin: var(--space-xs) 0;
+}
+.paper-preview p {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
 @container pane (max-width: 580px) {
+  .set-row > .grow {
+    flex-basis: 100%;
+  }
+  .set-row {
+    gap: var(--space-sm);
+  }
+  .set-group {
+    padding-inline: var(--space-md);
+    min-width: 0;
+  }
+  .set-row :deep(.seg-btn) {
+    padding-inline: var(--space-sm);
+  }
+  .set-row :deep(.seg) {
+    max-width: 100%;
+  }
+  .swatches {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
   .thread-open {
     flex-direction: column;
     align-items: flex-start;

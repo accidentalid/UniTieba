@@ -400,6 +400,9 @@
   object-fit: cover;
   object-position: center 15%;
 }
+.mgrid.is-thumb:is(.n1, .list) .mgrid-item.is-long img {
+  object-position: top center;
+}
 .mgrid-tag {
   position: absolute;
   right: 6px;
@@ -502,7 +505,7 @@
   margin-left: auto;
   font-size: var(--fs-xs);
   font-weight: 600;
-  color: var(--text-4);
+  color: var(--text-3);
 }
 .fl-sub {
   margin-top: 2px;

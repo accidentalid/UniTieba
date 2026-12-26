@@ -1,20 +1,44 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { commands, type StoredThread, type StoredThreadsPage } from '../bindings'
+import ListFilter from '../components/ui/ListFilter.vue'
+import { useConfirm } from '../composables/useConfirm.ts'
 import Icon from '../components/ui/Icon.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import { usePaged } from '../composables/usePaged'
 import { call } from '../lib/api'
 import { forumLabel, timeAgo } from '../lib/format'
-import { history, rememberThread } from '../stores/library.ts'
+import { history, rememberThread, clearHistory, forumOf } from '../stores/library.ts'
 import { session } from '../stores/session.ts'
 import { settings } from '../stores/settings.ts'
-import { openModal } from '../stores/ui.ts'
-import { openThread, threadClick, type Route, type Pane } from '../stores/workspace.ts'
+import { openModal, toast } from '../stores/ui.ts'
+import { navigate, openThread, threadClick, type Route, type Pane } from '../stores/workspace.ts'
 
 const props = defineProps<{ tabId?: string; route: Route; pane: Pane; reload?: number }>()
-const section = ref('continue')
+const localSection = ref('continue')
+const section = computed({
+  get: () =>
+    props.tabId
+      ? props.route.section === 'history' || props.route.section === 'favorites'
+        ? props.route.section
+        : 'continue'
+      : (props.route.section ?? localSection.value),
+  set: (value: string) => {
+    if (props.tabId) navigate({ view: 'reading', section: value }, { tabId: props.tabId, replace: true })
+    else localSection.value = value
+  }
+})
+const filter = ref('')
+const query = computed(() => filter.value.trim().toLowerCase())
+const visits = useConfirm(async () => {
+  clearHistory()
+  toast('浏览历史已清空', { icon: 'delete' })
+})
+watch([section, () => session.epoch], () => {
+  filter.value = ''
+  visits.confirming.value = false
+})
 const sections = [
   { value: 'continue', label: '继续阅读' },
   { value: 'history', label: '浏览历史' },
@@ -38,9 +62,13 @@ const {
   items: (page) => page.items,
   key: (item) => item.threadId
 })
-watch([favorites, () => session.epoch, () => props.reload], ([active]) => {
-  if (active || items.value.length || loading.value) void reloadFavorites()
-})
+watch(
+  [favorites, () => session.epoch, () => props.reload],
+  ([active]) => {
+    if (active || items.value.length || loading.value) void reloadFavorites()
+  },
+  { immediate: true }
+)
 const state = computed(() =>
   loading.value || !loaded.value ? 'loading' : error.value ? 'error' : hasMore.value ? 'more' : 'end'
 )
@@ -49,16 +77,18 @@ interface Row {
   title: string
   forum: string
   info: string
+  author?: string
   position?: number
   floor?: number
   gone?: boolean
 }
-const rows = computed<Row[]>(() => {
+const available = computed<Row[]>(() => {
   if (favorites.value)
     return items.value.map((item) => ({
       id: item.threadId,
       title: item.title,
       forum: item.forumName,
+      author: item.author?.nameShow || item.author?.name,
       info: item.isDeleted ? '原帖已删除' : item.newPostCount > 0 ? item.newPostCount + ' 条新回复' : '已收藏',
       position: item.markPid > 0 ? item.markPid : undefined,
       gone: item.isDeleted
@@ -67,12 +97,19 @@ const rows = computed<Row[]>(() => {
   return list.map((item) => ({
     id: item.tid,
     title: item.title,
-    forum: item.forumName,
+    forum: item.forumName || (item.forumId ? forumOf(item.forumId)?.name : '') || '',
     info: timeAgo(item.at),
     position: item.postId,
     floor: item.floor
   }))
 })
+const rows = computed(() =>
+  query.value
+    ? available.value.filter((row) =>
+        [row.title, forumLabel(row.forum), row.author ?? ''].some((s) => s.toLowerCase().includes(query.value))
+      )
+    : available.value
+)
 function read(row: Row, event: MouseEvent, fromStart = false) {
   if (row.gone) return
   rememberThread(row.id, row.title)
@@ -93,6 +130,17 @@ function read(row: Row, event: MouseEvent, fromStart = false) {
         </div>
         <template v-else>
           <p v-if="settings.incognito && !favorites" class="hint">无痕模式已开启，新浏览的帖子和进度不会保存。</p>
+          <div v-if="available.length || filter" class="reading-tools">
+            <ListFilter v-model="filter" :placeholder="favorites ? '筛选已加载的收藏' : '搜索标题或吧名'" />
+            <button
+              v-if="section === 'history' && history.length"
+              class="btn btn-ghost btn-sm"
+              type="button"
+              @click="visits.run"
+            >
+              {{ visits.confirming.value ? '确认清空历史？' : '清空历史' }}
+            </button>
+          </div>
           <article v-for="row in rows" :key="row.id" class="reading-row">
             <button
               type="button"
@@ -101,7 +149,10 @@ function read(row: Row, event: MouseEvent, fromStart = false) {
               @click="read(row, $event)"
               @auxclick.middle.prevent="read(row, $event)"
             >
-              <span class="hint">{{ forumLabel(row.forum) }} · {{ row.info }}</span>
+              <span class="hint"
+                ><template v-if="row.forum">{{ forumLabel(row.forum) }} · </template
+                ><template v-if="row.author">{{ row.author }} · </template>{{ row.info }}</span
+              >
               <b>{{ row.title || '无标题帖子' }}</b>
               <span v-if="row.position && !row.gone" class="position">
                 <Icon name="book" :size="16" />{{ row.floor ? '从第 ' + row.floor + ' 楼继续' : '从收藏位置继续' }}
@@ -116,8 +167,14 @@ function read(row: Row, event: MouseEvent, fromStart = false) {
               从头看
             </button>
           </article>
+          <div v-if="query" class="filter-results">
+            <span class="hint">{{ rows.length ? '已匹配 ' + rows.length + ' 篇' : '当前列表没有匹配的帖子' }}</span>
+            <button v-if="favorites && hasMore" type="button" class="btn btn-sm" :disabled="loading" @click="loadMore">
+              {{ loading ? '加载中…' : error ? '重试' : '加载更多' }}
+            </button>
+          </div>
           <LoadMore
-            v-if="favorites && (rows.length || state !== 'end')"
+            v-else-if="favorites && (rows.length || state !== 'end')"
             :state="state"
             @more="loadMore"
             @retry="loadMore"
@@ -185,5 +242,37 @@ p.hint {
 }
 .empty {
   padding: 72px 12px;
+}
+.reading-tools,
+.filter-results {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-md);
+}
+.filter-results {
+  padding-block: var(--space-lg);
+}
+@container pane (max-width:460px) {
+  header :deep(.seg) {
+    max-width: 100%;
+    width: 100%;
+  }
+  header :deep(.seg-btn) {
+    flex: 1 0 auto;
+    padding-inline: var(--space-xs);
+    font-size: var(--fs-xs);
+  }
+  .reading-tools :deep(.list-filter) {
+    flex: 1 1 130px;
+  }
+  .reading-row {
+    flex-wrap: wrap;
+  }
+  .read b {
+    font-size: var(--fs-body);
+  }
 }
 </style>

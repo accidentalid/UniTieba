@@ -9,6 +9,7 @@ pub mod device;
 pub mod diagnostics;
 pub mod error;
 pub mod http;
+mod mcp;
 pub mod net;
 pub mod probe_support;
 pub mod proto;
@@ -49,6 +50,8 @@ pub struct AppState {
     pub browser_login: Mutex<BrowserLogin>,
     /// 串行化启动 / 恢复阶段的登录态校验，避免与前端 `get_current_user` 竞态。
     pub auth_sync: Mutex<()>,
+    /// MCP 只随当前登录会话存活。涉及两把锁时总是先锁 session。
+    pub(crate) mcp: mcp::Service,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -165,6 +168,7 @@ pub fn run() {
                 qr_login: Mutex::new(None),
                 browser_login: Mutex::new(BrowserLogin::default()),
                 auth_sync: Mutex::new(()),
+                mcp: mcp::Service::default(),
             });
 
             // 前端确认使用声明后才会请求 get_current_user，由该命令恢复会话。
@@ -212,6 +216,7 @@ pub(crate) async fn verify_stored_session(
             }
             Err(TiebaError::Api { code, message }) => {
                 log::warn!("已保存的登录凭据失效，转为游客态: [{code}] {message}");
+                state.mcp.stop().await;
                 session.logout();
                 if let Err(err) = state.store.clear() {
                     log::warn!("清理失效凭据失败: {err}");

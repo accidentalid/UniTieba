@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { provide } from 'vue'
+import { galleryKey, collectImages } from '../../../lib/gallery.ts'
 /* 楼中楼面板：某一层楼里的全部回复（分页拉取），可在里面回复这一层或某条回复。 */
 import { computed, nextTick, onMounted, ref, watch, type PropType } from 'vue'
 import Icon from '../../ui/Icon.vue'
@@ -91,6 +93,8 @@ const chain = computed(() => {
 const shown = computed(() =>
   chain.value ? items.value.filter((c) => chain.value?.has(c.id) || c.id === props.highlightId) : items.value
 )
+
+provide(galleryKey, () => collectImages(shown.value, props.floor))
 
 function name(comment: Comment): string {
   return comment.author.nickName || comment.author.userName
@@ -285,7 +289,7 @@ async function onCaptcha(code: string) {
           <div v-if="replyTo(c)" class="sr-to">
             回复 <b>{{ replyTo(c) }}</b>
           </div>
-          <RichContent class="sr-text" :contents="c.contents" />
+          <RichContent class="sr-text" :contents="c.contents" :owner="c.id" />
           <button class="sr-like" :class="{ 'is-on': c.hasAgree }" type="button" @click="like(c)">
             <Icon :name="c.hasAgree ? 'thumbFilled' : 'thumb'" :size="13" /><span class="num">{{
               formatCount(c.agree)

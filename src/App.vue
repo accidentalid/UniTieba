@@ -24,7 +24,7 @@ import {
   type Pane,
   type ViewName
 } from './stores/workspace.ts'
-import { ui, closeOverlays, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
+import { ui, dismissTop, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
 import { navOpen, toggleNav } from './stores/settings.ts'
 import SearchPopover from './components/overlays/SearchPopover.vue'
 import { syncDiagnosticPage } from './lib/diagnostics'
@@ -56,7 +56,7 @@ function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement | null
   const inInput = !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)
   if (e.key === 'Escape') {
-    if (closeOverlays()) e.preventDefault()
+    if (dismissTop()) e.preventDefault()
     return
   }
   if (ui.modal) return
@@ -135,35 +135,15 @@ function onCtxMenu(e: MouseEvent) {
 
   const selected = window.getSelection()?.toString().trim() ?? ''
 
-  // 图片（帖子网格、大图看图器、楼层附图）：支持复制图片/复制链接/打开原图
-  const mediaTarget = target?.closest('img[data-full-src], .lb-img, .mgrid-item')
-  const img =
-    mediaTarget instanceof HTMLImageElement
-      ? mediaTarget
-      : (mediaTarget?.querySelector<HTMLImageElement>('img') ?? null)
-  if (img) {
-    const src = img.dataset.fullSrc || img.currentSrc || img.src
-    if (src) {
-      let gallery: string[] = [src]
-      if (img.dataset.fullList) {
-        try {
-          const parsed: unknown = JSON.parse(img.dataset.fullList)
-          if (Array.isArray(parsed) && parsed.length) {
-            gallery = parsed.filter((x): x is string => typeof x === 'string' && x.length > 0)
-          }
-        } catch {
-          // 忽略坏数据，退回单张
-        }
-      }
-      openCtx('image', e, {
-        src,
-        images: gallery,
-        index: Number(img.dataset.fullIndex ?? 0) || 0,
-        inLightbox: Boolean(img.closest('.lb')),
-        selected: selected || undefined
-      })
-      return
-    }
+  // 网格在 MediaGrid 中保留分组与楼层信息。大图从当前图片取原图地址。
+  const img = target?.closest<HTMLImageElement>('img[data-full-src]')
+  if (img?.dataset.fullSrc) {
+    openCtx('image', e, {
+      src: img.dataset.fullSrc,
+      inLightbox: Boolean(img.closest('.lb')),
+      selected: selected || undefined
+    })
+    return
   }
 
   const el = target?.closest<HTMLElement>('[data-ctx]')
@@ -228,7 +208,7 @@ onBeforeUnmount(() => {
   <div ref="frame" class="app" :class="{ 'is-nav-open': navOpen }">
     <TitleBar />
     <NavRail />
-    <WorkStage />
+    <WorkStage :inert="!!ui.modal" />
     <SearchPopover v-if="ui.popover === 'search'" />
     <ContextMenuHost />
     <ModalHost />

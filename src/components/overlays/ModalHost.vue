@@ -12,47 +12,38 @@ import LightboxModal from './modals/LightboxModal.vue'
 import LoginModal from './modals/LoginModal.vue'
 import IconButton from '../ui/IconButton.vue'
 
-/** 每种弹窗的组件、标题与宽度；`bare` 的不带头部（大图浏览）。与 stores/ui.ts 的 ModalType 保持一致。 */
-const META: Record<ModalType, { comp: object; title: string; width: number | 'auto'; bare?: boolean }> = {
+/** 普通弹窗的组件、标题与宽度。看图器单独覆盖在最上层。 */
+const META: Record<Exclude<ModalType, 'lightbox'>, { comp: object; title: string; width: number }> = {
   login: { comp: LoginModal, title: '登录', width: 400 },
   account: { comp: AccountModal, title: '账号', width: 420 },
   barInfo: { comp: BarInfoModal, title: '吧信息', width: 440 },
   subReply: { comp: SubReplyModal, title: '楼中楼', width: 520 },
   hotkeys: { comp: HotkeysModal, title: '键盘快捷键', width: 560 },
-  lightbox: { comp: LightboxModal, title: '', width: 'auto', bare: true },
   newThread: { comp: NewThreadModal, title: '发新帖', width: 560 },
   userList: { comp: UserListModal, title: '用户列表', width: 440 },
   blackUser: { comp: BlackUserModal, title: '拉黑管理', width: 420 }
 }
 
-const meta = computed(() => (ui.modal ? META[ui.modal.type] : null))
-const props = computed(() => {
-  if (!ui.modal) return {}
-  const { type: _type, ...rest } = ui.modal
+// 大图覆盖原弹窗时，保留其组件、滚动容器与未发送的输入。
+const viewer = computed(() => (ui.modal?.type === 'lightbox' ? ui.modal : null))
+const base = computed(() => (viewer.value ? ui.coveredModal : ui.modal))
+const meta = computed(() => (base.value && base.value.type !== 'lightbox' ? META[base.value.type] : null))
+function modalProps(modal: typeof ui.modal) {
+  if (!modal) return {}
+  const { type: _type, ...rest } = modal
   return rest
-})
-// 数字是像素，'auto' 原样
-const width = computed(() => {
-  const value = meta.value?.width ?? 'auto'
-  return typeof value === 'number' ? `${value}px` : value
-})
+}
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="modal">
-      <div
-        v-if="ui.modal && meta"
-        class="modal-backdrop"
-        :class="{ 'is-lightbox': meta.bare }"
-        @pointerdown.self="closeModal()"
-      >
-        <component :is="meta.comp" v-if="meta.bare" v-bind="props" />
-        <div v-else class="modal" :style="{ width }">
+      <div v-if="base && meta" :inert="!!viewer" class="modal-backdrop" @pointerdown.self="closeModal()">
+        <div class="modal" :style="{ width: meta.width + 'px' }">
           <header v-if="meta.title" class="modal-head">
             <h2>{{ meta.title }}</h2>
             <button
-              v-if="ui.modal.type === 'login' && ui.modal.welcome"
+              v-if="base.type === 'login' && base.welcome"
               type="button"
               class="btn btn-ghost btn-sm"
               @click="closeModal()"
@@ -62,8 +53,13 @@ const width = computed(() => {
             <IconButton v-else icon="close" title="关闭 (Esc)" @click="closeModal()" />
           </header>
           <!-- 弹窗都直接调 ui store 的 closeModal，不走事件 -->
-          <component :is="meta.comp" v-bind="props" />
+          <component :is="meta.comp" v-bind="modalProps(base)" />
         </div>
+      </div>
+    </Transition>
+    <Transition name="modal">
+      <div v-if="viewer" class="modal-backdrop is-lightbox" @pointerdown.self="closeModal()">
+        <LightboxModal v-bind="modalProps(viewer)" />
       </div>
     </Transition>
   </Teleport>

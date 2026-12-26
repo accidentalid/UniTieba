@@ -19,6 +19,7 @@ mod diagnostics;
 mod discovery;
 mod feeds;
 mod interact;
+mod mcp;
 mod messages;
 mod posting;
 mod thread_detail;
@@ -48,6 +49,9 @@ pub fn builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             get_threads,
             clipboard::read_tieba_link,
+            mcp::mcp_connection,
+            mcp::set_mcp_enabled,
+            mcp::copy_mcp_config,
             thread_detail::get_posts,
             thread_detail::get_comments,
             discovery::get_fid,
@@ -89,6 +93,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             interact::get_black_info,
             interact::get_report_url,
             interact::copy_image,
+            interact::save_image,
             auth::get_current_user,
             auth::login_with_bduss,
             auth::qr_login_start,

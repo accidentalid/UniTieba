@@ -1,7 +1,7 @@
 /* ==========================================================================
    Settings store — persisted to localStorage, mirrored onto <html> data-attrs
    ========================================================================== */
-import { reactive, watch, computed } from 'vue'
+import { reactive, watch, computed, ref } from 'vue'
 import { ui } from './ui'
 
 const KEY = 'unitieba.settings.v1'
@@ -11,6 +11,8 @@ export type ThemeMode = 'light' | 'dark' | 'system'
 export type AccentId = 'tieba' | 'oolong' | 'amber' | 'violet' | 'rose' | 'ink'
 export type ShellStyle = 'layered' | 'flat'
 export type FeedStyle = 'card' | 'divider'
+export type Paper = 'default' | 'warm' | 'gray' | 'night'
+export type Leading = 'tight' | 'normal' | 'loose'
 export type ReadingWidth = 'compact' | 'medium' | 'wide'
 export type FontSize = 'small' | 'medium' | 'large'
 export type ImageGridMode = 'grid' | 'list'
@@ -48,6 +50,8 @@ export interface Settings {
   accentPreset: AccentId
   shell: ShellStyle
   feedStyle: FeedStyle
+  paper: Paper
+  leading: Leading
   readingWidth: ReadingWidth
   fontSize: FontSize
   showUserId: boolean
@@ -74,6 +78,8 @@ export const DEFAULT_SETTINGS: Settings = {
   accentPreset: 'tieba',
   shell: 'layered',
   feedStyle: 'card',
+  paper: 'default',
+  leading: 'normal',
   readingWidth: 'medium',
   fontSize: 'medium',
   showUserId: true,
@@ -125,6 +131,8 @@ const THEMES: readonly ThemeMode[] = ['light', 'dark', 'system']
 const ACCENTS: readonly AccentId[] = ACCENT_PRESETS.map((p) => p.id)
 const SHELLS: readonly ShellStyle[] = ['layered', 'flat']
 const FEEDS: readonly FeedStyle[] = ['card', 'divider']
+const PAPERS: readonly Paper[] = ['default', 'warm', 'gray', 'night']
+const LEADINGS: readonly Leading[] = ['tight', 'normal', 'loose']
 const WIDTHS: readonly ReadingWidth[] = ['compact', 'medium', 'wide']
 const FONTS: readonly FontSize[] = ['small', 'medium', 'large']
 const GRIDS: readonly ImageGridMode[] = ['grid', 'list']
@@ -145,6 +153,8 @@ function load(): Settings {
       accentPreset: oneOf(obj.accentPreset, ACCENTS, base.accentPreset),
       shell: oneOf(obj.shell, SHELLS, base.shell),
       feedStyle: oneOf(obj.feedStyle, FEEDS, base.feedStyle),
+      paper: oneOf(obj.paper, PAPERS, base.paper),
+      leading: oneOf(obj.leading, LEADINGS, base.leading),
       readingWidth: oneOf(obj.readingWidth, WIDTHS, base.readingWidth),
       fontSize: oneOf(obj.fontSize, FONTS, base.fontSize),
       showUserId: bool(obj.showUserId, base.showUserId),
@@ -271,19 +281,33 @@ watch(
   { deep: true }
 )
 
-const systemDark = (): boolean =>
-  typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+const colorScheme = typeof window === 'undefined' ? null : window.matchMedia('(prefers-color-scheme: dark)')
+const systemDark = ref(colorScheme?.matches ?? false)
 
 function luminance(r: number, g: number, b: number): number {
   const f = (c: number): number => {
     const s = c / 255
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
   }
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
 }
 
 export function isDark(): boolean {
-  return settings.theme === 'dark' || (settings.theme === 'system' && systemDark())
+  return settings.theme === 'dark' || (settings.theme === 'system' && systemDark.value)
+}
+
+/** 按实际背景计算前景，悬停时让背景往远离文字的方向变化。 */
+export function accentForeground(rgb: string): string {
+  const [r = 0, g = 0, b = 0] = rgb.split(',').map(Number)
+  const level = luminance(r, g, b)
+  if (1.05 / (level + 0.05) >= 4.5) return '#ffffff'
+  return (level + 0.05) / (luminance(13, 16, 22) + 0.05) >= 4.5 ? '#0d1016' : '#000000'
+}
+function applyAccent(root: HTMLElement, prefix: string, rgb: string) {
+  const fg = accentForeground(rgb)
+  root.style.setProperty(prefix + 'accent-rgb', rgb)
+  root.style.setProperty(prefix + 'on-accent', fg)
+  root.style.setProperty(prefix + 'accent-tint', fg === '#ffffff' ? '#000' : '#fff')
 }
 
 export function applySettings(): void {
@@ -292,19 +316,19 @@ export function applySettings(): void {
   const dark = isDark()
   root.dataset.theme = dark ? 'dark' : 'light'
   const preset = ACCENT_PRESETS.find((p) => p.id === settings.accentPreset) ?? DEFAULT_ACCENT
-  const rgb = dark ? preset.darkRgb : preset.rgb
-  root.style.setProperty('--accent-rgb', rgb)
-  const [r = 0, g = 0, b = 0] = rgb.split(',').map(Number)
-  root.style.setProperty('--on-accent', luminance(r, g, b) > 0.42 ? '#0d1016' : '#ffffff')
+  applyAccent(root, '--', dark ? preset.darkRgb : preset.rgb)
+  const paperDark = settings.paper === 'default' ? dark : settings.paper === 'night'
+  applyAccent(root, '--paper-', paperDark ? preset.darkRgb : preset.rgb)
+  root.dataset.paper = settings.paper
+  root.dataset.leading = settings.leading
   root.dataset.shell = settings.shell
   root.dataset.width = settings.readingWidth
   root.dataset.fontSize = settings.fontSize
 }
 
 watch(settings, applySettings, { deep: true, flush: 'sync' })
-if (typeof window !== 'undefined') {
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if (settings.theme === 'system') applySettings()
-  })
-}
+colorScheme?.addEventListener('change', (event) => {
+  systemDark.value = event.matches
+  if (settings.theme === 'system') applySettings()
+})
 applySettings()

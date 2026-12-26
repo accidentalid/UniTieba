@@ -1,294 +1,578 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
+import { computed, ref, reactive, shallowRef, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import Icon from '../../ui/Icon.vue'
-import { closeModal, toast } from '../../../stores/ui'
-import { copyImage, copyText, openExternal } from '../../../lib/external'
-import { errorMessage } from '../../../lib/api'
+import { ui, closeModal, toast } from '../../../stores/ui.ts'
+import { copyImage, copyText, openExternal } from '../../../lib/external.ts'
+import { useSaveImage } from '../../../composables/useSaveImage.ts'
+import { errorMessage } from '../../../lib/api.ts'
+import { isImeKey } from '../../../lib/keyboard.ts'
+import type { GalleryImage } from '../../../lib/gallery.ts'
 
-const props = defineProps({
-  images: { type: Array as PropType<string[]>, default: () => [] },
-  index: { type: Number, default: 0 }
+const props = withDefaults(
+  defineProps<{
+    images?: string[]
+    index?: number
+    gallery?: { frames: GalleryImage[]; owner: number }
+  }>(),
+  { images: () => [], index: 0 }
+)
+
+const frames = computed(
+  () => props.gallery?.frames ?? props.images.filter(Boolean).map((url) => ({ url, thumb: url, owner: 0, label: '' }))
+)
+const current = ref(0)
+const all = ref(false)
+const active = computed(() => frames.value[current.value])
+const src = computed(() => active.value?.url ?? '')
+const nearby = computed(() =>
+  frames.value
+    .map((frame, index) => ({ frame, index }))
+    .filter(({ frame }) => all.value || frame.owner === active.value?.owner)
+)
+const position = computed(() => nearby.value.findIndex((item) => item.index === current.value))
+const multiple = computed(() => nearby.value.length > 1)
+const crossFloor = computed(() => frames.value.some((frame) => frame.owner !== active.value?.owner))
+const showStrip = ref(false)
+const strip = ref<HTMLElement | null>(null)
+const stage = ref<HTMLElement | null>(null)
+const failedThumbs = reactive(new Set<number>())
+const failed = ref(false)
+const ready = ref(false)
+const retry = ref(0)
+const { saving, saveImage } = useSaveImage()
+const copying = ref(false)
+
+type Fit = 'auto' | 'fit' | 'width' | 'original' | 'custom'
+interface State {
+  mode: Fit
+  ratio: number
+  rotation: number
+  x: number
+  y: number
+}
+const initial = (): State => ({ mode: 'auto', ratio: 1, rotation: 0, x: 0, y: 0 })
+const memory = new Map<number, State>()
+const state = ref(initial())
+const size = reactive({ width: 1, height: 1 })
+const viewport = reactive({ width: 1, height: 1 })
+const turned = computed(() => state.value.rotation % 180 !== 0)
+const width = computed(() => (turned.value ? size.height : size.width))
+const height = computed(() => (turned.value ? size.width : size.height))
+const long = computed(() => !turned.value && size.height >= size.width * 1.5)
+const mode = computed(() => (state.value.mode === 'auto' ? (long.value ? 'width' : 'fit') : state.value.mode))
+const fitScale = computed(() => Math.min(viewport.width / width.value, viewport.height / height.value, 1))
+const scale = computed(() => {
+  switch (mode.value) {
+    case 'width':
+      return viewport.width / width.value
+    case 'original':
+      return 1
+    case 'custom':
+      return state.value.ratio
+    default:
+      return fitScale.value
+  }
 })
-
-const i = ref(props.index)
-const scale = ref(1)
-const rot = ref(0)
-const offset = ref({ x: 0, y: 0 })
-const panning = ref(false)
-const copyingImage = ref(false)
-let panStart = { x: 0, y: 0, ox: 0, oy: 0 }
-
-const list = computed(() => props.images.filter(Boolean))
-const src = computed(() => list.value[i.value] ?? '')
-const hasMany = computed(() => list.value.length > 1)
-
-const imgStyle = computed(() => ({
-  transform: `translate3d(${offset.value.x}px, ${offset.value.y}px, 0) scale(${scale.value}) rotate(${rot.value}deg)`
+const canvas = computed(() => ({
+  width: Math.floor(width.value * scale.value) + 'px',
+  height: Math.floor(height.value * scale.value) + 'px'
 }))
+const imgStyle = computed(() => ({
+  width: size.width * scale.value + 'px',
+  height: size.height * scale.value + 'px',
+  transform: 'translate(-50%, -50%) rotate(' + state.value.rotation + 'deg)'
+}))
+const pan = shallowRef<{ x: number; y: number; left: number; top: number; id: number } | null>(null)
+const canPan = computed(
+  () => width.value * scale.value > viewport.width + 1 || height.value * scale.value > viewport.height + 1
+)
+let observer: ResizeObserver | undefined
 
-function resetTransform() {
-  scale.value = 1
-  rot.value = 0
-  offset.value = { x: 0, y: 0 }
-}
-
-function go(d: number) {
-  if (!hasMany.value) return
-  i.value = (i.value + d + list.value.length) % list.value.length
-  resetTransform()
-}
-
-function zoom(f: number) {
-  const next = Math.min(4, Math.max(0.4, Math.round(scale.value * f * 10) / 10))
-  scale.value = next
-  if (next <= 1) offset.value = { x: 0, y: 0 }
-}
-
-function startPan(e: PointerEvent) {
-  if (e.button !== 0 || scale.value <= 1) return
-  panning.value = true
-  panStart = { x: e.clientX, y: e.clientY, ox: offset.value.x, oy: offset.value.y }
-  ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId)
-}
-
-function movePan(e: PointerEvent) {
-  if (!panning.value) return
-  offset.value = {
-    x: panStart.ox + (e.clientX - panStart.x),
-    y: panStart.oy + (e.clientY - panStart.y)
+function measure() {
+  const el = stage.value
+  if (el) {
+    viewport.width = Math.max(1, el.clientWidth)
+    viewport.height = Math.max(1, el.clientHeight)
   }
 }
-
-function endPan() {
-  panning.value = false
+function restore() {
+  const el = stage.value
+  if (!el) return
+  el.scrollLeft = state.value.x
+  el.scrollTop = state.value.y
 }
-
-function openOrigin() {
-  if (src.value) openExternal(src.value)
+function keep() {
+  const el = stage.value
+  if (!ready.value || !el) return
+  memory.set(current.value, { ...state.value, x: el.scrollLeft, y: el.scrollTop })
 }
-
+function select(index: number) {
+  if (index === current.value || !frames.value[index]) return
+  keep()
+  current.value = index
+  state.value = memory.get(index) ?? initial()
+  ready.value = false
+  failed.value = false
+  pan.value = null
+}
+function go(direction: number) {
+  const items = nearby.value
+  if (items.length > 1) select(items[(position.value + direction + items.length) % items.length]!.index)
+}
+function onBlank(e: PointerEvent) {
+  const el = stage.value
+  if (!el || e.button !== 0) return
+  const rect = el.getBoundingClientRect()
+  const x = e.clientX - rect.left - el.clientLeft
+  const y = e.clientY - rect.top - el.clientTop
+  if (x >= 0 && x < el.clientWidth && y >= 0 && y < el.clientHeight) closeModal()
+}
+function onLoad(e: Event) {
+  const img = e.target as HTMLImageElement
+  if (img.dataset.frame !== String(current.value)) return
+  size.width = img.naturalWidth || 1
+  size.height = img.naturalHeight || 1
+  measure()
+  ready.value = true
+  void nextTick(restore)
+}
+function reset() {
+  memory.clear()
+  failedThumbs.clear()
+  all.value = false
+  showStrip.value = false
+  const first = props.gallery ? frames.value.findIndex((frame) => frame.owner === props.gallery?.owner) : 0
+  current.value = Math.min(Math.max(0, first + props.index), Math.max(0, frames.value.length - 1))
+  state.value = initial()
+  failed.value = false
+  ready.value = false
+  retry.value++
+}
+function reloadImage() {
+  failed.value = false
+  retry.value++
+}
+function fit(value: Fit) {
+  state.value.mode = value
+  if (stage.value) {
+    stage.value.scrollTop = 0
+    stage.value.scrollLeft = 0
+  }
+}
+function rotate() {
+  state.value.rotation = (state.value.rotation + 90) % 360
+  fit('auto')
+}
+function zoom(factor: number, event?: MouseEvent, target?: Fit) {
+  const el = stage.value
+  if (!el || !ready.value) return
+  const box = el.getBoundingClientRect()
+  const x = event ? event.clientX - box.left - el.clientLeft : el.clientWidth / 2
+  const y = event ? event.clientY - box.top : el.clientHeight / 2
+  const old = scale.value
+  const u = (el.scrollLeft + x - Math.max(0, el.clientWidth - width.value * old) / 2) / old
+  const v = (el.scrollTop + y - Math.max(0, el.clientHeight - height.value * old) / 2) / old
+  state.value.ratio = Math.min(
+    Math.max(8, viewport.width / width.value),
+    Math.max(Math.min(0.1, fitScale.value), old * factor)
+  )
+  state.value.mode = target ?? 'custom'
+  void nextTick(() => {
+    el.scrollLeft = u * scale.value - x
+    el.scrollTop = v * scale.value - y
+  })
+}
+function toggleSize(e: MouseEvent) {
+  if (mode.value === 'original') fit('auto')
+  else zoom(1, e, 'original')
+}
+function wheel(e: WheelEvent) {
+  if (!ready.value || (!e.ctrlKey && !e.metaKey && long.value)) return
+  e.preventDefault()
+  if (e.deltaY) zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12, e)
+}
+function startPan(e: PointerEvent) {
+  const el = stage.value
+  if (!canPan.value || !el || e.button !== 0 || e.pointerType === 'touch') return
+  const target = e.currentTarget as HTMLElement
+  target.setPointerCapture(e.pointerId)
+  pan.value = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, id: e.pointerId }
+}
+function move(e: PointerEvent) {
+  const p = pan.value
+  const el = stage.value
+  if (!p || !el || p.id !== e.pointerId) return
+  el.scrollLeft = p.left + p.x - e.clientX
+  el.scrollTop = p.top + p.y - e.clientY
+}
 async function copyLink() {
-  if (!src.value) return
   const ok = await copyText(src.value)
   toast(ok ? '已复制图片链接' : '复制失败', { icon: ok ? 'check' : 'info' })
 }
-
 async function copyImg() {
-  if (!src.value || copyingImage.value) return
-  copyingImage.value = true
+  if (!src.value || copying.value) return
+  copying.value = true
   try {
     await copyImage(src.value)
     toast('已复制图片', { icon: 'image' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   } finally {
-    copyingImage.value = false
+    copying.value = false
   }
 }
-
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'ArrowLeft') go(-1)
-  else if (e.key === 'ArrowRight') go(1)
-  else if (e.key === '+' || e.key === '=') zoom(1.25)
-  else if (e.key === '-') zoom(0.8)
-  else if (e.key.toLowerCase() === 'r') rot.value = (rot.value + 90) % 360
+  if (
+    ui.modal?.type !== 'lightbox' ||
+    ui.ctx ||
+    isImeKey(e) ||
+    e.altKey ||
+    e.metaKey ||
+    e.ctrlKey ||
+    e.target instanceof HTMLSelectElement
+  )
+    return
+  const key = e.key.toLowerCase()
+  if (key === 'arrowleft') go(-1)
+  else if (key === 'arrowright') go(1)
+  else if (key === '+' || key === '=') zoom(1.25)
+  else if (key === '-') zoom(0.8)
+  else if (key === 'r') rotate()
+  else if (key === '0') fit('auto')
+  else return
+  e.preventDefault()
 }
-
-function onWheel(e: WheelEvent) {
-  zoom(e.deltaY < 0 ? 1.08 : 0.925)
-}
-
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+watch(() => [props.images, props.gallery, props.index], reset, { immediate: true })
 watch(
-  () => props.images,
-  () => {
-    i.value = Math.min(Math.max(0, props.index), Math.max(0, list.value.length - 1))
-    resetTransform()
-  }
+  [current, all, showStrip],
+  () => strip.value?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+  { flush: 'post' }
 )
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  if (stage.value) {
+    measure()
+    observer = new ResizeObserver(measure)
+    observer.observe(stage.value)
+    stage.value.focus({ preventScroll: true })
+  }
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  observer?.disconnect()
+})
 </script>
 
 <template>
-  <div class="lb" @wheel.prevent="onWheel" @pointerdown.self="closeModal()">
-    <button class="icon-btn lb-close" type="button" title="关闭 (Esc)" @click="closeModal()">
-      <Icon name="close" :size="20" />
+  <div class="lb" role="dialog" aria-modal="true" aria-label="看图" @pointerdown.self="closeModal()">
+    <header class="lb-head">
+      <button
+        v-if="crossFloor"
+        type="button"
+        class="scope"
+        :aria-pressed="all"
+        :title="all ? '只看当前回复' : '浏览已加载的全部图片'"
+        @click="all = !all"
+      >
+        <Icon name="imageMultiple" :size="16" />{{ all ? '全部已加载' : '当前回复' }}<Icon name="swap" :size="14" />
+      </button>
+      <span v-if="active?.label">{{ active.label }}</span>
+      <span class="num count">{{ position + 1 }} / {{ nearby.length }}</span>
+      <span class="grow" />
+      <span v-if="ready" class="num hint">{{ size.width }} × {{ size.height }}</span>
+      <button class="icon-btn lb-close" type="button" title="关闭 (Esc)" @click="closeModal()">
+        <Icon name="close" :size="20" />
+      </button>
+    </header>
+    <button v-if="multiple" class="icon-btn lb-nav prev" type="button" title="上一张 (←)" @click="go(-1)">
+      <Icon name="chevronLeft" :size="23" />
     </button>
-
-    <button v-if="hasMany" class="icon-btn lb-nav prev" type="button" title="上一张 (←)" @click="go(-1)">
-      <Icon name="chevronLeft" :size="22" />
+    <button v-if="multiple" class="icon-btn lb-nav next" type="button" title="下一张 (→)" @click="go(1)">
+      <Icon name="chevronRight" :size="23" />
     </button>
-    <button v-if="hasMany" class="icon-btn lb-nav next" type="button" title="下一张 (→)" @click="go(1)">
-      <Icon name="chevronRight" :size="22" />
-    </button>
-
-    <div class="lb-stage" @pointerdown.self="closeModal()">
-      <img
-        v-if="src"
-        class="lb-img"
-        :class="{ 'is-zoomed': scale > 1, 'is-panning': panning }"
-        :src="src"
-        :data-full-src="src"
-        :style="imgStyle"
-        alt=""
-        draggable="false"
-        @pointerdown="startPan"
-        @pointermove="movePan"
-        @pointerup="endPan"
-        @pointercancel="endPan"
-        @dblclick="resetTransform"
-      />
-    </div>
-
-    <div class="lb-bar-wrap" @pointerdown.self="closeModal()">
-      <div class="lb-bar">
-        <button class="icon-btn" type="button" title="缩小 (-)" @click="zoom(0.8)">
-          <Icon name="zoomOut" :size="18" />
-        </button>
-        <button class="lb-zoom-btn num" type="button" title="重置比例 (双击图片)" @click="resetTransform">
-          {{ Math.round(scale * 100) }}%
-        </button>
-        <button class="icon-btn" type="button" title="放大 (+)" @click="zoom(1.25)">
-          <Icon name="zoomIn" :size="18" />
-        </button>
-        <span class="lb-sep" />
-        <button class="icon-btn" type="button" title="旋转 (R)" @click="rot = (rot + 90) % 360">
-          <Icon name="rotateRight" :size="18" />
-        </button>
-        <button class="icon-btn" type="button" title="复制图片" :disabled="!src || copyingImage" @click="copyImg">
-          <Icon name="copy" :size="18" />
-        </button>
-        <button class="icon-btn" type="button" title="复制图片链接" :disabled="!src" @click="copyLink">
-          <Icon name="link" :size="18" />
-        </button>
-        <button class="icon-btn" type="button" title="在浏览器打开原图" :disabled="!src" @click="openOrigin">
-          <Icon name="popOut" :size="18" />
-        </button>
-        <template v-if="hasMany">
-          <span class="lb-sep" />
-          <span class="num lb-count">{{ i + 1 }} / {{ list.length }}</span>
-        </template>
+    <div ref="stage" tabindex="-1" class="lb-stage" @wheel="wheel" @pointerdown.self="onBlank">
+      <div
+        v-if="!failed && src"
+        :style="canvas"
+        class="lb-canvas"
+        :class="{ pending: !ready, drag: canPan, grabbing: pan }"
+      >
+        <img
+          :key="current + '-' + retry"
+          class="lb-img"
+          :data-frame="current"
+          :src="src"
+          :data-full-src="src"
+          :style="imgStyle"
+          :alt="'第 ' + (position + 1) + ' 张图片'"
+          draggable="false"
+          @load="onLoad"
+          @error="failed = true"
+          @pointerdown="startPan"
+          @pointermove="move"
+          @lostpointercapture="pan = null"
+          @dblclick="toggleSize"
+        />
       </div>
+      <div v-if="failed || !src" class="lb-error">
+        <Icon name="imageOff" :size="30" />图片加载失败<button type="button" class="scope" @click="reloadImage">
+          <Icon name="refresh" :size="15" />重新加载
+        </button>
+      </div>
+      <span v-else-if="!ready" class="spinner" />
     </div>
+    <div v-if="multiple && showStrip" ref="strip" class="lb-strip">
+      <button
+        v-for="({ frame, index: frameIndex }, i) in nearby"
+        :key="frameIndex"
+        type="button"
+        :aria-current="current === frameIndex"
+        :title="frame.label + ' · 第 ' + (i + 1) + ' 张'"
+        @click="select(frameIndex)"
+      >
+        <img v-if="frameIndex === current && ready" :src="src" :alt="String(i + 1)" draggable="false" />
+        <img
+          v-else-if="!failedThumbs.has(frameIndex)"
+          :src="frame.thumb"
+          :alt="String(i + 1)"
+          loading="lazy"
+          draggable="false"
+          @error="failedThumbs.add(frameIndex)"
+        />
+        <span v-else class="num">{{ i + 1 }}</span>
+      </button>
+    </div>
+    <footer class="lb-bar">
+      <button
+        v-if="multiple"
+        class="icon-btn"
+        type="button"
+        title="缩略图"
+        :aria-pressed="showStrip"
+        @click="showStrip = !showStrip"
+      >
+        <Icon name="imageMultiple" :size="18" />
+      </button>
+      <button class="icon-btn" type="button" title="缩小 (-)" :disabled="!ready" @click="zoom(0.8)">
+        <Icon name="zoomOut" :size="18" />
+      </button>
+      <button class="lb-zoom-btn num" type="button" title="自动适应 (0)" @click="fit('auto')">
+        {{ ready ? Math.max(1, Math.round(scale * 100)) + '%' : '—' }}
+      </button>
+      <button class="icon-btn" type="button" title="放大 (+)" :disabled="!ready" @click="zoom(1.25)">
+        <Icon name="zoomIn" :size="18" />
+      </button>
+      <span class="sep" />
+      <button type="button" class="scope" :aria-pressed="mode === 'fit'" @click="fit('fit')">整图</button>
+      <button
+        type="button"
+        class="scope"
+        title="适应宽度，长图滚轮上下阅读，Ctrl + 滚轮缩放"
+        :aria-pressed="mode === 'width'"
+        @click="fit('width')"
+      >
+        适宽
+      </button>
+      <button
+        type="button"
+        class="scope"
+        title="原始尺寸 (双击图片)"
+        :aria-pressed="mode === 'original'"
+        @click="zoom(1, undefined, 'original')"
+      >
+        原大
+      </button>
+      <span class="sep" />
+      <button class="icon-btn" type="button" title="旋转 (R)" @click="rotate">
+        <Icon name="rotateRight" :size="18" />
+      </button>
+      <button class="icon-btn" type="button" title="复制图片" :disabled="copying" @click="copyImg">
+        <Icon name="copy" :size="18" />
+      </button>
+      <button class="icon-btn" type="button" title="保存图片…" :disabled="saving" @click="saveImage(src)">
+        <Icon name="download" :size="18" />
+      </button>
+      <button class="icon-btn" type="button" title="复制图片链接" @click="copyLink">
+        <Icon name="link" :size="18" />
+      </button>
+      <button class="icon-btn" type="button" title="在浏览器打开原图" @click="openExternal(src)">
+        <Icon name="popOut" :size="18" />
+      </button>
+    </footer>
   </div>
 </template>
-
 <style scoped>
 .lb {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-lg) var(--space-md);
   width: 100%;
   height: 100%;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  justify-items: center;
+  color: var(--viewer-text);
+  font-size: var(--fs-sm);
+  color-scheme: dark;
+}
+.lb-head,
+.lb-bar,
+.scope,
+.lb-strip,
+.lb-error {
+  display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 20px 24px 22px;
+}
+.lb-head {
+  width: 100%;
+  gap: var(--space-md);
+}
+.grow {
+  flex: 1;
+}
+.hint {
+  color: var(--viewer-secondary);
+  font-size: var(--fs-xs);
 }
 .lb-stage {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
   min-height: 0;
-  display: grid;
-  place-items: center;
+  flex: 1;
+  width: calc(100% - 72px);
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: var(--viewer-line) transparent;
+  scrollbar-width: thin;
+  outline: none;
+  overflow-anchor: none;
+}
+.lb-canvas {
+  flex: none;
+  position: relative;
   overflow: hidden;
+  margin: auto;
+  cursor: zoom-in;
 }
 .lb-img {
-  max-width: calc(100vw - 160px);
-  max-height: calc(100vh - 136px);
-  object-fit: contain;
-  border-radius: var(--radius-sm);
-  transition: transform var(--dur-2) var(--ease-out);
-  box-shadow: var(--shadow-lg);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  max-height: none;
   user-select: none;
 }
-.lb-img.is-zoomed {
-  cursor: grab;
-}
-.lb-img.is-panning {
-  cursor: grabbing;
-  transition: none;
-}
-.lb-nav,
-.lb-close {
+.pending {
   position: absolute;
-  z-index: 2;
-  width: 38px;
-  height: 38px;
-  color: #fff;
-  background: rgba(24, 26, 34, 0.55);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(8px);
-}
-.lb-nav:hover,
-.lb-close:hover {
-  background: rgba(24, 26, 34, 0.8);
-  color: #fff;
-}
-.lb-nav {
-  top: calc(50% - 26px);
-  transform: translateY(-50%);
-}
-.prev {
-  left: 20px;
-}
-.next {
-  right: 20px;
-}
-.lb-close {
-  top: 18px;
-  right: 20px;
-}
-.lb-bar-wrap {
-  width: 100%;
-  display: flex;
-  justify-content: center;
+  visibility: hidden;
   pointer-events: none;
 }
+.drag {
+  cursor: grab;
+}
+.grabbing {
+  cursor: grabbing;
+}
+.lb-error,
+.lb .spinner {
+  margin: auto;
+}
+.lb-error {
+  flex-direction: column;
+  gap: var(--space-md);
+  color: var(--viewer-secondary);
+}
+.lb-bar,
+.lb-strip {
+  background: var(--viewer-panel);
+  border-radius: var(--radius-lg);
+  padding: var(--space-xs);
+  gap: var(--space-xs);
+  box-shadow: var(--shadow-lg);
+  max-width: 100%;
+}
 .lb-bar {
-  pointer-events: auto;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 8px;
-  border-radius: var(--radius-pill);
-  background: rgba(24, 26, 34, 0.82);
-  color: #fff;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-    var(--shadow-md);
-  backdrop-filter: blur(10px);
-  white-space: nowrap;
+  flex-wrap: wrap;
+  justify-content: center;
 }
-.lb-bar .icon-btn {
-  color: #fff;
+.lb-strip {
+  overflow-x: auto;
+  flex: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--viewer-line) transparent;
 }
-.lb-bar .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
+.lb-strip button {
+  width: 52px;
+  height: 42px;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  opacity: 0.68;
+}
+.lb-strip button[aria-current='true'],
+.lb-strip button:hover {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--viewer-text);
+}
+.lb-strip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sep {
+  height: 18px;
+  width: 1px;
+  background: var(--viewer-line);
+  margin: 0 var(--space-xs);
+}
+.lb button {
+  color: inherit;
+}
+.lb .icon-btn,
+.lb-zoom-btn,
+.scope {
+  height: 32px;
+  border-radius: var(--radius-sm);
+}
+.lb .icon-btn {
+  width: 32px;
+}
+.lb .scope {
+  padding: 0 var(--space-sm);
+  gap: var(--space-sm);
 }
 .lb-zoom-btn {
-  font-size: var(--fs-xs);
-  min-width: 48px;
-  height: 28px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  text-align: center;
-  color: #fff;
+  min-width: 50px;
 }
-.lb-zoom-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+.lb button:hover,
+.lb [aria-pressed='true'],
+.lb-head .scope,
+.lb-error .scope {
+  background: var(--viewer-hover);
 }
-.lb-count {
-  font-size: var(--fs-xs);
-  min-width: 44px;
-  text-align: center;
+.lb .lb-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: var(--radius-pill);
+  height: 38px;
+  width: 38px;
 }
-.lb-sep {
-  width: 1px;
-  height: 16px;
-  background: rgba(255, 255, 255, 0.22);
-  margin: 0 4px;
+.prev {
+  left: var(--space-sm);
+}
+.next {
+  right: var(--space-sm);
+}
+@media (max-width: 700px) {
+  .lb {
+    padding-inline: var(--space-xs);
+  }
+  .lb-bar {
+    gap: 0;
+  }
+  .sep {
+    display: none;
+  }
 }
 </style>

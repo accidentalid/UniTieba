@@ -44,6 +44,7 @@ export interface HoverPreviewState {
 export interface UiState {
   popover: PopoverName | null
   modal: ModalState | null
+  coveredModal: ModalState | null
   ctx: CtxMenuState | null
   toasts: ToastItem[]
   loading: boolean
@@ -58,7 +59,8 @@ let seq = 1
 
 export const ui = reactive<UiState>({
   popover: null,
-  modal: null, // { type, ...props }
+  modal: null,
+  coveredModal: null,
   ctx: null, // { kind, x, y, data }
   toasts: [],
   loading: false,
@@ -78,11 +80,23 @@ export function closePopover(): void {
 }
 
 export function openModal(type: ModalType, props: Record<string, unknown> = {}): void {
+  ui.coveredModal = type === 'lightbox' ? (ui.modal?.type === 'lightbox' ? ui.coveredModal : ui.modal) : null
+  ui.hoverPreview = null
   ui.modal = { type, ...props }
 }
 
 export function closeModal(): void {
-  ui.modal = null
+  ui.modal = ui.coveredModal
+  ui.coveredModal = null
+}
+
+/** Esc 每次只退出最上层，完整清理仍由 closeOverlays 负责。 */
+export function dismissTop(): boolean {
+  if (ui.ctx) closeCtx()
+  else if (ui.modal) closeModal()
+  else if (ui.popover) closePopover()
+  else return false
+  return true
 }
 
 export function openCtx(kind: CtxKind, event: MouseEvent, data: Record<string, unknown> = {}): void {
@@ -115,6 +129,7 @@ export function closeOverlays(): boolean {
   }
   if (ui.modal) {
     ui.modal = null
+    ui.coveredModal = null
     closed = true
   }
   return closed

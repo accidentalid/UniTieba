@@ -432,7 +432,11 @@ async fn clear_baidu_cookies(window: &WebviewWindow) -> Result<(), TiebaError> {
 #[specta::specta]
 pub async fn logout(state: State<'_, AppState>) -> Result<bool, ErrorPayload> {
     state.qr_login.lock().await.take();
-    state.session.write().await.logout();
+    {
+        let mut session = state.session.write().await;
+        state.mcp.stop().await;
+        session.logout();
+    }
     match state.store.clear() {
         Ok(()) => Ok(true),
         Err(err) => {
@@ -495,6 +499,7 @@ async fn establish_session(
     let user = login.user.clone();
     {
         let mut session = state.session.write().await;
+        state.mcp.stop().await;
         session.creds = Some(login.creds);
         session.user = Some(login.user);
         session.tbs = login.tbs;

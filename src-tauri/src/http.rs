@@ -70,6 +70,7 @@ pub enum HybridMethod {
 }
 
 /// 贴吧 API 客户端，持有可复用的底层 HTTP 连接池。
+#[derive(Clone)]
 pub struct ApiClient {
     client: reqwest::Client,
 }

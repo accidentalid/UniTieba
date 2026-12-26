@@ -23,6 +23,7 @@ interface SubRow {
 
 const props = defineProps({
   post: { type: Object as PropType<Post>, required: true },
+  highlight: { type: String, default: '' },
   mine: { type: Boolean, default: false },
   noImg: { type: Boolean, default: false },
   narrative: { type: Boolean, default: false },
@@ -126,7 +127,13 @@ function goUserByKey(): void {
       </header>
       <div v-if="!opBlock" class="fl-sub">{{ sub }}</div>
 
-      <RichContent class="fl-text" :contents="post.contents" :no-image="noImg" />
+      <RichContent
+        class="fl-text"
+        :contents="post.contents"
+        :owner="post.id"
+        :highlight="highlight"
+        :no-image="noImg"
+      />
       <p v-if="post.sign" class="fl-sign">{{ post.sign }}</p>
 
       <div v-if="rows.length" class="fl-subposts">

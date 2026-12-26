@@ -16,8 +16,9 @@
   /* 强调色（由 settings store 按预设写入 --accent-rgb，其余全部派生） */
   --accent-rgb: 70, 108, 236;
   --accent: rgb(var(--accent-rgb));
-  --accent-hover: color-mix(in srgb, var(--accent), #000 9%);
-  --accent-active: color-mix(in srgb, var(--accent), #000 18%);
+  --accent-tint: #000;
+  --accent-hover: color-mix(in srgb, var(--accent), var(--accent-tint) 9%);
+  --accent-active: color-mix(in srgb, var(--accent), var(--accent-tint) 18%);
   --accent-soft: rgba(var(--accent-rgb), 0.1);
   --accent-soft-hover: rgba(var(--accent-rgb), 0.17);
   --accent-border: rgba(var(--accent-rgb), 0.3);
@@ -55,7 +56,7 @@
 
   --text-1: #1a1d24;
   --text-2: #585f6c;
-  --text-3: #8a919e;
+  --text-3: #686f7c;
   --text-4: #b7bcc6;
 
   /* 标签页状态（跟随窗口材质，见 data-shell） */
@@ -70,6 +71,19 @@
   --shadow-lg: 0 22px 60px rgba(20, 24, 33, 0.2), 0 4px 14px rgba(20, 24, 33, 0.08);
   --shadow-pop: 0 0 0 1px rgba(20, 24, 33, 0.06), 0 10px 30px rgba(20, 24, 33, 0.13);
 
+  --paper-warm: #f7f1e5;
+  --paper-gray: #e9edee;
+  --paper-night: #11161e;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --viewer-text: #fafbff;
+  --viewer-secondary: #c5c8d2;
+  --viewer-line: rgba(255, 255, 255, 0.32);
+  --viewer-hover: rgba(255, 255, 255, 0.15);
+  --viewer-panel: rgba(46, 48, 55, 0.97);
   /* 圆角 */
   --radius-xs: 5px;
   --radius-sm: 8px;
@@ -129,7 +143,7 @@
 
   --text-1: #ececf1;
   --text-2: #a9aeb9;
-  --text-3: #7d838f;
+  --text-3: #9ca3b0;
   --text-4: #565b66;
 
   --tab-active: #1d1e22;
@@ -158,12 +172,15 @@
 
 /* ---------- 阅读宽度 ---------- */
 :root[data-width='compact'] {
+  --paper-width: 74.42%;
   --reading-width: 640px;
 }
 :root[data-width='medium'] {
+  --paper-width: 83.72%;
   --reading-width: 720px;
 }
 :root[data-width='wide'] {
+  --paper-width: 100%;
   --reading-width: 860px;
 }
 
@@ -181,6 +198,78 @@
   --fs-2xl: 25px;
 }
 
+/* 阅读底色仅作用于帖子和设置中的预览。浅色纸与夜间纸各自有独立的文字和强调色。 */
+:root[data-leading='tight'] .reading-paper {
+  --lh-body: 1.5;
+}
+:root[data-leading='loose'] .reading-paper {
+  --lh-body: 2;
+}
+.reading-paper {
+  color: var(--text-1);
+  background-color: var(--bg-canvas);
+  --find-bg: #ffe5a3;
+  --find-text: #473509;
+}
+:root:not([data-paper='default']) .reading-paper {
+  --accent-rgb: var(--paper-accent-rgb);
+  --on-accent: var(--paper-on-accent);
+  --accent-tint: var(--paper-accent-tint);
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: color-mix(in srgb, var(--accent), var(--accent-tint) 9%);
+  --accent-active: color-mix(in srgb, var(--accent), var(--accent-tint) 18%);
+  --accent-soft: rgba(var(--accent-rgb), 0.1);
+  --accent-soft-hover: rgba(var(--accent-rgb), 0.17);
+  --accent-border: rgba(var(--accent-rgb), 0.34);
+  --accent-ring: rgba(var(--accent-rgb), 0.18);
+  --bg-input: var(--bg-surface);
+  --bg-sunken: color-mix(in srgb, var(--bg-canvas), var(--text-1) 5%);
+  --bg-sunken-2: color-mix(in srgb, var(--bg-canvas), var(--text-1) 9%);
+  --bg-subtle: color-mix(in srgb, var(--text-1) 6%, transparent);
+  --bg-subtle-hover: color-mix(in srgb, var(--text-1) 10%, transparent);
+  --bg-active: color-mix(in srgb, var(--text-1) 14%, transparent);
+  --stroke: color-mix(in srgb, var(--text-1) 11%, transparent);
+  --stroke-strong: color-mix(in srgb, var(--text-1) 20%, transparent);
+}
+:root[data-paper='warm'] .reading-paper {
+  color-scheme: light;
+  --bg-canvas: var(--paper-warm);
+  --bg-surface: #fffaf1;
+  --text-1: #382e24;
+  --text-2: #635648;
+  --text-3: #746450;
+  --text-4: #988670;
+}
+:root[data-paper='gray'] .reading-paper {
+  color-scheme: light;
+  --bg-canvas: var(--paper-gray);
+  --bg-surface: #f6f8f9;
+  --text-1: #232c31;
+  --text-2: #48565e;
+  --text-3: #596770;
+  --text-4: #899398;
+}
+:root[data-paper='night'] .reading-paper {
+  color-scheme: dark;
+  --bg-canvas: var(--paper-night);
+  --bg-surface: #202731;
+  --text-1: #dde3eb;
+  --text-2: #b0bccd;
+  --text-3: #96a3b5;
+  --text-4: #748092;
+}
+.reading-paper :is(.rich-link, .rich-at, .fl-author.op, .th-chip.is-on, .th-lab-btn) {
+  color: color-mix(in srgb, var(--accent), var(--text-1) 25%);
+}
+:root[data-paper='warm'] .pane-scroll:has(> .thread) {
+  background: var(--paper-warm);
+}
+:root[data-paper='gray'] .pane-scroll:has(> .thread) {
+  background: var(--paper-gray);
+}
+:root[data-paper='night'] .pane-scroll:has(> .thread) {
+  background: var(--paper-night);
+}
 /* ---------- 动效降级 ---------- */
 @media (prefers-reduced-motion: reduce) {
   :root {

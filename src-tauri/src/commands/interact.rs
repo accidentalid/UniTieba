@@ -261,6 +261,76 @@ pub async fn copy_image(state: State<'_, AppState>, url: String) -> Result<(), E
     .await
 }
 
+// 只按文件内容选择扩展名，保存原始字节以保留 GIF 动画及图片质量。
+fn image_extension(bytes: &[u8]) -> Result<&'static str, TiebaError> {
+    match image::guess_format(bytes) {
+        Ok(image::ImageFormat::Jpeg) => Ok("jpg"),
+        Ok(image::ImageFormat::Png) => Ok("png"),
+        Ok(image::ImageFormat::Gif) => Ok("gif"),
+        Ok(image::ImageFormat::WebP) => Ok("webp"),
+        _ => Err(TiebaError::Decode("无法识别图片格式".into())),
+    }
+}
+
+/// 将原图另存到用户在系统对话框选择的文件。取消返回 false。
+#[tauri::command]
+#[specta::specta]
+pub async fn save_image(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<bool, ErrorPayload> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+
+    call(&state, |client, _| {
+        Box::pin(async move {
+            let bytes = client.get_bytes(&url).await?;
+            let ext = image_extension(&bytes)?;
+            let mut dialog = app
+                .dialog()
+                .file()
+                .set_title("保存图片")
+                .add_filter("图片", &[ext])
+                .set_file_name(format!(
+                    "UniTieba-{}.{ext}",
+                    chrono::Local::now().format("%Y%m%d-%H%M%S")
+                ));
+            if let Some(window) = app.get_webview_window(crate::MAIN_WINDOW_LABEL) {
+                dialog = dialog.set_parent(&window);
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            dialog.save_file(move |file| {
+                let _ = tx.send(file);
+            });
+            let Some(file) = rx
+                .await
+                .map_err(|_| TiebaError::Storage("打开保存窗口失败".into()))?
+            else {
+                return Ok(false);
+            };
+            let path = file
+                .into_path()
+                .map_err(|_| TiebaError::Storage("不支持的文件位置".into()))?;
+            if !path
+                .extension()
+                .is_some_and(|name| name.eq_ignore_ascii_case(ext))
+            {
+                return Err(TiebaError::InvalidInput(format!("请选择 .{ext} 文件名")));
+            }
+            tokio::task::spawn_blocking(move || {
+                std::fs::write(path, bytes).map_err(|_| {
+                    TiebaError::Storage("图片保存失败，请检查目录权限和剩余空间".into())
+                })?;
+                Ok(true)
+            })
+            .await
+            .map_err(|_| TiebaError::Storage("图片保存任务中断".into()))?
+        })
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,6 +341,9 @@ mod tests {
         let img = image::RgbaImage::from_pixel(2, 3, image::Rgba([10, 20, 30, 255]));
         img.write_to(&mut buf, image::ImageFormat::Png)
             .expect("编码测试 PNG");
+        assert_eq!(image_extension(buf.get_ref()).unwrap(), "png");
+        assert_eq!(image_extension(b"GIF89a").unwrap(), "gif");
+        assert!(image_extension(b"<html>").is_err());
         let (w, h, raw) = decode_rgba_image(buf.get_ref()).expect("解码测试 PNG");
         assert_eq!((w, h), (2, 3));
         assert_eq!(raw.len(), 2 * 3 * 4);

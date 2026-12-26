@@ -1,0 +1,234 @@
+import { beforeEach, afterEach, it, expect, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { clearMocks } from '@tauri-apps/api/mocks'
+import { commands, type ContentFragment } from '../src/bindings.ts'
+import { installMockBackend } from '../src/dev/mock-backend.ts'
+import { call } from '../src/lib/api.ts'
+import { collectImages, galleryKey } from '../src/lib/gallery.ts'
+import { session } from '../src/stores/session.ts'
+import { ws } from '../src/stores/workspace.ts'
+import { recordHistory, rememberUser, history, saveReadingProgress, recordingOwner } from '../src/stores/library.ts'
+import { ACCENT_PRESETS, accentForeground, resetSettings, settings } from '../src/stores/settings.ts'
+import { closeOverlays, dismissTop, openCtx, openModal, ui } from '../src/stores/ui.ts'
+import RichContent from '../src/components/post/RichContent.vue'
+import LightboxModal from '../src/components/overlays/modals/LightboxModal.vue'
+import ThreadView from '../src/views/ThreadView.vue'
+import ProfileView from '../src/views/ProfileView.vue'
+import ReadingView from '../src/views/ReadingView.vue'
+
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  localStorage.clear()
+  resetSettings()
+  installMockBackend()
+  session.ready = true
+  session.user = null
+})
+afterEach(() => {
+  closeOverlays()
+  clearMocks()
+  session.user = null
+  session.ready = false
+  vi.restoreAllMocks()
+})
+
+const image = (url: string): ContentFragment => ({
+  type: 'image',
+  urlOrigin: url,
+  url720: '',
+  url960: url ? url + '-thumb' : '',
+  originSize: 0,
+  showWidth: 0,
+  showHeight: 0,
+  hash: ''
+})
+const text = (value: string): ContentFragment => ({ type: 'text', text: value })
+
+it('图文保持顺序，只合并相邻图片，跨组打开原图和右键查看都用楼层内的下标', async () => {
+  const contents = [text('甲'), image('a'), image('b'), text('乙'), image(''), image('a')]
+  const frames = collectImages([
+    { id: 1, floor: 3, contents: [image('a')] },
+    { id: 2, floor: 5, contents }
+  ])
+  expect(frames.map((f) => f.url)).toEqual(['a', 'a', 'b', 'a'])
+  const wrapper = mount(RichContent, {
+    props: { owner: 2, contents },
+    global: { provide: { [galleryKey]: () => frames } }
+  })
+  expect([...wrapper.element.children].map((el) => el.tagName)).toEqual(['P', 'DIV', 'P', 'DIV'])
+  const last = wrapper.findAll('.mgrid-item').at(-1)!
+  await last.trigger('click')
+  expect(ui.modal).toMatchObject({ type: 'lightbox', images: ['a', 'b', 'a'], index: 2, gallery: { owner: 2, frames } })
+  dismissTop()
+  await last.trigger('contextmenu')
+  expect(ui.ctx?.data).toMatchObject({ src: 'a', index: 2, gallery: { owner: 2 } })
+  await wrapper.setProps({ noImage: true })
+  expect(wrapper.find('img').exists()).toBe(false)
+  expect(wrapper.text()).toContain('甲乙')
+})
+
+it('大图按真实尺寸适宽，切图保留滚动，旋转普通图仍适合窗口，失败可重试', async () => {
+  const wrapper = mount(LightboxModal, { props: { images: ['first', 'second'] } })
+  const stage = wrapper.get('.lb-stage').element
+  Object.defineProperties(stage, { clientWidth: { value: 600 }, clientHeight: { value: 440 } })
+  async function load(w: number, h: number) {
+    const img = wrapper.get('.lb-img')
+    Object.defineProperties(img.element, {
+      naturalWidth: { value: w, configurable: true },
+      naturalHeight: { value: h, configurable: true }
+    })
+    await img.trigger('load')
+    await nextTick()
+  }
+  const width = () => (wrapper.get('.lb-canvas').element as HTMLElement).style.width
+  await load(1080, 6000)
+  expect(width()).toBe('600px')
+  stage.scrollTop = 670
+  await wrapper.get('.next').trigger('click')
+  await wrapper.get('.lb-img').trigger('error')
+  expect(wrapper.get('.lb-error').text()).toContain('重新加载')
+  await wrapper.get('.lb-error button').trigger('click')
+  await load(1080, 640)
+  await wrapper.get('button[title="旋转 (R)"]').trigger('click')
+  expect((wrapper.get('.lb-canvas').element as HTMLElement).style.height).toBe('440px')
+  await wrapper.get('.prev').trigger('click')
+  await load(1080, 6000)
+  expect(stage.scrollTop).toBe(670)
+  expect(width()).toBe('600px')
+})
+
+it('同一原图在不同楼层不串位，切换浏览范围保持当前图', async () => {
+  const frames = collectImages([
+    { floor: 2, id: 10, contents: [image('b'), image('a')] },
+    { floor: 4, id: 20, contents: [image('a')] }
+  ])
+  const wrapper = mount(LightboxModal, { props: { gallery: { owner: 20, frames } } })
+  expect(wrapper.get('.count').text()).toBe('1 / 1')
+  await wrapper.get('.lb-head .scope').trigger('click')
+  expect(wrapper.get('.count').text()).toBe('3 / 3')
+  await wrapper.get('.next').trigger('click')
+  expect(wrapper.get('.lb-img').attributes('src')).toBe('b')
+  await wrapper.get('.lb-head .scope').trigger('click')
+  expect(wrapper.get('.count').text()).toBe('1 / 2')
+})
+
+it('Esc 逐层退出图片菜单、看图和原先的楼中楼', () => {
+  openModal('subReply', { postId: 102 })
+  const original = ui.modal
+  openModal('lightbox', { images: ['pic'] })
+  openCtx('image', new MouseEvent('contextmenu'), {})
+  expect(dismissTop()).toBe(true)
+  expect(ui.modal?.type).toBe('lightbox')
+  dismissTop()
+  expect(ui.modal).toBe(original)
+  expect(ui.coveredModal).toBeNull()
+  dismissTop()
+  expect(dismissTop()).toBe(false)
+})
+
+it('搜索按字面量高亮，Enter 循环匹配，不会重拉帖子', async () => {
+  const detail = await call(commands.getPosts(1, 1, 30, 'asc', false, true, null))
+  detail.posts[0]!.contents = [text('x+y. 以及 X+Y.')]
+  detail.posts[1]!.contents = [text('xxxy1')]
+  const get = vi.spyOn(commands, 'getPosts').mockResolvedValue({ status: 'ok', data: detail })
+  const pane = document.createElement('div')
+  pane.className = 'pane-scroll'
+  document.body.appendChild(pane)
+  const host = mount(ThreadView, {
+    props: { route: { view: 'thread', threadId: 1 }, pane: ws.focused },
+    attachTo: pane
+  })
+  await flushPromises()
+  await host.get('button[title*="Ctrl + F"]').trigger('click')
+  const field = host.get('.find-bar input')
+  await field.setValue('x+y.')
+  await nextTick()
+  expect(host.findAll('mark')).toHaveLength(2)
+  expect(host.get('mark.current').text()).toBe('x+y.')
+  await field.trigger('keydown', { key: 'Enter' })
+  expect(host.get('mark.current').text()).toBe('X+Y.')
+  await field.trigger('keydown', { key: 'Enter', shiftKey: true })
+  expect(host.get('mark.current').text()).toBe('x+y.')
+  await field.trigger('keydown', { key: 'Escape' })
+  expect(host.find('mark').exists()).toBe(false)
+  expect(get).toHaveBeenCalledTimes(1)
+  pane.remove()
+})
+
+it('资料请求失败时不串用本人头像与昵称，保留被访问者缓存和重试入口', async () => {
+  session.user = { uid: 11, name: '本地账号', portrait: 'local-person' }
+  rememberUser({ id: 44, name: '目标用户', portrait: 'other-person' })
+  vi.spyOn(commands, 'getUserProfile').mockRejectedValue(new Error('断网'))
+  const view = mount(ProfileView, { props: { route: { view: 'profile', userId: 44 }, pane: 'left' } })
+  await flushPromises()
+  expect(view.get('.pf-name').text()).toContain('目标用户')
+  expect(view.get('.pf-avatar img').attributes('src')).toContain('other-person')
+  expect(view.find('.pf-links').exists()).toBe(false)
+  expect(view.get('.pf-stats').text()).toContain('—')
+  expect(view.get('.pf-err').text()).toContain('重试')
+  const unknown = mount(ProfileView, { props: { route: { view: 'profile', userId: 45 }, pane: 'left' } })
+  await flushPromises()
+  expect(unknown.text()).not.toContain('本地账号')
+  expect(unknown.find('.pf-avatar img').exists()).toBe(false)
+})
+it('游客直接进入阅读历史，可按吧名过滤并显示楼层，清空需要两次确认', async () => {
+  recordHistory(21, '远方', { id: 105, name: '旅行', avatar: '' })
+  saveReadingProgress(21, 205, 126, recordingOwner.value)
+  recordHistory(22, '今日', undefined)
+  const view = mount(ReadingView, { props: { route: { view: 'reading', section: 'history' }, pane: 'left' } })
+  await view.get('.list-filter input').setValue('旅行吧')
+  expect(view.findAll('.reading-row')).toHaveLength(1)
+  expect(view.text()).toContain('从第 126 楼继续')
+  const clear = view.get('.reading-tools button')
+  await clear.trigger('click')
+  expect(history.value.length).toBe(2)
+  await clear.trigger('click')
+  expect(history.value).toEqual([])
+})
+
+it('收藏快捷入口首次显示就拉取，未登录时不发请求', async () => {
+  session.user = { uid: 12, name: '浏览者', portrait: '' }
+  const get = vi.spyOn(commands, 'getStoredThreads').mockResolvedValue({ status: 'ok', data: { items: [] } })
+  const view = mount(ReadingView, { props: { route: { view: 'reading', section: 'favorites' }, pane: 'left' } })
+  await flushPromises()
+  expect(get).toHaveBeenCalledExactlyOnceWith(0, 20)
+  session.user = null
+  session.epoch++
+  await flushPromises()
+  expect(get).toHaveBeenCalledTimes(1)
+  expect(view.text()).toContain('登录后查看收藏')
+})
+
+it('六组强调色在明暗两种模式下的按钮文字对比度均达到 4.5', () => {
+  function lum(rgb: number[]) {
+    const c = rgb.map((n) => n / 255).map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!
+  }
+  for (const color of ACCENT_PRESETS) {
+    for (const str of [color.rgb, color.darkRgb]) {
+      const fg = accentForeground(str)
+        .slice(1)
+        .match(/../g)!
+        .map((pair) => parseInt(pair, 16))
+      const bg = str.split(',').map(Number)
+      const a = lum(fg),
+        b = lum(bg)
+      expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toBeGreaterThanOrEqual(4.5)
+    }
+  }
+})
+it('阅读底色与行距持久化，纸张的颜色不影响窗口主题', async () => {
+  settings.theme = 'dark'
+  settings.paper = 'warm'
+  settings.leading = 'loose'
+  await nextTick()
+  const root = document.documentElement
+  expect(root.dataset.theme).toBe('dark')
+  expect(root.dataset.paper).toBe('warm')
+  expect(root.style.getPropertyValue('--paper-accent-rgb')).toBe(ACCENT_PRESETS[0]!.rgb)
+  expect(JSON.parse(localStorage.getItem('unitieba.settings.v1')!)).toMatchObject({ paper: 'warm', leading: 'loose' })
+  resetSettings()
+  expect(root.dataset.paper).toBe('default')
+  expect(root.dataset.leading).toBe('normal')
+})

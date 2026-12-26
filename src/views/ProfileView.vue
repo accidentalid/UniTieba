@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* 「我的」/ 用户主页：资料头 + 页签（对照 Oolong 的用户主页：主题 / 回复 + 关注按钮）。
-   本人多两个页签：收藏（收藏列表接口）和浏览历史（只存本机）。
+   本人可从快捷入口进入阅读中心，复用收藏与本地进度。
    回复列表只有本人可见（查别人是空列表），所以他人主页不给「回复」页签。
    每个页签是一条独立的路由（KeepAlive 一个路由一个实例），这里只管当前页签的那一份列表。
    列表的形态照搬 Oolong `UserPostPage`：主题用普通的帖子卡片（UserThread → FeedCard）；
@@ -9,6 +9,7 @@
 import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import Icon from '../components/ui/Icon.vue'
 import Avatar from '../components/ui/Avatar.vue'
+import ListFilter from '../components/ui/ListFilter.vue'
 import BackToTop from '../components/ui/BackToTop.vue'
 import LevelBadge from '../components/ui/LevelBadge.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
@@ -20,8 +21,6 @@ import {
   commands,
   type FollowedForum,
   type FollowedForumsPage,
-  type StoredThread,
-  type StoredThreadsPage,
   type UserBrief,
   type UserContentItem,
   type UserContentPage,
@@ -30,16 +29,7 @@ import {
 import { avatarUrl, formatCount, timeAgo } from '../lib/format'
 import { cardFromUserThread, type ThreadCard as ThreadCardModel } from '../lib/models'
 import { usePaged } from '../composables/usePaged'
-import {
-  clearHistory,
-  forumOf,
-  history,
-  rememberForum,
-  rememberThread,
-  rememberUser,
-  userOf,
-  type ForumRef
-} from '../stores/library'
+import { forumOf, rememberForum, rememberThread, rememberUser, userOf, type ForumRef } from '../stores/library'
 import { session } from '../stores/session'
 import {
   createTab,
@@ -55,12 +45,9 @@ import {
 import { openModal, toast } from '../stores/ui'
 import { settings } from '../stores/settings.ts'
 
-type Tab = 'threads' | 'posts' | 'forums' | 'favorites' | 'history'
+type Tab = 'threads' | 'posts' | 'forums'
 /** 回复列表每页条数（主题帖列表的条数由服务端定）。 */
 const POSTS_SIZE = 20
-/** 收藏列表每页条数（对照 Oolong `STORE_PAGE_SIZE`）。 */
-const STORE_SIZE = 20
-
 const props = defineProps({
   tabId: String,
   route: { type: Object as PropType<Route>, required: true },
@@ -77,13 +64,7 @@ const uid = computed(() => (isSelf.value ? selfUid.value : routeUid.value))
 const tabs = computed(() => [
   { value: 'threads', label: '主题' },
   ...(isSelf.value ? [{ value: 'posts', label: '回复' }] : []),
-  { value: 'forums', label: home.value?.forumCount ? `关注的吧 (${home.value.forumCount})` : '关注的吧' },
-  ...(isSelf.value
-    ? [
-        { value: 'favorites', label: '收藏' },
-        { value: 'history', label: '浏览历史' }
-      ]
-    : [])
+  { value: 'forums', label: '关注的吧' }
 ])
 const tab = computed<Tab>(() => {
   const value = props.route.tab
@@ -103,11 +84,20 @@ const home = shallowRef<UserHome | null>(null)
 const homeError = ref('')
 const following = ref(false)
 
+const self = computed(() => (isSelf.value ? session.user : null))
 const name = computed(
-  () => home.value?.nickName || home.value?.name || userOf(uid.value)?.name || session.user?.name || ''
+  () =>
+    home.value?.nickName ||
+    home.value?.name ||
+    userOf(uid.value)?.name ||
+    self.value?.name ||
+    (homeError.value ? '用户 ' + uid.value : '…')
 )
-const portrait = computed(() => home.value?.portrait || session.user?.portrait || userOf(uid.value)?.portrait || '')
-
+const portrait = computed(() => home.value?.portrait || userOf(uid.value)?.portrait || self.value?.portrait || '')
+const details = ref(false)
+function openReading(section: string) {
+  navigate({ view: 'reading', section }, { tabId: props.tabId })
+}
 const stats = computed(() => {
   const h = home.value
   return [
@@ -137,18 +127,21 @@ const meta = computed(() => {
   return [h.tbAge ? `贴吧龄 ${h.tbAge}` : '', settings.showUserId ? h.ipLocation : ''].filter(Boolean).join(' · ')
 })
 
+let requestId = 0
 async function loadHome(): Promise<void> {
-  if (!uid.value) {
-    home.value = null
-    return
-  }
+  const request = ++requestId
+  const target = uid.value
   homeError.value = ''
+  if (home.value?.id !== target) home.value = null
+  if (!target) return
   try {
-    const data = await call(commands.getUserProfile(uid.value))
+    const data = await call(commands.getUserProfile(target))
+    if (request !== requestId || target !== uid.value) return
+    if (data.id !== target) throw new Error('未能加载该用户的资料')
     home.value = data
     rememberUser({ id: data.id, name: data.nickName || data.name, portrait: data.portrait })
   } catch (err) {
-    homeError.value = errorMessage(err)
+    if (request === requestId && target === uid.value) homeError.value = errorMessage(err)
   }
 }
 
@@ -175,13 +168,11 @@ async function toggleFollow() {
 }
 
 /* ---------- 列表 ---------- */
-/** 列表里的一项：主题卡片 / 按帖分组的回复 / 收藏 / 浏览历史。 */
+/** 列表里的一项：主题卡片 / 按帖分组的回复 / 关注的吧。 */
 type Entry =
   | { kind: 'thread'; key: string; card: ThreadCardModel }
   | { kind: 'replies'; key: string; group: ReplyGroup }
   | { kind: 'forum'; key: string; forum: FollowedForum }
-  | { kind: 'stored'; key: string; row: StoredRow }
-  | { kind: 'history'; key: string; row: HistoryRow }
 
 /** 「回复」里按帖分的一组（对照 Oolong `UserReplies`）：这个用户在某个帖里的各条回复。 */
 interface ReplyGroup {
@@ -202,28 +193,6 @@ interface ReplyItem {
   isSubPost: boolean
   /** 发出时间（Unix 秒）。 */
   time: number
-}
-
-interface StoredRow {
-  postId?: number
-  tid: number
-  title: string
-  forumName: string
-  authorName: string
-  authorPortrait: string
-  /** 还没看过的新回复数。 */
-  fresh: number
-  /** 原帖已被删除。 */
-  gone: boolean
-}
-
-interface HistoryRow {
-  postId?: number
-  tid: number
-  title: string
-  forum: ForumRef | undefined
-  /** 最后一次看的时间（Unix 秒）。 */
-  at: number
 }
 
 /** 条目所在的吧：服务端对部分吧只给占位名「?」，这种不进缓存，显示时用已知的吧名。 */
@@ -273,30 +242,11 @@ function replyEntries(page: UserContentPage): Entry[] {
   return groups.map((group) => ({ kind: 'replies', key: `r:${group.tid}:${group.replies[0]?.pid ?? 0}`, group }))
 }
 
-function storedEntries(page: StoredThreadsPage): Entry[] {
-  const toEntry = (item: StoredThread): Entry => ({
-    kind: 'stored',
-    key: `s:${item.threadId}`,
-    row: {
-      tid: item.threadId,
-      title: item.title || '（无标题）',
-      forumName: item.forumName,
-      authorName: item.author.nameShow || item.author.name,
-      authorPortrait: item.author.portrait,
-      postId: item.markPid > 0 ? item.markPid : undefined,
-      fresh: item.newPostCount,
-      gone: item.isDeleted
-    }
-  })
-  return page.items.map(toEntry)
-}
-
-const isStored = computed(() => tab.value === 'favorites')
 const isPosts = computed(() => tab.value === 'posts')
 const isForums = computed(() => tab.value === 'forums')
 const forumsNeedLogin = computed(() => isForums.value && session.ready && !session.user)
 // 游客没有「我的」，查看他人「关注的吧」也需登录
-const active = computed(() => uid.value > 0 && tab.value !== 'history' && !forumsNeedLogin.value)
+const active = computed(() => uid.value > 0 && !forumsNeedLogin.value)
 
 const {
   items,
@@ -306,39 +256,32 @@ const {
   loaded,
   loadMore,
   reload: reloadList
-} = usePaged<UserContentPage | StoredThreadsPage | FollowedForumsPage, Entry, number>({
+} = usePaged<UserContentPage | FollowedForumsPage, Entry, number>({
   head: () => 1,
   fetch: async (cursor) => {
-    if (isStored.value) return call(commands.getStoredThreads((cursor - 1) * STORE_SIZE, STORE_SIZE))
     if (isPosts.value) return call(commands.getUserPosts(uid.value, cursor, POSTS_SIZE))
     if (isForums.value) return call(commands.getFollowForums(cursor, 50, uid.value))
     return call(commands.getUserThreads(uid.value, cursor))
   },
-  // 主题 / 回复列表没有分页字段，空页即到底；收藏列表一页不满即是最后一页；关注的吧用 hasMore
+  // 主题 / 回复列表没有分页字段，空页即到底；关注的吧用 hasMore
   next: (page, cursor) =>
-    isStored.value
-      ? (page as StoredThreadsPage).items.length < STORE_SIZE
-        ? null
-        : cursor + 1
-      : isForums.value
-        ? (page as FollowedForumsPage).hasMore
-          ? cursor + 1
-          : null
-        : (page as UserContentPage).items.length
-          ? cursor + 1
-          : null,
+    isForums.value
+      ? (page as FollowedForumsPage).hasMore
+        ? cursor + 1
+        : null
+      : (page as UserContentPage).items.length
+        ? cursor + 1
+        : null,
   items: (page) =>
-    isStored.value
-      ? storedEntries(page as StoredThreadsPage)
-      : isPosts.value
-        ? replyEntries(page as UserContentPage)
-        : isForums.value
-          ? (page as FollowedForumsPage).forums.map((forum) => ({
-              kind: 'forum' as const,
-              key: `f:${forum.fid}`,
-              forum
-            }))
-          : threadEntries(page as UserContentPage),
+    isPosts.value
+      ? replyEntries(page as UserContentPage)
+      : isForums.value
+        ? (page as FollowedForumsPage).forums.map((forum) => ({
+            kind: 'forum' as const,
+            key: `f:${forum.fid}`,
+            forum
+          }))
+        : threadEntries(page as UserContentPage),
   key: (entry) => entry.key
 })
 
@@ -357,24 +300,26 @@ const entries = computed<Entry[]>(() => {
   return out
 })
 
-const historyEntries = computed<Entry[]>(() =>
-  history.value.map((entry) => ({
-    kind: 'history',
-    key: `h:${entry.tid}`,
-    row: {
-      tid: entry.tid,
-      postId: entry.postId,
-      title: entry.title || '（无标题）',
-      forum: forumOf(entry.forumId),
-      at: entry.at
-    }
-  }))
-)
-
-const rows = computed<Entry[]>(() => (tab.value === 'history' ? historyEntries.value : entries.value))
+const filter = ref('')
+const query = computed(() => filter.value.trim().toLowerCase())
+const rows = computed(() => {
+  const q = query.value
+  if (!q) return entries.value
+  return entries.value.filter((entry) => {
+    if (entry.kind === 'thread')
+      return [entry.card.title, entry.card.summary, entry.card.forum.name + '吧'].some((text) =>
+        text.toLowerCase().includes(q)
+      )
+    if (entry.kind === 'forum') return (entry.forum.fname + '吧').toLowerCase().includes(q)
+    return (
+      entry.group.title.toLowerCase().includes(q) ||
+      entry.group.replies.some((row) => row.text.toLowerCase().includes(q))
+    )
+  })
+})
 
 const state = computed(() => {
-  if (!active.value && tab.value !== 'history') return 'idle'
+  if (!active.value) return 'idle'
   if (loading.value || !loaded.value) return 'loading'
   if (error.value) return 'error'
   return hasMore.value ? 'more' : 'end'
@@ -387,10 +332,6 @@ const emptyText = computed(() => {
       return '还没有回复过'
     case 'forums':
       return '还没有关注任何贴吧'
-    case 'favorites':
-      return '还没有收藏帖子'
-    case 'history':
-      return settings.incognito ? '无痕模式下不记录浏览历史' : '暂无浏览历史'
     default:
       return '还没有发过主题帖'
   }
@@ -408,24 +349,18 @@ watch(
 // 登录 / 退出后重新拉
 watch(
   () => session.epoch,
-  () => void reset()
+  () => {
+    filter.value = ''
+    details.value = false
+    home.value = null
+    void reset()
+  }
 )
 
 /* ---------- 打开 ---------- */
 /** 不带修饰键时，帖子按用户设置打开，吧页在原地打开。 */
 type OpenWhere = ReturnType<typeof where>
 const IN_PLACE: OpenWhere = { ctrl: false, shift: false, middle: false }
-
-function openStored(row: StoredRow, target: OpenWhere = IN_PLACE): void {
-  if (row.gone) return
-  rememberThread(row.tid, row.title)
-  openThread(row.tid, { ...target, postId: row.postId })
-}
-
-function openHistory(row: HistoryRow, target: OpenWhere = IN_PLACE): void {
-  rememberThread(row.tid, row.title, row.forum?.id)
-  openThread(row.tid, { ...target, postId: row.postId })
-}
 
 function openForum(forum: FollowedForum, target: OpenWhere = IN_PLACE): void {
   rememberForum({ id: forum.fid, name: forum.fname, avatar: forumOf(forum.fid)?.avatar ?? '' })
@@ -455,11 +390,6 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
   rememberThread(group.tid, group.title)
   openThread(group.tid, { ...target, ...(reply.isSubPost ? { commentId: reply.pid } : { postId: reply.pid }) })
 }
-
-async function onClearHistory() {
-  clearHistory()
-  toast('已清空浏览历史', { icon: 'checkCircle' })
-}
 </script>
 
 <template>
@@ -470,13 +400,16 @@ async function onClearHistory() {
         <div v-if="!uid" class="empty pf-state">
           <Icon name="user" :size="30" />
           <b>登录后查看你的主页</b>
-          <span>主题、回复、收藏和浏览记录都在这里</span>
+          <span>登录后查看主题、回复和收藏，游客也可以继续阅读</span>
           <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
+          <button type="button" class="btn btn-ghost" @click="openReading('history')">
+            <Icon name="history" :size="16" />浏览历史
+          </button>
         </div>
 
         <template v-else>
-          <header class="pf">
-            <Avatar :src="avatarUrl(portrait)" :name="name" :size="76" :radius="38" />
+          <header class="pf" :class="{ expanded: details }">
+            <Avatar class="pf-avatar" :src="avatarUrl(portrait)" :name="name" :size="76" :radius="38" />
             <div class="grow">
               <div class="pf-name">
                 <h1 class="selectable">{{ name || '…' }}</h1>
@@ -497,16 +430,18 @@ async function onClearHistory() {
                     :disabled="!home"
                     @click="openUserList(s.list, s.v)"
                   >
-                    <b class="num">{{ formatCount(s.v) }}</b>{{ s.k }}
+                    <b class="num">{{ home ? formatCount(s.v) : '—' }}</b>{{ s.k }}
                   </button>
                   <span v-else
-                    ><b class="num">{{ formatCount(s.v) }}</b
+                    ><b class="num">{{ home ? formatCount(s.v) : '—' }}</b
                     >{{ s.k }}</span
                   >
                 </template>
                 <span v-if="meta" class="pf-meta">{{ meta }}</span>
               </div>
-              <p v-if="homeError" class="pf-err">{{ homeError }}</p>
+              <p v-if="homeError" class="pf-err">
+                {{ homeError }} <button type="button" class="btn btn-ghost btn-xs" @click="loadHome">重试</button>
+              </p>
             </div>
             <div v-if="isSelf" class="pf-cta">
               <button class="btn" type="button" @click="openModal('account')">
@@ -527,19 +462,30 @@ async function onClearHistory() {
                 <Icon name="prohibited" :size="15" />拉黑
               </button>
             </div>
+            <button
+              v-if="home"
+              type="button"
+              class="btn btn-ghost btn-xs pf-more"
+              :aria-expanded="details"
+              @click="details = !details"
+            >
+              {{ details ? '收起资料' : '更多资料' }}<Icon :name="details ? 'chevronUp' : 'chevronDown'" :size="13" />
+            </button>
           </header>
-
+          <nav v-if="isSelf" class="pf-links" aria-label="阅读快捷入口">
+            <button type="button" @click="openReading('continue')"><Icon name="book" :size="17" />继续阅读</button>
+            <button type="button" @click="openReading('favorites')"><Icon name="favorite" :size="17" />我的收藏</button>
+            <button type="button" @click="openReading('history')"><Icon name="history" :size="17" />浏览历史</button>
+          </nav>
           <div class="sticky-bar pf-tabs">
             <SegmentedControl v-model="tabModel" :options="tabs" />
-            <span class="spacer" />
-            <button
-              v-if="tab === 'history' && rows.length"
-              class="btn btn-ghost btn-xs"
-              type="button"
-              @click="onClearHistory"
-            >
-              清空历史
-            </button>
+            <ListFilter
+              v-if="!forumsNeedLogin && (entries.length || filter)"
+              v-model="filter"
+              :placeholder="
+                tab === 'forums' ? '筛选已加载的吧' : tab === 'posts' ? '筛选已加载的回复' : '筛选已加载的主题'
+              "
+            />
           </div>
 
           <template v-for="entry in rows" :key="entry.key">
@@ -608,54 +554,6 @@ async function onClearHistory() {
               </div>
               <Icon name="chevronRight" :size="16" class="row-chev" />
             </article>
-
-            <!-- 收藏 -->
-            <article
-              v-else-if="entry.kind === 'stored'"
-              class="row"
-              :class="{ 'is-gone': entry.row.gone }"
-              role="button"
-              tabindex="0"
-              @click="openStored(entry.row, where($event))"
-              @auxclick.middle.prevent="openStored(entry.row, where($event))"
-              @keydown.enter="openStored(entry.row)"
-            >
-              <Avatar :src="avatarUrl(entry.row.authorPortrait)" :name="entry.row.authorName" :size="44" :radius="22" />
-              <div class="grow">
-                <div class="row-title">
-                  {{ entry.row.title }}
-                  <span v-if="entry.row.fresh > 0" class="badge badge-hot">{{ entry.row.fresh }} 条新回复</span>
-                  <span v-if="entry.row.gone" class="badge">原帖已删除</span>
-                </div>
-                <div class="row-sub">{{ entry.row.forumName }} · 楼主 {{ entry.row.authorName }}</div>
-              </div>
-              <Icon name="chevronRight" :size="16" class="row-chev" />
-            </article>
-
-            <!-- 浏览历史 -->
-            <article
-              v-else
-              class="row"
-              role="button"
-              tabindex="0"
-              @click="openHistory(entry.row, where($event))"
-              @auxclick.middle.prevent="openHistory(entry.row, where($event))"
-              @keydown.enter="openHistory(entry.row)"
-            >
-              <Avatar
-                :src="entry.row.forum?.avatar ?? ''"
-                :name="entry.row.forum?.name ?? '吧'"
-                :size="44"
-                :radius="10"
-              />
-              <div class="grow">
-                <div class="row-title">{{ entry.row.title }}</div>
-                <div class="row-sub">
-                  {{ entry.row.forum?.name ? `${entry.row.forum.name} · ` : '' }}浏览于 {{ timeAgo(entry.row.at) }}
-                </div>
-              </div>
-              <Icon name="chevronRight" :size="16" class="row-chev" />
-            </article>
           </template>
 
           <div v-if="forumsNeedLogin" class="empty pf-state">
@@ -663,7 +561,13 @@ async function onClearHistory() {
             <b>登录后查看关注的贴吧</b>
             <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
           </div>
-          <LoadMore v-else-if="rows.length && tab !== 'history'" :state="state" @more="loadMore" @retry="loadMore">
+          <div v-else-if="query" class="pf-results">
+            <span>{{ rows.length ? '已匹配 ' + rows.length + ' 项' : '已加载内容中没有匹配项' }}</span>
+            <button v-if="hasMore" class="btn btn-sm" type="button" :disabled="loading" @click="loadMore">
+              {{ loading ? '加载中…' : error ? '重试' : '加载更多' }}
+            </button>
+          </div>
+          <LoadMore v-else-if="rows.length" :state="state" @more="loadMore" @retry="loadMore">
             <template #error>{{ error }}</template>
           </LoadMore>
           <div v-else-if="state === 'loading' && !rows.length" class="empty pf-state">
@@ -675,19 +579,8 @@ async function onClearHistory() {
             <span>{{ error }}</span>
             <button class="btn" type="button" @click="loadMore">重试</button>
           </div>
-          <div v-else-if="!rows.length && (state === 'end' || tab === 'history')" class="empty pf-state">
-            <Icon
-              :name="
-                tab === 'favorites'
-                  ? 'favorite'
-                  : tab === 'history'
-                    ? 'history'
-                    : tab === 'forums'
-                      ? 'navForums'
-                      : 'comment'
-              "
-              :size="32"
-            />{{ emptyText }}
+          <div v-else-if="!rows.length && state === 'end'" class="empty pf-state">
+            <Icon :name="tab === 'forums' ? 'navForums' : 'comment'" :size="32" />{{ emptyText }}
           </div>
         </template>
       </div>
@@ -849,7 +742,7 @@ async function onClearHistory() {
   color: var(--accent);
 }
 
-/* 收藏 / 浏览历史 */
+/* 关注的吧 */
 .row {
   display: flex;
   align-items: flex-start;
@@ -860,10 +753,6 @@ async function onClearHistory() {
 }
 .row:hover .row-title {
   color: var(--accent);
-}
-.row.is-gone {
-  opacity: 0.6;
-  cursor: default;
 }
 .row-title {
   display: flex;
@@ -884,5 +773,157 @@ async function onClearHistory() {
   color: var(--text-4);
   flex-shrink: 0;
   margin-top: 14px;
+}
+.pf-name h1,
+.pf-bio,
+.pf-id,
+.pf-err,
+.rg-author b {
+  overflow-wrap: anywhere;
+}
+.pf-more {
+  display: none;
+}
+.pf-links {
+  display: flex;
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  padding: var(--space-xs);
+}
+.pf-links button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  flex: 1;
+  padding: var(--space-sm) 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pf-links button:hover {
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+.pf-links :deep(.icon) {
+  color: var(--accent);
+}
+.pf-tabs {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pf-results {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+@container pane (max-width:650px) {
+  .pf {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: 0 0 var(--space-md);
+  }
+  .pf > .grow {
+    display: contents;
+  }
+  .pf-avatar {
+    width: 44px !important;
+    height: 44px !important;
+    font-size: var(--fs-lg) !important;
+  }
+  .pf-name {
+    gap: var(--space-xs);
+    align-items: center;
+  }
+  .pf-name h1 {
+    font-size: var(--fs-lg);
+    max-width: 100%;
+  }
+  .pf:not(.expanded) .pf-name h1 {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .pf-cta {
+    grid-area: 1/3;
+    gap: var(--space-xs);
+  }
+  .pf-cta .btn {
+    font-size: var(--fs-xs);
+    padding: 0 var(--space-sm);
+    height: 28px;
+  }
+  .pf-cta .btn :deep(.icon) {
+    display: none;
+  }
+  .pf:not(.expanded) :is(.pf-id, .pf-bio, .pf-meta, .pf-badge) {
+    display: none;
+  }
+  .pf-more {
+    display: flex;
+    grid-column: 1/-1;
+    justify-self: start;
+  }
+  .pf-stats,
+  .pf-bio,
+  .pf-err {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .pf-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-xs);
+    padding-top: var(--space-xs);
+  }
+  .pf-stats > span:not(.pf-meta),
+  .pf-stat-btn {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+  }
+  .pf-meta {
+    grid-column: 1/-1;
+    margin: var(--space-xs) 0;
+  }
+  .pf-stats b {
+    font-size: var(--fs-md);
+    margin-right: 0;
+  }
+  .pf-tabs :deep(.list-filter) {
+    width: 100%;
+  }
+  .pf-tabs :deep(.seg) {
+    max-width: 100%;
+    width: 100%;
+  }
+  .pf-tabs :deep(.seg-btn) {
+    padding-inline: var(--space-xs);
+    flex: 1 0 auto;
+  }
+  .pf-links button {
+    font-size: var(--fs-xs);
+    gap: var(--space-xs);
+  }
+  .rg-origin,
+  .rg-reply {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+@container pane (max-width:345px) {
+  .pf-links button {
+    flex-direction: column;
+  }
+  .pf:not(.expanded) .pf-name > :not(h1) {
+    display: none;
+  }
 }
 </style>

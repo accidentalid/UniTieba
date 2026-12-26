@@ -9,6 +9,9 @@ export const commands = {
 	/**  拉取指定吧的主题帖列表（游客或当前登录账号）。 */
 	getThreads: (fname: string, page: number, pageSize: number, sort: ThreadSort, isGood: boolean, options?: InvokeOptions) => typedError<ThreadPage, ErrorPayload>(__TAURI_INVOKE("get_threads", { fname, page, pageSize, sort, isGood }, options)),
 	readTiebaLink: (options?: InvokeOptions) => typedError<string | null, ErrorPayload>(__TAURI_INVOKE("read_tieba_link", undefined, options)),
+	mcpConnection: (uid: number, options?: InvokeOptions) => typedError<McpConnection | null, ErrorPayload>(__TAURI_INVOKE("mcp_connection", { uid }, options)),
+	setMcpEnabled: (enabled: boolean, uid: number, options?: InvokeOptions) => typedError<McpConnection | null, ErrorPayload>(__TAURI_INVOKE("set_mcp_enabled", { enabled, uid }, options)),
+	copyMcpConfig: (uid: number, part: McpConfigPart, options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("copy_mcp_config", { uid, part }, options)),
 	/**
 	 *  取帖子详情（楼层列表）。
 	 * 
@@ -118,6 +121,8 @@ export const commands = {
 	getReportUrl: (pid: number, options?: InvokeOptions) => typedError<ReportInfo, ErrorPayload>(__TAURI_INVOKE("get_report_url", { pid }, options)),
 	/**  下载网络图片并写入系统剪贴板（先过 `net::validate_url` 安全校验，支持 PNG/JPEG/GIF/WebP）。 */
 	copyImage: (url: string, options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("copy_image", { url }, options)),
+	/**  将原图另存到用户在系统对话框选择的文件。取消返回 false。 */
+	saveImage: (url: string, options?: InvokeOptions) => typedError<boolean, ErrorPayload>(__TAURI_INVOKE("save_image", { url }, options)),
 	/**
 	 *  当前登录的账号；若本地已保存凭据但启动校验尚未完成（或此前断网未校验成），
 	 *  会等待/重试校验一次后再返回，避免界面启动抢跑把已登录用户误判为游客。
@@ -921,6 +926,16 @@ export type MSignResult = {
 	 *  取第一个非空者）；只要有吧签成就为空。
 	 */
 	refusal: string | null,
+};
+
+export type McpConfigPart = "url" | "authorization" | "claude" | "codex" | "json";
+
+/**  预览与实际复制共用模板，预览只含占位符。 */
+export type McpConnection = {
+	url: string,
+	claude: string,
+	codex: string,
+	json: string,
 };
 
 /**  消息条目里「被回复 / 被 @ 的那一层」：楼层 id + 被引用内容 + 其作者。 */
@@ -1830,6 +1845,9 @@ async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; dat
 export type MockCommandHandlers = {
     getThreads: (args: { fname: string; page: number; pageSize: number; sort: ThreadSort; isGood: boolean }) => ThreadPage | Promise<ThreadPage>,
     readTiebaLink: () => string | null | Promise<string | null>,
+    mcpConnection: (args: { uid: number }) => McpConnection | null | Promise<McpConnection | null>,
+    setMcpEnabled: (args: { enabled: boolean; uid: number }) => McpConnection | null | Promise<McpConnection | null>,
+    copyMcpConfig: (args: { uid: number; part: McpConfigPart }) => null | Promise<null>,
     getPosts: (args: { tid: number; page: number; pageSize: number; sort: PostSort; onlyThreadAuthor: boolean; withComments: boolean; anchorPid: number | null }) => ThreadDetail | Promise<ThreadDetail>,
     getComments: (args: { tid: number; pid: number; page: number; isComment: boolean; sort: CommentSort }) => CommentPage | Promise<CommentPage>,
     getFid: (args: { fname: string }) => number | Promise<number>,
@@ -1871,6 +1889,7 @@ export type MockCommandHandlers = {
     getBlackInfo: (args: { uid: number }) => BlacklistPermissions | Promise<BlacklistPermissions>,
     getReportUrl: (args: { pid: number }) => ReportInfo | Promise<ReportInfo>,
     copyImage: (args: { url: string }) => null | Promise<null>,
+    saveImage: (args: { url: string }) => boolean | Promise<boolean>,
     getCurrentUser: () => SelfInfo | null | Promise<SelfInfo | null>,
     loginWithBduss: (args: { bduss: string }) => LoginOutcome | Promise<LoginOutcome>,
     qrLoginStart: () => QrLoginView | Promise<QrLoginView>,
@@ -1930,6 +1949,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
         switch (cmd) {
             case "get_threads": return mockCommandHandler(mockHandlers.getThreads, "get_threads", args);
             case "read_tieba_link": return mockCommandHandler(mockHandlers.readTiebaLink, "read_tieba_link", args);
+            case "mcp_connection": return mockCommandHandler(mockHandlers.mcpConnection, "mcp_connection", args);
+            case "set_mcp_enabled": return mockCommandHandler(mockHandlers.setMcpEnabled, "set_mcp_enabled", args);
+            case "copy_mcp_config": return mockCommandHandler(mockHandlers.copyMcpConfig, "copy_mcp_config", args);
             case "get_posts": return mockCommandHandler(mockHandlers.getPosts, "get_posts", args);
             case "get_comments": return mockCommandHandler(mockHandlers.getComments, "get_comments", args);
             case "get_fid": return mockCommandHandler(mockHandlers.getFid, "get_fid", args);
@@ -1971,6 +1993,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_black_info": return mockCommandHandler(mockHandlers.getBlackInfo, "get_black_info", args);
             case "get_report_url": return mockCommandHandler(mockHandlers.getReportUrl, "get_report_url", args);
             case "copy_image": return mockCommandHandler(mockHandlers.copyImage, "copy_image", args);
+            case "save_image": return mockCommandHandler(mockHandlers.saveImage, "save_image", args);
             case "get_current_user": return mockCommandHandler(mockHandlers.getCurrentUser, "get_current_user", args);
             case "login_with_bduss": return mockCommandHandler(mockHandlers.loginWithBduss, "login_with_bduss", args);
             case "qr_login_start": return mockCommandHandler(mockHandlers.qrLoginStart, "qr_login_start", args);

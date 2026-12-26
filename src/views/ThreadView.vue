@@ -12,14 +12,18 @@ import {
   onDeactivated,
   nextTick,
   shallowRef,
+  provide,
   watch,
   type PropType
 } from 'vue'
+import { galleryKey, collectImages } from '../lib/gallery.ts'
 import Icon from '../components/ui/Icon.vue'
 import Avatar from '../components/ui/Avatar.vue'
 import LevelBadge from '../components/ui/LevelBadge.vue'
 import ForumBadge from '../components/ui/ForumBadge.vue'
 import FloorNav from '../components/thread/FloorNav.vue'
+import FindText from '../components/thread/FindText.vue'
+import { isImeKey } from '../lib/keyboard.ts'
 import FloorItem from '../components/thread/FloorItem.vue'
 import ReplyComposer from '../components/thread/ReplyComposer.vue'
 import LoadMore from '../components/ui/LoadMore.vue'
@@ -51,7 +55,7 @@ import {
 } from '../stores/library.ts'
 import { session } from '../stores/session'
 import { settings } from '../stores/settings.ts'
-import { navigate, type Pane, type Route } from '../stores/workspace.ts'
+import { navigate, ws, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal, openCtx, toast, ui } from '../stores/ui.ts'
 
 /** 每页楼层数。与网页版一致（站内链接的页码直接对应）。 */
@@ -178,6 +182,7 @@ const {
   key: (post) => post.id
 })
 
+provide(galleryKey, () => collectImages(posts.value))
 /** 页头的吧标识要吧头像，而帖子接口不带它：本地缓存里也没有（从链接 / 搜索直接进帖）时查一次吧信息。 */
 const avatarAsked = new Set<number>()
 function ensureForumAvatar(): void {
@@ -411,6 +416,60 @@ function onScroll(): void {
   }, 16)
 }
 
+// 在本窗格已渲染的正文中查找，标记由 Vue 输出，避免篡改正文 DOM 或触发额外翻页。
+const finding = ref(false)
+const findInput = ref<HTMLInputElement | null>(null)
+const findText = ref('')
+const searchWord = computed(() => (finding.value ? findText.value.trim() : ''))
+const hits = shallowRef<HTMLElement[]>([])
+const selected = ref(-1)
+function showFind() {
+  finding.value = true
+  void nextTick(() => {
+    findInput.value?.focus({ preventScroll: true })
+    findInput.value?.select()
+  })
+}
+function closeFind() {
+  finding.value = false
+  findText.value = ''
+}
+function selectHit(index: number) {
+  const list = hits.value
+  if (!list.length) return
+  list[selected.value]?.classList.remove('current')
+  selected.value = (index + list.length) % list.length
+  const el = list[selected.value]
+  el?.classList.add('current')
+  el?.scrollIntoView({ block: 'center', behavior: 'instant' })
+}
+function findKeys(e: KeyboardEvent) {
+  if (e.defaultPrevented || isImeKey(e) || ui.modal || ui.ctx || ui.popover || props.pane !== ws.focused) return
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && meta.value) {
+    e.preventDefault()
+    showFind()
+  } else if (finding.value && e.key === 'Escape') {
+    e.preventDefault()
+    closeFind()
+  } else if (finding.value && (e.key === 'F3' || (e.target === findInput.value && e.key === 'Enter'))) {
+    e.preventDefault()
+    selectHit(selected.value + (e.shiftKey ? -1 : 1))
+  }
+}
+watch(
+  [searchWord, posts],
+  ([q], [prev]) => {
+    const old = hits.value[selected.value]
+    old?.classList.remove('current')
+    hits.value =
+      q && root.value ? Array.from(root.value.querySelectorAll<HTMLElement>('.fl-text mark,.th-title mark')) : []
+    selected.value = old && q === prev ? hits.value.indexOf(old) : -1
+    if (selected.value >= 0) old?.classList.add('current')
+    else if (hits.value.length && scroller) selectHit(0)
+  },
+  { flush: 'post' }
+)
+
 // 每个窗格共用一个滚动容器。KeepAlive 初次挂载也会激活，避免重复绑定。
 function startTracking(): void {
   if (scroller) return
@@ -418,6 +477,7 @@ function startTracking(): void {
   if (!scroller) return
   lastScrollTop = scroller.scrollTop
   updateScrollBottom()
+  window.addEventListener('keydown', findKeys, true)
   window.addEventListener('pagehide', savePosition)
   scroller.addEventListener('scroll', onScroll, { passive: true })
   // images / fonts / resizing change the layout → re-measure
@@ -430,6 +490,7 @@ function startTracking(): void {
 }
 function stopTracking(): void {
   savePosition()
+  window.removeEventListener('keydown', findKeys, true)
   window.removeEventListener('pagehide', savePosition)
   scroller?.removeEventListener('scroll', onScroll)
   scroller = null
@@ -678,8 +739,45 @@ async function onSent(postId: number): Promise<void> {
 </script>
 
 <template>
-  <div ref="root" class="page thread" :style="{ '--frgb': 'var(--accent-rgb)' }">
+  <div ref="root" class="page thread reading-paper" :style="{ '--frgb': 'var(--accent-rgb)' }">
     <template v-if="meta && forum">
+      <div v-if="finding" class="find-wrap">
+        <div class="find-bar" role="search">
+          <Icon name="search" :size="16" />
+          <input
+            ref="findInput"
+            v-model="findText"
+            aria-label="帖内搜索"
+            placeholder="查找已加载楼层"
+            maxlength="100"
+            spellcheck="false"
+          />
+          <span v-if="searchWord" class="num" aria-live="polite">{{
+            hits.length ? selected + 1 + ' / ' + hits.length : '无匹配'
+          }}</span>
+          <button
+            class="icon-btn icon-btn-sm"
+            type="button"
+            title="上一个 (Shift + Enter)"
+            :disabled="!hits.length"
+            @click="selectHit(selected - 1)"
+          >
+            <Icon name="chevronUp" :size="16" />
+          </button>
+          <button
+            class="icon-btn icon-btn-sm"
+            type="button"
+            title="下一个 (Enter)"
+            :disabled="!hits.length"
+            @click="selectHit(selected + 1)"
+          >
+            <Icon name="chevronDown" :size="16" />
+          </button>
+          <button class="icon-btn icon-btn-sm" type="button" title="关闭帖内搜索 (Esc)" @click="closeFind">
+            <Icon name="close" :size="16" />
+          </button>
+        </div>
+      </div>
       <FloorNav
         v-model:op-only="opOnly"
         v-model:reverse="reverse"
@@ -710,7 +808,8 @@ async function onSent(postId: number): Promise<void> {
           />
           <h1 class="th-title selectable">
             <span v-if="meta.isTop" class="badge badge-hot">顶</span>
-            <span v-if="meta.isGood" class="badge badge-good">精</span>{{ meta.title }}
+            <span v-if="meta.isGood" class="badge badge-good">精</span
+            ><FindText :text="meta.title" :query="searchWord" />
           </h1>
           <div class="th-meta">
             <Avatar :src="avatarUrl(meta.author.portrait)" :name="authorName" :size="40" :radius="20" />
@@ -748,6 +847,7 @@ async function onSent(postId: number): Promise<void> {
             v-if="opPost"
             :post="opPost"
             :mine="session.user?.uid === opPost.authorId"
+            :highlight="searchWord"
             :no-img="noImg"
             :narrative="narrative"
             :expanded="!!expanded[opPost.id]"
@@ -777,6 +877,15 @@ async function onSent(postId: number): Promise<void> {
             >
               <Icon name="spark" :size="14" />叙事线
             </button>
+            <button
+              class="chip th-chip"
+              :class="{ 'is-on': finding }"
+              type="button"
+              title="帖内搜索 (Ctrl + F)"
+              @click="showFind"
+            >
+              <Icon name="search" :size="15" /><span>帖内搜索</span>
+            </button>
             <span class="spacer" />
             <span class="th-progress num">#{{ currentFloor || 1 }} 楼</span>
           </div>
@@ -799,6 +908,7 @@ async function onSent(postId: number): Promise<void> {
             :key="post.id"
             :post="post"
             :mine="session.user?.uid === post.authorId"
+            :highlight="searchWord"
             :no-img="noImg"
             :narrative="narrative"
             :expanded="!!expanded[post.id]"
@@ -876,6 +986,9 @@ async function onSent(postId: number): Promise<void> {
 .th-forum {
   margin-left: -6px;
 }
+.thread {
+  min-height: 100%;
+}
 .th-title {
   margin-top: 10px;
   font-family: var(--font-display);
@@ -913,7 +1026,7 @@ async function onSent(postId: number): Promise<void> {
 @container pane (max-width: 460px) {
   .th-meta {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+    grid-template-columns: auto minmax(0, 1fr) repeat(4, auto);
     gap: 6px;
   }
   .th-meta .grow {
@@ -1034,5 +1147,87 @@ async function onSent(postId: number): Promise<void> {
 }
 .th-lab-btn:hover {
   text-decoration: underline;
+}
+.find-wrap {
+  position: sticky;
+  top: var(--space-sm);
+  height: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+.find-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  max-width: 100%;
+  width: 370px;
+  margin-left: auto;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-2);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-xs);
+}
+.find-bar input {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  outline: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+}
+.find-bar:focus-within {
+  box-shadow:
+    var(--shadow-pop),
+    inset 0 -2px var(--accent);
+}
+.th-title,
+.th-author {
+  overflow-wrap: anywhere;
+}
+@container pane (max-width:590px) {
+  .th-chip {
+    padding-inline: var(--space-sm);
+    gap: var(--space-xs);
+  }
+  .th-chip span,
+  .th-progress,
+  .th-tools .spacer {
+    display: none;
+  }
+}
+@container pane (max-width:420px) {
+  .th-chip:not(:last-of-type) :deep(.icon) {
+    display: none;
+  }
+  .th-tools {
+    gap: var(--space-xs);
+  }
+  .th-chip {
+    padding-inline: var(--space-xs);
+    flex: 1;
+    justify-content: center;
+  }
+  .th-chip:last-of-type {
+    flex: none;
+    width: 28px;
+  }
+  .th-meta {
+    gap: var(--space-xs);
+  }
+  .th-meta .icon-btn {
+    width: 26px;
+  }
+  .th-author {
+    flex-wrap: wrap;
+  }
+  .th-prev,
+  .th-closed {
+    flex-wrap: wrap;
+  }
 }
 </style>

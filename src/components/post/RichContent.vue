@@ -1,9 +1,11 @@
 <script setup lang="ts">
-/* 帖子 / 楼中楼的正文：按内容碎片渲染。图片、视频单独成块排在文字后面，其余内联。 */
+/* 帖子 / 楼中楼的正文：按内容碎片渲染。只合并相邻的同类内容，保留图文与视频的原始顺序。 */
 import { computed, reactive, type PropType } from 'vue'
 import type { ContentFragment } from '../../bindings'
 import { emoticonUrl, registerEmoticon, splitTextEmoticons } from '../../lib/emoticons'
 import { openExternal, tiebaLinkRoute, type TiebaLink } from '../../lib/external'
+import { picture } from '../../lib/gallery.ts'
+import FindText from '../thread/FindText.vue'
 import MediaGrid from './MediaGrid.vue'
 import VideoPlayer from './VideoPlayer.vue'
 import { createTab, navigate, openThread, threadClick, ws } from '../../stores/workspace.ts'
@@ -15,22 +17,39 @@ type Video = Extract<ContentFragment, { type: 'video' }>
 
 const props = defineProps({
   contents: { type: Array as PropType<ContentFragment[]>, default: () => [] },
-  noImage: { type: Boolean, default: false }
+  noImage: { type: Boolean, default: false },
+  owner: Number,
+  highlight: { type: String, default: '' }
 })
 
 /** 本组件实例内加载失败的表情 URL，失败后退回 `[描述]` 文字。 */
 const failedEmojis = reactive(new Set<string>())
 
-const inline = computed(() =>
-  props.contents.filter((item): item is Inline => item.type !== 'image' && item.type !== 'video')
-)
-const images = computed(() =>
-  props.contents.flatMap((item) => (item.type === 'image' ? [item.url960 || item.url720 || item.urlOrigin] : []))
-)
-const fullImages = computed(() =>
-  props.contents.flatMap((item) => (item.type === 'image' ? [item.urlOrigin || item.url960 || item.url720] : []))
-)
-const videos = computed(() => props.contents.filter((item): item is Video => item.type === 'video'))
+type Section =
+  | { kind: 'text'; items: Inline[] }
+  | { kind: 'images'; thumbs: string[]; originals: string[]; start: number }
+  | { kind: 'video'; video: Video }
+const sections = computed(() => {
+  const groups: Section[] = []
+  let count = 0
+  for (const part of props.contents) {
+    const last = groups.at(-1)
+    if (part.type === 'image') {
+      const { url, thumb } = picture(part)
+      if (!url || props.noImage) continue
+      if (last?.kind === 'images') {
+        last.thumbs.push(thumb)
+        last.originals.push(url)
+      } else groups.push({ kind: 'images', thumbs: [thumb], originals: [url], start: count })
+      count++
+    } else if (part.type === 'video') groups.push({ kind: 'video', video: part })
+    else if (part.type !== 'tiebaPlus') {
+      if (last?.kind === 'text') last.items.push(part)
+      else groups.push({ kind: 'text', items: [part] })
+    }
+  }
+  return groups
+})
 
 function emojiSrc(id: string, desc: string): string | null {
   registerEmoticon(id, desc)
@@ -58,61 +77,65 @@ function openLink(item: Link, event: MouseEvent): void {
 
 <template>
   <div class="rich">
-    <p v-if="inline.length" class="rich-text selectable">
-      <template v-for="(item, i) in inline" :key="i">
-        <template v-if="item.type === 'text'">
-          <template v-for="(piece, j) in splitTextEmoticons(item.text)" :key="j">
-            <template v-if="piece.type === 'text'">{{ piece.text }}</template>
+    <template v-for="(section, block) in sections" :key="block">
+      <p v-if="section.kind === 'text'" class="rich-text selectable">
+        <template v-for="(item, i) in section.items" :key="i">
+          <template v-if="item.type === 'text'">
+            <template v-for="(piece, j) in splitTextEmoticons(item.text)" :key="j">
+              <FindText v-if="piece.type === 'text'" :text="piece.text" :query="highlight" />
+              <img
+                v-else-if="!failedEmojis.has(piece.url)"
+                class="rich-emoji"
+                :src="piece.url"
+                :alt="`[${piece.desc}]`"
+                :title="piece.desc"
+                loading="lazy"
+                draggable="false"
+                @error="failedEmojis.add(piece.url)"
+              />
+              <span v-else class="rich-emoji-fallback">[{{ piece.desc }}]</span>
+            </template>
+          </template>
+          <template v-else-if="item.type === 'emoji'">
             <img
-              v-else-if="!failedEmojis.has(piece.url)"
+              v-if="emojiSrc(item.id, item.desc)"
               class="rich-emoji"
-              :src="piece.url"
-              :alt="`[${piece.desc}]`"
-              :title="piece.desc"
+              :src="emojiSrc(item.id, item.desc)!"
+              :alt="`[${item.desc || item.id}]`"
+              :title="item.desc || item.id"
               loading="lazy"
               draggable="false"
-              @error="failedEmojis.add(piece.url)"
+              @error="failedEmojis.add(emojiSrc(item.id, item.desc)!)"
             />
-            <span v-else class="rich-emoji-fallback">[{{ piece.desc }}]</span>
+            <span v-else class="rich-emoji-fallback">[{{ item.desc || item.id }}]</span>
           </template>
+          <span v-else-if="item.type === 'at'" class="rich-at"><FindText :text="item.text" :query="highlight" /></span>
+          <a
+            v-else-if="item.type === 'link'"
+            class="rich-link"
+            :href="item.url"
+            :title="item.url"
+            @click.prevent="openLink(item, $event)"
+            @auxclick.middle.prevent="openLink(item, $event)"
+            ><FindText :text="item.text || item.url" :query="highlight"
+          /></a>
+          <span v-else-if="item.type === 'voice'" class="rich-voice"
+            >[语音{{ item.duration ? ` ${Math.ceil(item.duration)}″` : '' }}]</span
+          >
+          <!-- tiebaPlus 是广告，不渲染 -->
         </template>
-        <template v-else-if="item.type === 'emoji'">
-          <img
-            v-if="emojiSrc(item.id, item.desc)"
-            class="rich-emoji"
-            :src="emojiSrc(item.id, item.desc)!"
-            :alt="`[${item.desc || item.id}]`"
-            :title="item.desc || item.id"
-            loading="lazy"
-            draggable="false"
-            @error="failedEmojis.add(emojiSrc(item.id, item.desc)!)"
-          />
-          <span v-else class="rich-emoji-fallback">[{{ item.desc || item.id }}]</span>
-        </template>
-        <span v-else-if="item.type === 'at'" class="rich-at">{{ item.text }}</span>
-        <a
-          v-else-if="item.type === 'link'"
-          class="rich-link"
-          :href="item.url"
-          :title="item.url"
-          @click.prevent="openLink(item, $event)"
-          @auxclick.middle.prevent="openLink(item, $event)"
-          >{{ item.text || item.url }}</a
-        >
-        <span v-else-if="item.type === 'voice'" class="rich-voice"
-          >[语音{{ item.duration ? ` ${Math.ceil(item.duration)}″` : '' }}]</span
-        >
-        <!-- tiebaPlus 是广告，不渲染 -->
-      </template>
-    </p>
-    <MediaGrid
-      v-if="!noImage && images.length"
-      class="rich-media"
-      :images="images"
-      :full-images="fullImages"
-      fixed-thumb
-    />
-    <VideoPlayer v-for="video in videos" :key="video.src" :video="video" :no-image="noImage" />
+      </p>
+      <MediaGrid
+        v-else-if="section.kind === 'images'"
+        class="rich-media"
+        :images="section.thumbs"
+        :full-images="section.originals"
+        :owner="owner"
+        :offset="section.start"
+        fixed-thumb
+      />
+      <VideoPlayer v-else :video="section.video" :no-image="noImage" />
+    </template>
   </div>
 </template>
 
@@ -135,7 +158,10 @@ function openLink(item: Link, event: MouseEvent): void {
 .rich-link:hover {
   text-decoration: underline;
 }
-.rich-media {
-  margin-top: 8px;
+.rich > * + * {
+  margin-top: var(--space-sm);
+}
+.rich-text:empty {
+  display: none;
 }
 </style>

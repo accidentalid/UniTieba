@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useSaveImage } from '../../composables/useSaveImage.ts'
 import { menuPlacement } from '../../lib/menuPlacement.ts'
 import Icon from '../ui/Icon.vue'
 import { ui, closeCtx, toast, openModal } from '../../stores/ui'
@@ -91,6 +92,7 @@ async function copyString(text: string, okText: string) {
   toast(ok ? okText : '复制失败', { icon: ok ? 'copy' : 'info' })
 }
 
+const { saving, saveImage } = useSaveImage()
 async function copyImg(src: string) {
   try {
     await copyImage(src)
@@ -136,6 +138,7 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
       out.push(SEP)
     }
     out.push({ label: '复制图片', icon: 'image', on: () => copyImg(src) })
+    out.push({ label: '保存图片…', icon: 'download', disabled: saving.value, on: () => saveImage(src) })
     out.push({ label: '复制图片链接', icon: 'link', on: () => copyString(src, '已复制图片链接') })
     out.push({ label: '在浏览器打开原图', icon: 'popOut', on: () => openExternal(src) })
     if (!data.inLightbox) {
@@ -144,7 +147,11 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
         : [src]
       const idx = typeof data.index === 'number' ? data.index : 0
       out.push(SEP)
-      out.push({ label: '查看大图', icon: 'zoomIn', on: () => openModal('lightbox', { images: list, index: idx }) })
+      out.push({
+        label: '查看大图',
+        icon: 'zoomIn',
+        on: () => openModal('lightbox', { images: list, index: idx, gallery: data.gallery })
+      })
     }
   } else if (kind === 'threadPage') {
     const pane: Pane = data.pane === 'right' ? 'right' : 'left'

@@ -1,6 +1,6 @@
 [package]
 name = "unitieba"
-version = "1.0.0"
+version = "1.1.0"
 description = "UniTieba — Windows 第三方百度贴吧桌面客户端"
 authors = ["accidentalid"]
 license = "GPL-3.0-only"
@@ -31,7 +31,12 @@ arboard = { version = "3.7", default-features = false, features = ["windows-sys"
 window-vibrancy = "0.5"
 prost = "0.14.6"
 reqwest = { version = "0.13.5", features = ["gzip", "json"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+# 本机只读 MCP，协议和传输交给官方 SDK。
+rmcp = { version = "3.15", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio-util = "0.7"
+subtle = "2.6"
 md-5 = "0.11.0"
 # 设备标识 cuid_galaxy2 的组成算法（xxHash32）与随机 android_id
 xxhash-rust = { version = "0.8", features = ["xxh32"] }
