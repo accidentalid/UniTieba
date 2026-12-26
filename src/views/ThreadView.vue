@@ -18,6 +18,7 @@ import {
 } from 'vue'
 import { galleryKey, collectImages } from '../lib/gallery.ts'
 import Icon from '../components/ui/Icon.vue'
+import IconButton from '../components/ui/IconButton.vue'
 import Avatar from '../components/ui/Avatar.vue'
 import LevelBadge from '../components/ui/LevelBadge.vue'
 import ForumBadge from '../components/ui/ForumBadge.vue'
@@ -55,7 +56,7 @@ import {
 } from '../stores/library.ts'
 import { session } from '../stores/session'
 import { settings } from '../stores/settings.ts'
-import { navigate, ws, type Pane, type Route } from '../stores/workspace.ts'
+import { activeTab, back, navigate, ws, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal, openCtx, toast, ui } from '../stores/ui.ts'
 
 /** 每页楼层数。与网页版一致（站内链接的页码直接对应）。 */
@@ -69,6 +70,14 @@ const props = defineProps({
 })
 
 const root = ref<HTMLElement | null>(null)
+// 只有当前页模式提供就近返回，且上一步必须是同一标签页里的列表。
+const canReturnToList = computed(() => {
+  if (settings.threadOpenMode !== 'current') return false
+  const tab = props.pane && activeTab(props.pane)
+  if (!tab || tab.id !== props.tabId) return false
+  const previous = tab.history[tab.index - 1]
+  return !!previous && ['home', 'bar', 'search', 'reading', 'profile', 'forums'].includes(previous.view)
+})
 // 指定落点可能来自普通吧友，不能被默认的「只看楼主」过滤掉。
 const opOnly = ref(!props.route.postId && !props.route.commentId && settings.defaultOpOnly)
 const reverse = ref(false)
@@ -740,6 +749,9 @@ async function onSent(postId: number): Promise<void> {
 
 <template>
   <div ref="root" class="page thread reading-paper" :style="{ '--frgb': 'var(--accent-rgb)' }">
+    <div v-if="canReturnToList" class="th-back-slot">
+      <IconButton icon="back" title="返回列表 (Alt+←)" :size="20" @click="back(pane)" />
+    </div>
     <template v-if="meta && forum">
       <div v-if="finding" class="find-wrap">
         <div class="find-bar" role="search">
@@ -988,6 +1000,34 @@ async function onSent(postId: number): Promise<void> {
 }
 .thread {
   min-height: 100%;
+}
+/* 按当前窗格内阅读列左侧的实际留白决定是否显示。 */
+.th-back-slot {
+  position: sticky;
+  top: 50%;
+  height: 0;
+  width: max(0px, (100% - var(--reading-width)) / 2);
+  container: thread-gutter / inline-size;
+  z-index: 2;
+}
+.th-back-slot .icon-btn {
+  display: none;
+  position: absolute;
+  right: var(--space-lg);
+  translate: 0 -50%;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--stroke);
+  background: var(--bg-surface);
+  color: var(--text-3);
+}
+.th-back-slot .icon-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@container thread-gutter (min-width: 48px) {
+  .th-back-slot .icon-btn {
+    display: grid;
+  }
 }
 .th-title {
   margin-top: 10px;

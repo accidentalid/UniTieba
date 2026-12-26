@@ -369,7 +369,7 @@
   height: 210px;
 }
 .pc-media.mgrid.is-thumb.n2,
-.rich-media.mgrid.n2 {
+.rich-media.mgrid.n2:not(:has(.is-folded, .is-expanded)) {
   width: min(440px, 100%);
 }
 .pc-media.mgrid.is-thumb.list .mgrid-item {
@@ -400,11 +400,29 @@
   object-fit: cover;
   object-position: top center;
 }
-.mgrid-expand {
+.mgrid-cell.is-folded .mgrid-expand {
   position: absolute;
   bottom: var(--space-md);
   left: 50%;
   transform: translateX(-50%);
+}
+/* 收起按钮跟随长图，右侧放不下时换到图下，避免挡住图中文字。 */
+.mgrid-cell.is-expanded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  width: 100%;
+}
+.mgrid-cell.is-expanded .mgrid-item {
+  width: min(360px, 100%);
+}
+.mgrid-cell.is-expanded .mgrid-expand {
+  position: sticky;
+  top: 45%;
+}
+.mgrid-expand {
+  overflow-anchor: none;
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);

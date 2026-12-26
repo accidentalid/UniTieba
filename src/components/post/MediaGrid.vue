@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* 正文按图片比例排版，参考 Oolong 的 PostBody.kt / PostImage。 */
-import { computed, reactive, inject } from 'vue'
+import { computed, reactive, inject, nextTick } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { openCtx, openModal } from '../../stores/ui.ts'
 import { galleryKey } from '../../lib/gallery.ts'
@@ -42,11 +42,13 @@ const shown = computed(() => {
   return images.map((src, i) => {
     const size = props.dimensions?.[i]
     const ratio = loadedRatios.get(src) ?? (size && size.width > 0 && size.height > 0 ? size.height / size.width : 0)
+    const foldable = reading && ratio > foldRatio
     return {
       src,
       ratio,
       inline: reading && (ownRow || ratio >= portraitRatio),
-      folded: reading && ratio > foldRatio && expanded.get(i) !== src,
+      foldable,
+      folded: foldable && expanded.get(i) !== src,
       longThumb: props.fixedThumb && !props.compact && ownRow && ratio >= portraitRatio
     }
   })
@@ -57,6 +59,21 @@ const resolvedFull = computed(() =>
 
 function fullAt(i: number): string {
   return props.fullImages[i] || props.images[i] || ''
+}
+
+async function toggleFold(event: MouseEvent, i: number, src: string) {
+  const button = event.currentTarget as HTMLButtonElement
+  const scroller = button.closest<HTMLElement>('.pane-scroll, .sr-list')
+  const opening = expanded.get(i) !== src
+  // 窄窗展开时按钮会换到图底，固定图片起点。收起时以按钮为锚，避免跳到后面几层。
+  const anchor = opening ? button.parentElement! : button
+  const top = anchor.getBoundingClientRect().top
+  if (opening) expanded.set(i, src)
+  else expanded.delete(i)
+  await nextTick()
+  if (!scroller || !anchor.isConnected) return
+  const delta = anchor.getBoundingClientRect().top - top
+  if (opening || delta < 0) scroller.scrollTop += delta
 }
 
 function onImgLoad(src: string, event: Event): void {
@@ -97,10 +114,10 @@ function imageMenu(e: MouseEvent, i: number) {
     }"
   >
     <div
-      v-for="({ src, ratio, inline, folded, longThumb }, i) in shown"
+      v-for="({ src, ratio, inline, foldable, folded, longThumb }, i) in shown"
       :key="i + ':' + src"
       class="mgrid-cell"
-      :class="{ 'is-inline': inline, 'is-folded': folded }"
+      :class="{ 'is-inline': inline, 'is-folded': folded, 'is-expanded': foldable && !folded }"
     >
       <div
         class="mgrid-item"
@@ -114,7 +131,7 @@ function imageMenu(e: MouseEvent, i: number) {
       >
         <img
           :src="src"
-          :data-preview="fullAt(i)"
+          :data-preview="foldable && !folded ? undefined : fullAt(i)"
           :data-full-src="fullAt(i)"
           alt=""
           loading="lazy"
@@ -130,8 +147,14 @@ function imageMenu(e: MouseEvent, i: number) {
         </div>
         <div v-else-if="longThumb" class="mgrid-tag">长图</div>
       </div>
-      <button v-if="folded" type="button" class="mgrid-expand" @click.stop="expanded.set(i, src)">
-        展开长图 <Icon name="chevronDown" :size="14" />
+      <button
+        v-if="foldable"
+        type="button"
+        class="mgrid-expand"
+        :aria-expanded="!folded"
+        @click.stop="toggleFold($event, i, src)"
+      >
+        {{ folded ? '展开长图' : '收起长图' }} <Icon :name="folded ? 'chevronDown' : 'chevronUp'" :size="14" />
       </button>
     </div>
   </div>

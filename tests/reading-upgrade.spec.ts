@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, toRaw } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { clearMocks } from '@tauri-apps/api/mocks'
 import { commands, type ContentFragment } from '../src/bindings.ts'
@@ -7,7 +7,7 @@ import { installMockBackend } from '../src/dev/mock-backend.ts'
 import { call } from '../src/lib/api.ts'
 import { collectImages, galleryKey } from '../src/lib/gallery.ts'
 import { session } from '../src/stores/session.ts'
-import { ws } from '../src/stores/workspace.ts'
+import { activeRoute, activeTab, openThread, ws } from '../src/stores/workspace.ts'
 import { recordHistory, rememberUser, history, saveReadingProgress, recordingOwner } from '../src/stores/library.ts'
 import { ACCENT_PRESETS, accentForeground, resetSettings, settings } from '../src/stores/settings.ts'
 import { closeOverlays, dismissTop, openCtx, openModal, ui } from '../src/stores/ui.ts'
@@ -69,7 +69,7 @@ it('图文保持顺序，只合并相邻图片，跨组打开原图和右键查�
   expect(wrapper.text()).toContain('甲乙')
 })
 
-it('正文按屏幕截图的比例展示，超过四倍高度才允许展开，原图下标不变', async () => {
+it('正文只允许超过四倍高度的长图展开和收起，原图下标不变', async () => {
   const portrait = { ...image('phone'), showWidth: 1080, showHeight: 2400 }
   const tall = { ...image('tall'), showWidth: 900, showHeight: 3600 }
   const wrapper = mount(RichContent, { props: { contents: [portrait, tall, image('strip')] } })
@@ -82,11 +82,35 @@ it('正文按屏幕截图的比例展示，超过四倍高度才允许展开，�
   })
   await target.trigger('load')
   expect(wrapper.findAll('.is-folded')).toHaveLength(1)
-  await wrapper.get('.mgrid-expand').trigger('click')
+  const toggle = wrapper.get('.mgrid-expand')
+  expect(toggle.attributes('aria-expanded')).toBe('false')
+  await toggle.trigger('click')
   expect(wrapper.find('.is-folded').exists()).toBe(false)
+  expect(toggle.attributes('aria-expanded')).toBe('true')
+  expect(toggle.text()).toBe('收起长图')
+  expect(target.attributes('data-preview')).toBeUndefined()
+  expect(target.attributes('data-full-src')).toBe('strip')
+  await toggle.trigger('click')
+  expect(wrapper.findAll('.is-folded')).toHaveLength(1)
+  expect(toggle.text()).toBe('展开长图')
+  expect(toggle.attributes('aria-expanded')).toBe('false')
+  expect(target.attributes('data-preview')).toBe('strip')
   expect(ui.modal).toBeFalsy()
   await wrapper.findAll('.mgrid-item')[2]!.trigger('click')
   expect(ui.modal).toMatchObject({ type: 'lightbox', index: 2, images: ['phone', 'tall', 'strip'] })
+})
+
+it('同一回复的多张长图可以独立收起，替换图片后按新图重新折叠', async () => {
+  const dimensions = Array(2).fill({ width: 560, height: 6175 })
+  const wrapper = mount(MediaGrid, { props: { images: ['a', 'b'], dimensions } })
+  const [first, second] = wrapper.findAll('.mgrid-expand')
+  await first!.trigger('click')
+  await second!.trigger('click')
+  await first!.trigger('click')
+  expect(first!.attributes('aria-expanded')).toBe('false')
+  expect(second!.attributes('aria-expanded')).toBe('true')
+  await wrapper.setProps({ images: ['a', 'c'] })
+  expect(wrapper.findAll('.is-folded')).toHaveLength(2)
 })
 
 it('正文第四张长截图仍按原比例显示，列表多图保持三张预览', () => {
@@ -115,7 +139,7 @@ it('超长图按接口尺寸预留裁剪框，实际比例修正后展开，信�
   expect(thumb.find('.is-inline').exists()).toBe(false)
 })
 
-it('大图按真实尺寸适宽，切图保留滚动，旋转普通图仍适合窗口，失败可重试', async () => {
+it('长图双击切换原始尺寸与适宽，放大到 800% 后仍能切图并恢复位置', async () => {
   const wrapper = mount(LightboxModal, { props: { images: ['first', 'second'] } })
   const stage = wrapper.get('.lb-stage').element
   Object.defineProperties(stage, { clientWidth: { value: 600 }, clientHeight: { value: 440 } })
@@ -131,6 +155,15 @@ it('大图按真实尺寸适宽，切图保留滚动，旋转普通图仍适合�
   const width = () => (wrapper.get('.lb-canvas').element as HTMLElement).style.width
   await load(1080, 6000)
   expect(width()).toBe('600px')
+  await wrapper.get('.lb-img').trigger('dblclick')
+  expect(width()).toBe('1080px')
+  await wrapper.get('.lb-img').trigger('dblclick')
+  expect(width()).toBe('600px')
+  const zoom = wrapper.get('button[title="放大 (+)"]')
+  for (let i = 0; i < 13; i++) await zoom.trigger('click')
+  await nextTick()
+  expect(wrapper.get('.lb-zoom-btn').text()).toBe('800%')
+  stage.scrollLeft = 310
   stage.scrollTop = 670
   await wrapper.get('.next').trigger('click')
   await wrapper.get('.lb-img').trigger('error')
@@ -141,8 +174,9 @@ it('大图按真实尺寸适宽，切图保留滚动，旋转普通图仍适合�
   expect((wrapper.get('.lb-canvas').element as HTMLElement).style.height).toBe('440px')
   await wrapper.get('.prev').trigger('click')
   await load(1080, 6000)
+  expect(stage.scrollLeft).toBe(310)
   expect(stage.scrollTop).toBe(670)
-  expect(width()).toBe('600px')
+  expect(width()).toBe('8640px')
 })
 
 it('同一原图在不同楼层不串位，切换浏览范围保持当前图', async () => {
@@ -172,6 +206,39 @@ it('Esc 逐层退出图片菜单、看图和原先的楼中楼', () => {
   expect(ui.coveredModal).toBeNull()
   dismissTop()
   expect(dismissTop()).toBe(false)
+})
+
+it('帖子侧边返回只退回同一标签的上一页列表，不关闭新开的帖子', async () => {
+  const original = ws.tabs
+  ws.tabs = structuredClone(toRaw(original))
+  try {
+    const route = { view: 'thread' as const, threadId: 1 }
+    const host = mount(ThreadView, { props: { route, pane: 'left', tabId: 'home' } })
+    settings.threadOpenMode = 'current'
+    openThread(1)
+    await flushPromises()
+    expect(host.find('.th-back-slot').exists()).toBe(true)
+    for (const mode of ['tab', 'split'] as const) {
+      settings.threadOpenMode = mode
+      await nextTick()
+      expect(host.find('.th-back-slot').exists()).toBe(false)
+    }
+    settings.threadOpenMode = 'current'
+    await nextTick()
+    await host.get('.th-back-slot button').trigger('click')
+    expect(activeRoute('left')?.view).toBe('home')
+    settings.threadOpenMode = 'tab'
+    openThread(1)
+    await host.setProps({ tabId: activeTab('left')!.id })
+    settings.threadOpenMode = 'current'
+    await nextTick()
+    expect(host.find('.th-back-slot').exists()).toBe(false)
+    openThread(2)
+    await nextTick()
+    expect(host.find('.th-back-slot').exists()).toBe(false)
+  } finally {
+    ws.tabs = original
+  }
 })
 
 it('搜索按字面量高亮，Enter 循环匹配，不会重拉帖子', async () => {
