@@ -9,7 +9,14 @@ import ForumCard from '../components/post/ForumCard.vue'
 import { call, errorMessage } from '../lib/api'
 import { commands, type BangForum } from '../bindings'
 import { FORUM_BANG_TABS } from '../stores/explore'
-import { library, recentForums, signAllWithToast, unsignedForums, type ForumRef } from '../stores/library'
+import {
+  library,
+  recentForums,
+  followedForums as followed,
+  forumStatusReady,
+  signAllWithToast,
+  unsignedForums as unsigned
+} from '../stores/library.ts'
 import { session } from '../stores/session'
 import { useConfirm } from '../composables/useConfirm'
 import { navigate, type Pane, type Route } from '../stores/workspace.ts'
@@ -28,14 +35,6 @@ const viewOpts = [
   { value: 'list', icon: 'list', title: '列表' }
 ]
 
-const accountReady = computed(() => !!session.user && library.followed !== null && library.signed !== null)
-
-/** 关注列表只有 fid，名字和头像从资料库里取。 */
-const followed = computed<ForumRef[]>(() =>
-  (library.followed ?? []).map((id) => library.forums.get(id) ?? { id, name: String(id), avatar: '' })
-)
-
-const unsigned = computed(() => unsignedForums.value)
 const { confirming, run: runSignAll } = useConfirm(signAllWithToast)
 
 const collapsed = computed({
@@ -82,7 +81,7 @@ watch(
           <div>
             <h1>贴吧</h1>
             <p v-if="session.user" class="pv-sub">
-              已关注 {{ followed.length }} 个吧<template v-if="accountReady && unsigned.length">
+              已关注 {{ followed.length }} 个吧<template v-if="forumStatusReady && unsigned.length">
                 · 今日还有 {{ unsigned.length }} 个未签到</template
               >
             </p>
@@ -90,7 +89,7 @@ watch(
           </div>
           <div class="pv-tools">
             <button
-              v-if="accountReady && unsigned.length"
+              v-if="forumStatusReady && unsigned.length"
               class="btn btn-sm"
               :class="{ 'is-confirm': confirming }"
               type="button"

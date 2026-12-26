@@ -88,12 +88,13 @@ export function rememberForum(forum: ForumRef): void {
 }
 
 export function forumOf(id: number): ForumRef | undefined {
-  return library.forums.get(id)
+  // 启动后最近访问先于网络数据恢复，右键菜单和标签页可以直接使用本账号的记录。
+  return library.forums.get(id) ?? library.recent.find((forum) => forum.id === id)
 }
 
 /** 吧名（标签页标题用）；没见过这个吧时给通用名。 */
 export function forumName(id: number): string {
-  return library.forums.get(id)?.name ?? '贴吧'
+  return forumOf(id)?.name ?? '贴吧'
 }
 
 /** 记住帖子标题和所在吧（标签页用；打开时从列表卡片带过来，不用等详情回来）。 */
@@ -356,13 +357,18 @@ export function expOf(fid: number): number | undefined {
   return library.exps[fid]
 }
 
+/** 登录且关注、签到状态都已加载，才显示签到操作。 */
+export const forumStatusReady = computed(() => !!session.user && library.followed !== null && library.signed !== null)
+
+export const followedForums = computed<ForumRef[]>(() =>
+  (library.followed ?? []).map((id) => forumOf(id) ?? { id, name: String(id), avatar: '' })
+)
+
 /** 关注了但今天还没签的吧。 */
-export const unsignedForums = computed<ForumRef[]>(() => {
-  const { followed, signed } = library
-  if (!followed || !signed) return []
-  return followed
-    .filter((id) => !signed.includes(id))
-    .map((id) => library.forums.get(id) ?? { id, name: String(id), avatar: '' })
+export const unsignedForums = computed(() => {
+  if (!library.signed) return []
+  const signed = new Set(library.signed)
+  return followedForums.value.filter((forum) => !signed.has(forum.id))
 })
 
 async function loadFollowed(isStale: () => boolean): Promise<void> {
