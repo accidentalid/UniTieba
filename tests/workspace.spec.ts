@@ -1,9 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { resetSettings, settings } from '../src/stores/settings.ts'
+import { ui } from '../src/stores/ui.ts'
 import {
+  MAX_THREAD_TABS,
+  activateTab,
   activeRoute,
   activeTab,
   back,
+  closeTab,
+  createTab,
+  duplicateTab,
+  forward,
+  isReader,
+  navigate,
+  newTab,
   openSide,
   openThread,
   routeKey,
@@ -16,7 +26,54 @@ const INITIAL_WS = JSON.parse(JSON.stringify(ws))
 
 beforeEach(() => {
   resetSettings()
+  ui.toasts = []
   Object.assign(ws, JSON.parse(JSON.stringify(INITIAL_WS)))
+})
+
+describe('帖子标签上限', () => {
+  it('左右窗格共用 15 个名额，保留对侧复用、普通标签和关闭后重新打开', () => {
+    expect(MAX_THREAD_TABS).toBe(15)
+    openThread(1, { shift: true })
+    for (let id = 2; id <= MAX_THREAD_TABS; id++) expect(openThread(id)).toBe('new')
+    const reader = activeTab('left')!
+    duplicateTab(reader.id)
+    expect(openThread(16, { ctrl: true })).toBe('blocked')
+    expect(openSide({ view: 'thread', threadId: 16 }, { newTab: true })).toBe(false)
+    expect(ui.toasts).toHaveLength(1)
+    expect(ui.toasts[0]?.text).toContain('15')
+    expect(activeTab('left')).toBe(reader)
+    expect(openThread(17, { middle: true })).toBe('side')
+    expect(activeRoute('right')?.threadId).toBe(17)
+    expect(newTab()).toBeTruthy()
+    expect(ws.tabs.filter(isReader)).toHaveLength(15)
+    closeTab(reader.id)
+    expect(openThread(18)).toBe('new')
+    expect(ws.tabs.filter(isReader)).toHaveLength(15)
+  })
+
+  it('满额时直接导航、当前页和历史记录都不能多开，拒绝分屏时不留下空窗格', () => {
+    settings.threadOpenMode = 'current'
+    openThread(1)
+    navigate({ view: 'settings' })
+    for (let id = 2; id <= MAX_THREAD_TABS + 1; id++) openThread(id, { ctrl: true })
+    const last = activeTab('left')!
+    expect(openThread(17)).toBe('inplace')
+    activateTab('home')
+    expect(openThread(18)).toBe('blocked')
+    expect(createTab('right', { view: 'thread', threadId: 19 })).toBeNull()
+    expect(openThread(20, { shift: true })).toBe('blocked')
+    expect(ws.split).toBe(false)
+    expect(back()).toBe(false)
+    expect(activeRoute('left')?.view).toBe('settings')
+    closeTab(last.id)
+    expect(back()).toBe(true)
+    expect(back()).toBe(true)
+    openThread(21, { ctrl: true })
+    activateTab('home')
+    expect(forward()).toBe(false)
+    expect(activeRoute('left')?.view).toBe('home')
+    expect(ws.tabs.filter(isReader)).toHaveLength(15)
+  })
 })
 
 describe('workspace store', () => {

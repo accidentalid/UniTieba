@@ -15,7 +15,7 @@
    ========================================================================== */
 import { computed, reactive, watch } from 'vue'
 import { settings } from './settings.ts'
-import { ui, flashRefresh } from './ui'
+import { ui, flashRefresh, toast } from './ui'
 import {
   forumName,
   forumOf,
@@ -29,6 +29,8 @@ import {
 import type { ThreadCard } from '../lib/models'
 
 const RATIO_KEY = 'tieba-desktop-proto.splitRatio'
+export const MAX_THREAD_TABS = 15
+const SCROLL_LIMIT = 300
 let seq = 1
 
 export type Pane = 'left' | 'right'
@@ -161,7 +163,12 @@ export function tabIcon(tab: Tab): { kind: 'forum'; avatar: string } | { kind: '
 const scrollMemo = new Map<string, number>()
 const memoKey = (tabId: string, r: Route): string => `${tabId}|${routeKey(r)}`
 export function saveScroll(tabId: string, r: Route, top: number): void {
-  scrollMemo.set(memoKey(tabId, r), top)
+  const key = memoKey(tabId, r)
+  scrollMemo.delete(key)
+  // PaneHost 在 closeTab 之后才收到切换通知，不能把刚清除的记录再写回来。
+  if (top <= 0 || !ws.tabs.some((t) => t.id === tabId && t.history.includes(r))) return
+  scrollMemo.set(key, top)
+  if (scrollMemo.size > SCROLL_LIMIT) scrollMemo.delete(scrollMemo.keys().next().value!)
 }
 export function loadScroll(tabId: string, r: Route): number {
   return scrollMemo.get(memoKey(tabId, r)) || 0
@@ -226,6 +233,14 @@ export const canForward = computed(
 )
 
 /* ---------- tab lifecycle ---------- */
+// 两个窗格共用名额。已在读帖的标签切换帖子不会增加占用。
+function canShow(route: Route, tab: Tab | null = null): boolean {
+  if (route.view !== 'thread' || isReader(tab) || ws.tabs.filter(isReader).length < MAX_THREAD_TABS) return true
+  const message = `已打开 ${MAX_THREAD_TABS} 个帖子标签页，请先关闭一个再打开新帖`
+  if (!ui.toasts.some((item) => item.text === message)) toast(message, { icon: 'info' })
+  return false
+}
+
 function makeTab(pane: Pane, route: Route, extra: Partial<Tab> = {}): Tab {
   return {
     id: `t${seq++}`,
@@ -271,7 +286,8 @@ export function createTab(
   pane: Pane,
   route: Route,
   { activate = true, focus = true, index = -1, openerId = null }: CreateOptions = {}
-): Tab {
+): Tab | null {
+  if (!canShow(route)) return null
   const tab = makeTab(pane, route, { openerId })
   if (index < 0) {
     const act = activeTab(pane)
@@ -324,7 +340,7 @@ export function duplicateTab(id: string): void {
   if (route) createTab(tab.pane, route, { activate: true, index: tabsIn(tab.pane).indexOf(tab) + 1 })
 }
 
-export function newTab(pane: Pane = ws.focused): Tab {
+export function newTab(pane: Pane = ws.focused): Tab | null {
   return createTab(pane, { view: 'newtab' }, { activate: true })
 }
 
@@ -382,9 +398,10 @@ interface NavigateOptions {
 export function navigate(
   route: Route,
   { pane = ws.focused, tabId, replace = false, focus = true, activate = true }: NavigateOptions = {}
-): Tab {
-  let tab = tabId ? ws.tabs.find((t) => t.id === tabId) : activeTab(pane)
-  if (!tab) tab = createTab(pane, route, { activate: false })
+): Tab | null {
+  const tab = tabId ? ws.tabs.find((t) => t.id === tabId) : activeTab(pane)
+  if (!tab) return createTab(pane, route, { activate, focus })
+  if (!canShow(route, tab)) return null
   if (routeKey(current(tab)) === routeKey(route)) {
     // 关闭楼中楼后再点同一通知，重新定位但不增加后退记录。
     if (route.commentId || route.postId) tab.history[tab.index] = route
@@ -392,8 +409,10 @@ export function navigate(
     return tab
   }
   if (replace) {
+    scrollMemo.delete(memoKey(tab.id, tab.history[tab.index]!))
     tab.history[tab.index] = route
   } else {
+    for (const discarded of tab.history.slice(tab.index + 1)) scrollMemo.delete(memoKey(tab.id, discarded))
     tab.history = [...tab.history.slice(0, tab.index + 1), route]
     tab.index = tab.history.length - 1
   }
@@ -403,6 +422,7 @@ export function navigate(
 
 function goTo(tab: Tab | null, index: number): boolean {
   if (!tab || index < 0 || index >= tab.history.length) return false
+  if (!canShow(tab.history[index]!, tab)) return false
   tab.index = index
   activateTab(tab.id)
   return true
@@ -436,20 +456,19 @@ export function reload(pane: Pane = ws.focused): void {
 }
 
 /** Rail items: reuse a tab rooted in that view (jump to its first entry), else create one. */
-export function navTo(view: ViewName, params: Partial<Route> = {}): Tab {
+export function navTo(view: ViewName, params: Partial<Route> = {}): Tab | null {
   const pane = ws.focused
   const cands = ws.tabs.filter((t) => t.history[0]?.view === view)
   const tab = cands.find((t) => t.pane === pane) ?? cands[0]
   if (tab) {
-    if (Object.keys(params).length) navigate({ view, ...params }, { tabId: tab.id })
-    else goTo(tab, 0)
-    return tab
+    if (Object.keys(params).length) return navigate({ view, ...params }, { tabId: tab.id })
+    return goTo(tab, 0) ? tab : null
   }
   return createTab(pane, { view, ...params }, { activate: true })
 }
 
 /** Rail "我的贴吧": bring back a tab rooted in that bar, else open it in place. */
-export function openBar(forumId: number): Tab {
+export function openBar(forumId: number): Tab | null {
   const rooted = ws.tabs.find((t) => t.history[0]?.view === 'bar' && t.history[0].forumId === forumId)
   if (rooted) {
     activateTab(rooted.id)
@@ -458,7 +477,7 @@ export function openBar(forumId: number): Tab {
   return navigate({ view: 'bar', forumId })
 }
 
-export function openSearch(q: string, cat?: string): Tab {
+export function openSearch(q: string, cat?: string): Tab | null {
   return navigate({ view: 'search', q: q || '', cat: cat || 'all' })
 }
 
@@ -498,20 +517,15 @@ export function openThread(
     postId,
     commentId
   }: OpenThreadOptions = {}
-): 'new' | 'side' | 'inplace' {
+): 'new' | 'side' | 'inplace' | 'blocked' {
   const route: Route = { view: 'thread', threadId, page, floor, postId, commentId }
-  if (ctrl) {
-    createTab(pane, route, { activate: true })
-    return 'new'
-  }
+  if (ctrl) return createTab(pane, route) ? 'new' : 'blocked'
   if (shift || middle || settings.threadOpenMode === 'split') {
-    openSide(route, { fromPane: pane })
-    return 'side'
+    return openSide(route, { fromPane: pane }) ? 'side' : 'blocked'
   }
   const tab = activeTab(pane)
   if (settings.threadOpenMode === 'tab') {
-    createTab(pane, route, { activate: true, openerId: tab ? tab.id : null })
-    return 'new'
+    return createTab(pane, route, { openerId: tab?.id }) ? 'new' : 'blocked'
   }
   if (ws.split && tab && !isReader(tab)) {
     const ot = activeTab(otherPane(pane))
@@ -520,8 +534,7 @@ export function openThread(
       return 'side'
     }
   }
-  navigate(route, { pane })
-  return 'inplace'
+  return navigate(route, { pane }) ? 'inplace' : 'blocked'
 }
 
 /** 打开用户主页：先把名字登记进缓存（标签页要用），再导航。Ctrl → 新标签页，Shift / 中键 → 另一侧窗格。 */
@@ -539,19 +552,20 @@ export function openUser(
 }
 
 /** 从列表卡片打开帖子：先把标题 / 所在吧登记进缓存（标签页要用），再导航。 */
-export function openThreadCard(card: ThreadCard, options: OpenThreadOptions = {}): 'new' | 'side' | 'inplace' {
+export function openThreadCard(card: ThreadCard, options: OpenThreadOptions = {}) {
   rememberForum(card.forum)
   rememberThread(card.id, card.title || card.summary, card.forum.id)
   return openThread(card.id, options)
 }
 
 /** Send a route to the other pane (creates the split if needed). Focus stays put. */
-export function openSide(route: Route, { fromPane = ws.focused, newTab: asNewTab = false } = {}): void {
+export function openSide(route: Route, { fromPane = ws.focused, newTab: asNewTab = false } = {}): boolean {
   const target = otherPane(fromPane)
-  if (!ws.split) enableSplit()
   const ot = activeTab(target)
-  if (!ot || !isReader(ot) || asNewTab) createTab(target, route, { activate: true, focus: false })
-  else navigate(route, { pane: target, focus: false })
+  if (isReader(ot) && !asNewTab) return !!navigate(route, { pane: target, focus: false })
+  if (!createTab(target, route, { focus: false })) return false
+  if (!ws.split) enableSplit()
+  return true
 }
 
 /* ---------- split ---------- */

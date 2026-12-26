@@ -24,8 +24,7 @@ function fresh() {
 }
 function duplicate() {
   const t = ws.tabs.find((x) => x.pane === 'left' && x.active)
-  createTab('right', t ? current(t) : { view: 'home' }, { activate: true })
-  closePopover()
+  if (createTab('right', current(t) ?? { view: 'home' })) closePopover()
 }
 function run(fn) {
   fn()

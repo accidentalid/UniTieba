@@ -162,6 +162,7 @@ const forumFresh = new Map<number, number>()
 /** 在某个吧发出了新帖：记一笔，让打开着的吧页下次显示时刷新。 */
 export function markForumFresh(forumId: number): void {
   forumFresh.set(forumId, Date.now())
+  evict(forumFresh)
 }
 
 /** 吧页上次拉取之后，这个吧有没有发过新帖。 */

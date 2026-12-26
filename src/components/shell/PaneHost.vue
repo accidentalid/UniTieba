@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, type Component } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, type Component } from 'vue'
 import Icon from '../ui/Icon.vue'
 import {
   ws,
+  tabsIn,
   activeTab,
   current,
   routeKey,
@@ -29,7 +30,50 @@ const dropHalf = computed(() =>
 )
 
 onMounted(() => registerPaneScroller(props.pane, scroller.value))
-onBeforeUnmount(() => registerPaneScroller(props.pane, null))
+onBeforeUnmount(() => {
+  registerPaneScroller(props.pane, null)
+  cancelRestore()
+  clearTimeout(expiryTimer)
+})
+
+// 每条路由有独立的 KeepAlive，移除键即可连同缓存的组件一起卸载。
+// 仍开着的帖子标签保留阅读位置、附件和输入状态，其余后台页按最近访问顺序回收。
+const IDLE_LIMIT = 6
+const IDLE_MS = 10 * 60_000
+interface CachedPage {
+  key: string
+  tabId: string
+  route: Route
+  expires: number
+}
+const pages = shallowRef<CachedPage[]>([])
+let expiryTimer = 0
+
+function updatePages() {
+  clearTimeout(expiryTimer)
+  const now = Date.now()
+  const tabs = tabsIn(props.pane)
+  const readers: CachedPage[] = []
+  const idle: CachedPage[] = []
+  for (const page of pages.value) {
+    if (page.key === key.value) continue
+    const owner = tabs.find((t) => t.id === page.tabId)
+    if (!owner?.history.includes(page.route)) continue
+    if (page.route.view === 'thread' && current(owner) === page.route) {
+      readers.push(page)
+      continue
+    }
+    if (!page.expires) page.expires = now + IDLE_MS
+    if (page.expires > now) idle.push(page)
+  }
+  const recent = idle.slice(-IDLE_LIMIT)
+  if (recent[0]) expiryTimer = window.setTimeout(updatePages, recent[0].expires - now)
+  const next = [...readers, ...recent]
+  if (tab.value && route.value) next.push({ key: key.value, tabId: tab.value.id, route: route.value, expires: 0 })
+  pages.value = next
+}
+
+watch([key, () => tabsIn(props.pane).map(current)], updatePages, { immediate: true })
 
 /* Scroll memory, per tab + route. The scroller element itself persists across
    routes, so its position has to be booked explicitly:
@@ -104,10 +148,10 @@ watch(
       @touchstart="cancelRestore"
       @keydown="onScrollKey"
     >
-      <KeepAlive :max="60">
+      <KeepAlive v-for="page in pages" :key="page.key">
         <component
           :is="comp"
-          v-if="comp && tab"
+          v-if="page.key === key && comp && tab"
           :key="key"
           class="pane-view"
           :tab-id="tab.id"
@@ -115,12 +159,12 @@ watch(
           :pane="pane"
           :reload="tab.reload"
         />
-        <div v-else class="empty-pane">
-          <Icon name="tabsOverview" :size="36" style="color: var(--text-4)" />
-          <span>把标签页拖到这里，或者新建一个</span>
-          <button class="btn btn-sm" type="button" @click="newTab(pane)">新建标签页</button>
-        </div>
       </KeepAlive>
+      <div v-if="!comp || !tab" class="empty-pane">
+        <Icon name="tabsOverview" :size="36" style="color: var(--text-4)" />
+        <span>把标签页拖到这里，或者新建一个</span>
+        <button class="btn btn-sm" type="button" @click="newTab(pane)">新建标签页</button>
+      </div>
     </div>
   </section>
 </template>
