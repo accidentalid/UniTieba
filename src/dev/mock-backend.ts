@@ -407,7 +407,7 @@ function mockGetFollowForums(): FollowedForumsPage {
   }
 }
 
-const MOCK_VERSION = 'v1.1.0-beta.1'
+const MOCK_VERSION = 'v1.1.1-beta.1'
 
 function mockGetAppAboutMeta(): AppAboutMeta {
   return {
@@ -419,7 +419,7 @@ function mockGetAppAboutMeta(): AppAboutMeta {
 }
 
 function mockCheckAppUpdate(args: { channel: UpdateChannel }): UpdateCheckResult {
-  const latest = args.channel === 'prerelease' ? MOCK_VERSION : 'v1.0.0'
+  const latest = args.channel === 'prerelease' ? MOCK_VERSION : 'v1.1.0'
   return {
     currentVersion: MOCK_VERSION,
     channel: args.channel,

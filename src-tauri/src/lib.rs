@@ -138,14 +138,13 @@ pub fn run() {
             }
             app.handle().plugin(log_builder.build())?;
 
-            // Windows 11 用 Mica；不支持时（Windows 10）退回亚克力，再不行就保持纯色。
-            // 第二个参数不是"是否启用"：Some(true) / Some(false) 是强制暗色 / 亮色，
-            // None 才是跟随系统明暗。等界面真正用到半透明背景时，再改成跟随应用主题。
+            // Windows 11 使用跟随系统明暗的 Mica。Windows 10 1903+ 的 Acrylic
+            // 会拖慢窗口移动和缩放，Mica 不可用时直接保留界面的纯色背景。
             #[cfg(target_os = "windows")]
             if let Some(window) = app.webview_windows().get(MAIN_WINDOW_LABEL)
                 && window_vibrancy::apply_mica(window, None).is_err()
             {
-                let _ = window_vibrancy::apply_acrylic(window, None);
+                log::info!("Mica 不可用，主窗口使用纯色背景");
             }
 
             // 初始化会话：从凭据存储读回凭据（可能是 系统凭据服务或开发期文件）。
