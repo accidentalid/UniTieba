@@ -6,6 +6,7 @@ import { recentForums, threadForumOf } from '../../stores/library'
 import { openModal, togglePopover, ui } from '../../stores/ui.ts'
 import { session } from '../../stores/session.ts'
 import NotificationsPopover from '../overlays/NotificationsPopover.vue'
+import UpdateNotice from './UpdateNotice.vue'
 
 const view = computed(() => focusedView())
 
@@ -82,25 +83,28 @@ function goBar(id: number) {
       <span class="rail-label">我的</span>
     </button>
 
-    <div v-if="bars.length" class="rail-cap">最近逛过</div>
-    <div v-if="bars.length" class="rail-sep" />
-    <button
-      v-for="f in bars"
-      :key="f.id"
-      class="rail-item rail-row"
-      :class="{ active: activeForum === f.id }"
-      type="button"
-      :data-tip="f.name"
-      data-ctx="forum"
-      :data-id="f.id"
-      data-ctx-from="nav"
-      @click="goBar(f.id)"
-    >
-      <img class="avatar" :src="f.avatar" alt="" draggable="false" />
-      <span class="rail-label">{{ f.name }}</span>
-    </button>
+    <div v-if="bars.length" class="recent-list">
+      <div class="rail-cap">最近逛过</div>
+      <div class="rail-sep" />
+      <button
+        v-for="f in bars"
+        :key="f.id"
+        class="rail-item rail-row"
+        :class="{ active: activeForum === f.id }"
+        type="button"
+        :data-tip="f.name"
+        data-ctx="forum"
+        :data-id="f.id"
+        data-ctx-from="nav"
+        @click="goBar(f.id)"
+      >
+        <img class="avatar" :src="f.avatar" alt="" draggable="false" />
+        <span class="rail-label">{{ f.name }}</span>
+      </button>
+    </div>
 
     <div class="rail-spacer" />
+    <UpdateNotice />
     <button class="rail-item" type="button" data-tip="快捷键 (?)" @click="openModal('hotkeys')">
       <span class="rail-ico"><Icon name="keyboard" :size="20" /></span>
       <span class="rail-label">快捷键</span>

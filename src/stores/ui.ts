@@ -3,11 +3,20 @@
    ========================================================================== */
 import { reactive } from 'vue'
 
-export type PopoverName = 'tabs' | 'notifications' | 'split' | 'search'
+export type PopoverName = 'tabs' | 'notifications' | 'split' | 'search' | 'update'
 
 /** 与 ModalHost.vue 的 META 表保持一致 */
 export type ModalType =
-  'login' | 'account' | 'barInfo' | 'subReply' | 'hotkeys' | 'lightbox' | 'newThread' | 'userList' | 'blackUser'
+  | 'login'
+  | 'account'
+  | 'barInfo'
+  | 'subReply'
+  | 'hotkeys'
+  | 'lightbox'
+  | 'newThread'
+  | 'userList'
+  | 'blackUser'
+  | 'update'
 
 export type CtxKind = 'thread' | 'forum' | 'tab' | 'page' | 'image' | 'threadPage' | 'selection'
 

@@ -65,10 +65,7 @@ onMounted(() => {
         <div class="brand-mark"><Icon name="brandChat" :size="20" /></div>
         <h1 id="notice-title">欢迎使用 UniTieba</h1>
         <p>UniTieba 是独立开发的第三方贴吧客户端，与百度公司及百度贴吧官方无隶属或合作关系。</p>
-        <p>
-          浏览、搜索和登录会向百度发送必要请求。检查更新会访问
-          GitHub。登录凭据由本机系统凭据服务保存，退出账号会清除凭据。
-        </p>
+        <p>浏览、搜索和登录会向百度发送必要请求。登录凭据由本机系统凭据服务保存，退出账号会清除凭据。</p>
         <p>
           历史和文字草稿可在「设置 → 存储与历史」清除。运行日志和异常记录保存在本机，可在「设置 → 日志与诊断」管理。
         </p>
@@ -77,6 +74,7 @@ onMounted(() => {
           启用后，每次主动打开搜索仅读取一次剪贴板文本。在本机识别链接，用帖子、回复编号或页码向贴吧查询标题、来源和位置。不会保存剪贴板原文。可在「设置
           → 浏览与互动」关闭，改为手动粘贴。
         </p>
+        <label><input v-model="settings.checkUpdatesOnStartup" type="checkbox" />启动时访问 GitHub 检查更新</label>
         <p v-if="warning" role="alert">{{ warning }}</p>
       </div>
       <div class="modal-foot">

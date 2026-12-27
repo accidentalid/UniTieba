@@ -5,6 +5,10 @@
 .app {
   /* --rail-cur: 当前导航栏宽度（窄图标栏 / 展开的宽侧栏） */
   --rail-cur: var(--rail-w);
+  --rail-time: 300ms;
+  --rail-curve: cubic-bezier(0.32, 0.14, 0.18, 1);
+  --rail-slide: var(--rail-time) var(--rail-curve);
+  --rail-tint: 165ms ease;
   position: relative;
   height: 100%;
   display: grid;
@@ -12,7 +16,9 @@
   grid-template-rows: var(--titlebar-h) minmax(0, 1fr);
   background: var(--bg-chrome);
   container: app / inline-size;
-  transition: grid-template-columns 240ms var(--ease-out);
+  transition:
+    grid-template-columns var(--rail-slide),
+    background-color var(--rail-tint);
 }
 .app.is-nav-open {
   --rail-cur: var(--rail-w-open);
@@ -61,7 +67,10 @@
   display: grid;
   place-items: center;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-  transition: transform var(--dur-1) var(--ease-out);
+  transition:
+    transform var(--dur-1),
+    background-color var(--rail-tint),
+    color var(--rail-tint);
 }
 .tb-brand:active .brand-mark {
   transform: scale(0.92);
@@ -479,29 +488,44 @@
   margin-top: 6px;
 }
 
-/* ---------- 侧栏：窄图标栏（默认）⇄ 带名称的宽侧栏（.app.is-nav-open） ---------- */
+/* ---------- 侧栏：收展时图标留在同一位置，文字在侧栏内渐显 ---------- */
 .rail {
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 4px;
-  padding: 8px 0 10px;
+  padding: var(--space-sm) 0 10px;
   position: relative;
   z-index: 10;
+  min-width: 0;
   min-height: 0;
+  transition: gap var(--rail-slide);
+}
+.app.is-nav-open .rail {
+  gap: 2px;
+  overflow: hidden;
+}
+.rail-spacer {
+  flex: 1 0 6px;
 }
 .rail-item {
   position: relative;
-  width: 42px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   height: 40px;
-  flex-shrink: 0;
+  min-width: 0;
+  flex: none;
+  margin-inline: var(--space-sm);
+  padding: 0 10px;
   border-radius: var(--radius-md);
-  display: grid;
-  place-items: center;
   color: var(--text-2);
   transition:
-    background var(--dur-1),
-    color var(--dur-1);
+    height var(--rail-slide),
+    background-color var(--rail-tint),
+    color var(--rail-tint);
+}
+.app.is-nav-open .rail-item {
+  height: 38px;
 }
 .rail-item:hover {
   background: var(--bg-subtle-hover);
@@ -514,12 +538,13 @@
 .rail-item.active::before {
   content: '';
   position: absolute;
-  left: -9px;
+  left: calc(-1 * var(--space-sm));
   top: 10px;
   bottom: 10px;
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--accent);
+  transition: background-color var(--rail-tint);
 }
 .rail-item::after {
   content: attr(data-tip);
@@ -546,100 +571,433 @@
   transform: translateY(-50%) translateX(0);
   transition-delay: 0.4s;
 }
-.rail-sep {
-  width: 24px;
-  height: 1px;
-  background: var(--stroke-strong);
-  margin: 6px 0;
+.app.is-nav-open .rail-item::after {
+  display: none;
 }
-.rail-spacer {
-  flex: 1;
-}
-/* 图标槽：固定 24px，保证展开后名称左对齐 */
 .rail-ico {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
 }
-.rail-row {
-  width: 36px;
-  height: 36px;
-}
-/* 最小窗口中同时显示五个最近访问时，给底部的快捷键和设置预留位置。 */
-@media (max-height: 600px) {
-  .app:not(.is-nav-open) .rail {
-    gap: 1px;
-  }
-}
+.rail-ico,
 .rail-row .avatar {
-  width: 24px;
-  height: 24px;
+  width: var(--space-xl);
+  height: var(--space-xl);
+  flex: none;
 }
-/* 名称、分组标题、仅展开时出现的项：收起态全部隐藏 */
-.rail-label,
-.rail-cap,
-.rail-only-open {
-  display: none;
-}
-
-/* 展开态 */
-.app.is-nav-open .rail {
-  align-items: stretch;
-  gap: 2px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
-}
-.app.is-nav-open .rail::-webkit-scrollbar {
-  display: none;
-}
-.app.is-nav-open .rail-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: auto;
-  height: 38px;
-  margin: 0 8px;
-  padding: 0 10px;
-}
-.app.is-nav-open .rail-row {
-  height: 34px;
-}
-.app.is-nav-open .rail-item.active::before {
-  left: -8px;
-}
-.app.is-nav-open .rail-item::after {
-  display: none; /* 名称已可见，不再需要悬停提示 */
-}
-.app.is-nav-open .rail-sep {
-  display: none;
-}
-.app.is-nav-open .rail-label {
-  display: block;
-  min-width: 0;
+.rail-label {
+  position: absolute;
+  left: 44px;
+  max-width: 134px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-sm);
   font-weight: 500;
-  animation: rail-label-in 220ms 60ms var(--ease-out) backwards;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-7px);
+  transition:
+    opacity 90ms ease,
+    transform 145ms ease,
+    visibility 0s 145ms;
 }
-.app.is-nav-open .rail-cap {
-  display: block;
-  padding: 12px 18px 4px;
+.app.is-nav-open .rail-label {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 145ms ease 75ms,
+    transform 210ms var(--rail-curve) 60ms,
+    visibility 0s;
+}
+
+/* 仅展开态滚动最近吧，收起后头像提示可溢出侧栏。 */
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 0;
+  gap: inherit;
+  scrollbar-width: none;
+  transition: overflow 0s var(--rail-time) allow-discrete;
+}
+.app.is-nav-open .recent-list {
+  overflow: hidden auto;
+  transition-delay: 0s;
+}
+.rail-row {
+  height: 36px;
+}
+.app.is-nav-open .rail-row {
+  height: 34px;
+}
+.rail-cap {
+  flex: none;
+  height: 13px;
+  padding: 0 18px;
+  white-space: nowrap;
   font-size: var(--fs-2xs);
   font-weight: 600;
+  line-height: 17px;
   color: var(--text-3);
   letter-spacing: 0.04em;
+  opacity: 0;
+  transform: translateX(-7px);
+  transition:
+    height var(--rail-slide),
+    padding-top var(--rail-slide),
+    opacity 90ms ease,
+    transform 180ms var(--rail-curve);
 }
-.app.is-nav-open .rail-only-open {
+.app.is-nav-open .rail-cap {
+  height: 33px;
+  padding-top: var(--space-md);
+  opacity: 1;
+  transform: none;
+  transition:
+    height var(--rail-slide),
+    padding-top var(--rail-slide),
+    opacity 145ms 75ms,
+    transform 200ms var(--rail-curve) 55ms;
+}
+.rail-sep {
+  position: absolute;
+  left: 18px;
+  top: 6px;
+  width: var(--space-xl);
+  height: 1px;
+  background: var(--stroke-strong);
+  transition: opacity 90ms;
+}
+.app.is-nav-open .rail-sep {
+  opacity: 0;
+}
+/* 在最小窗口 720 × 560 中同时容纳五个最近吧、更新提醒和底部入口。 */
+@media (max-height: 635px) {
+  .app:not(.is-nav-open) .rail {
+    gap: 1px;
+  }
+}
+@media (max-height: 590px) {
+  .app:not(.is-nav-open) .rail-item {
+    height: 36px;
+  }
+  .app:not(.is-nav-open) .rail-row {
+    height: 34px;
+  }
+  .app.is-nav-open .rail-cap {
+    height: 21px;
+    padding-top: 0;
+  }
+}
+
+/* ---------- 侧栏更新提醒：同一个主按钮在窄栏和展开卡片间移动 ---------- */
+.update-anchor {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  margin: 0 var(--space-sm) 7px;
+  height: 27px;
+  transition:
+    height var(--rail-slide),
+    margin-bottom var(--rail-slide);
+}
+.app.is-nav-open .update-anchor {
+  height: 102px;
+  margin-bottom: var(--space-sm);
+}
+.notice-inline {
+  clip-path: inset(-6px);
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 44px;
+  height: 27px;
+  transition:
+    width var(--rail-slide),
+    height var(--rail-slide),
+    left var(--rail-slide);
+}
+.app.is-nav-open .notice-inline {
+  left: 2px;
+  width: 184px;
+  height: 102px;
+}
+.notice-surface {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  transition:
+    opacity 135ms ease 40ms,
+    border-radius var(--rail-slide),
+    background-color var(--rail-tint);
+}
+.app.is-nav-open .notice-surface {
+  border-radius: var(--radius-md);
+  opacity: 1;
+  transition-delay: 0s;
+}
+.notice-inline .notice-primary {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  gap: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  padding: 0;
+  width: 44px;
+  height: 27px;
+  box-shadow: var(--shadow-sm);
+  transition:
+    width var(--rail-slide),
+    height var(--rail-slide),
+    left var(--rail-slide),
+    bottom var(--rail-slide),
+    background-color var(--rail-tint),
+    color var(--rail-tint),
+    box-shadow var(--rail-tint),
+    transform var(--dur-1);
+}
+.app.is-nav-open .notice-primary {
+  left: 13px;
+  bottom: 13px;
+  width: 86px;
+  height: 28px;
+  box-shadow: none;
+}
+.notice-primary[aria-expanded='true'] {
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.notice-prefix {
   display: flex;
+  flex: none;
+  justify-content: flex-end;
+  max-width: 0;
+  opacity: 0;
+  transition:
+    max-width var(--rail-slide),
+    opacity 110ms ease;
 }
-@keyframes rail-label-in {
-  from {
-    opacity: 0;
-    transform: translateX(-6px);
+.app.is-nav-open .notice-prefix {
+  opacity: 1;
+  max-width: 2em;
+  transition:
+    max-width var(--rail-slide),
+    opacity 135ms ease 92ms;
+}
+.notice-heading,
+.notice-inline .notice-secondary {
+  position: absolute;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-5px, 5px);
+  transition:
+    opacity 56ms ease-out,
+    transform 125ms ease,
+    visibility 0s 90ms,
+    background-color var(--rail-tint),
+    color var(--rail-tint);
+}
+.notice-heading {
+  right: 13px;
+  bottom: 52px;
+  left: 13px;
+}
+.notice-inline .notice-secondary {
+  bottom: 13px;
+  right: 13px;
+  width: 66px;
+  padding: 0;
+}
+.app.is-nav-open .notice-heading,
+.app.is-nav-open .notice-secondary {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 140ms ease 113ms,
+    transform 200ms var(--rail-curve) 65ms,
+    visibility 0s,
+    background-color var(--rail-tint),
+    color var(--rail-tint);
+}
+.app.is-nav-open .notice-heading {
+  transition-delay: 118ms, 100ms, 0s, 0s, 0s;
+}
+.notice-inline [inert] {
+  pointer-events: none;
+}
+
+/* 展开卡片和窄栏浮窗共用标题。 */
+.update-head {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  position: relative;
+}
+.update-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.update-head > div {
+  min-width: 0;
+}
+.update-head strong,
+.update-sub span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.update-sub span:first-child {
+  flex: none;
+}
+.update-head strong {
+  display: block;
+  font-size: var(--fs-md);
+  line-height: 19px;
+  letter-spacing: 0.01em;
+  font-weight: 650;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+.update-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  white-space: nowrap;
+  line-height: 16px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.update-sub span + span::before {
+  content: '·';
+  margin-right: 5px;
+}
+.update-head .update-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  color: var(--text-3);
+  border-radius: var(--radius-xs);
+}
+.update-head .update-x:hover {
+  color: var(--text-1);
+  background: var(--bg-subtle-hover);
+}
+.notice-heading .update-x {
+  opacity: 0;
+  transition:
+    opacity 45ms,
+    background-color var(--rail-tint);
+}
+.app.is-nav-open .notice-heading .update-x {
+  opacity: 1;
+  transition:
+    opacity 90ms ease 164ms,
+    background-color var(--rail-tint);
+}
+
+/* 浮窗左内边距连通按钮与浮层的悬停区。 */
+.update-popup {
+  position: absolute;
+  left: 100%;
+  bottom: -4px;
+  padding-left: 15px;
+  width: 231px;
+  z-index: 11;
+  transform-origin: 0 calc(100% - 18px);
+}
+.update-popup .update-note {
+  background: var(--bg-surface);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-pop);
+  padding: 14px;
+}
+.update-popup::after {
+  content: '';
+  position: absolute;
+  height: 10px;
+  width: 10px;
+  bottom: var(--space-md);
+  left: 10px;
+  transform: rotate(45deg);
+  background: var(--bg-surface);
+}
+.update-popup .update-actions {
+  display: grid;
+  grid-template-columns: 1fr 78px;
+  gap: var(--space-sm);
+  margin-top: 11px;
+}
+.update-popup .btn {
+  padding: 0;
+}
+.update-symbol,
+.update-popup .btn {
+  transition:
+    background-color var(--rail-tint),
+    color var(--rail-tint),
+    transform var(--dur-1);
+}
+.app.is-nav-open .update-popup {
+  display: none;
+}
+.notice-life-enter-active,
+.notice-life-leave-active {
+  transition:
+    transform 185ms var(--rail-curve),
+    opacity 135ms;
+  transform-origin: bottom left;
+}
+.notice-life-enter-from,
+.notice-life-leave-to {
+  transform: translateY(5px) scale(0.98);
+  opacity: 0;
+}
+.update-fade-enter-active {
+  transition:
+    transform 185ms var(--rail-curve),
+    opacity 120ms ease-out;
+}
+.update-fade-leave-active {
+  transition:
+    transform 135ms ease-out,
+    opacity 105ms ease;
+}
+.notice-life-leave-active,
+.update-fade-leave-active {
+  pointer-events: none;
+}
+.update-fade-enter-from,
+.update-fade-leave-to {
+  opacity: 0;
+  transform: translateX(-5px) scale(0.975);
+}
+@media (prefers-reduced-motion: reduce) {
+  .app,
+  .brand-mark,
+  .brand-mark > *,
+  .rail,
+  .rail *,
+  .rail *::before,
+  .rail *::after {
+    transition: none !important;
   }
 }
 

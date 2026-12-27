@@ -44,10 +44,12 @@ afterEach(() => {
 
 it('未同意前不校验账号或读剪贴板，拒绝后不留同意标志', async () => {
   const user = vi.spyOn(commands, 'getCurrentUser')
+  const update = vi.spyOn(commands, 'checkAppUpdate')
   const app = mount(Bootstrap, { global: { stubs: { App: true } } })
   await flushPromises()
   expect(app.text()).toContain('独立开发')
   expect(user).not.toHaveBeenCalled()
+  expect(update).not.toHaveBeenCalled()
   await app.get('.modal-foot button').trigger('click')
   expect(app.text()).toContain('已退出')
   expect(localStorage.getItem('unitieba.notice.accepted')).toBeNull()
@@ -56,11 +58,14 @@ it('未同意前不校验账号或读剪贴板，拒绝后不留同意标志', a
 it('首次同意才引导登录，可关闭自动识别，恢复界面默认项不重弹声明', async () => {
   const options = { global: { stubs: { App: true } } }
   const app = mount(Bootstrap, options)
-  await app.get('input').setValue(false)
+  const [clipboard, updates] = app.findAll('input[type="checkbox"]')
+  await clipboard!.setValue(false)
+  await updates!.setValue(false)
   await app.get('.btn-primary').trigger('click')
   await flushPromises()
   expect(ui.modal).toMatchObject({ type: 'login', welcome: true })
   expect(settings.clipboardLinks).toBe(false)
+  expect(settings.checkUpdatesOnStartup).toBe(false)
   expect(session.ready).toBe(true)
   closeOverlays()
   resetSettings()

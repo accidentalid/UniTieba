@@ -70,6 +70,7 @@ export interface Settings {
   clipboardLinks: boolean
   incognito: boolean
   updateChannel: UpdateChannel
+  checkUpdatesOnStartup: boolean
   blockKeywords: string[]
 }
 
@@ -98,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardLinks: true,
   incognito: false,
   updateChannel: 'stable',
+  checkUpdatesOnStartup: true,
   blockKeywords: []
 }
 
@@ -178,6 +180,7 @@ function load(): Settings {
       clipboardLinks: bool(obj.clipboardLinks, base.clipboardLinks),
       incognito: bool(obj.incognito, base.incognito),
       updateChannel: oneOf(obj.updateChannel, UPDATE_CHANNELS, base.updateChannel),
+      checkUpdatesOnStartup: bool(obj.checkUpdatesOnStartup, base.checkUpdatesOnStartup),
       blockKeywords: keywords(obj.blockKeywords)
     }
   } catch {
@@ -228,8 +231,8 @@ export function toggleTheme(origin?: { x: number; y: number }): void {
       root.animate(
         { clipPath: nextDark ? [clipStart, clipEnd] : [clipEnd, clipStart] },
         {
-          duration: 420,
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          duration: 355,
+          easing: 'cubic-bezier(0.28, 0.06, 0.22, 1)',
           fill: 'forwards',
           pseudoElement: nextDark ? '::view-transition-new(root)' : '::view-transition-old(root)'
         }

@@ -83,9 +83,12 @@ describe('settings store', () => {
 
   it('新安装与重置设置时默认只接收正式版更新', () => {
     expect(settings.updateChannel).toBe('stable')
+    expect(settings.checkUpdatesOnStartup).toBe(true)
     settings.updateChannel = 'prerelease'
+    settings.checkUpdatesOnStartup = false
     resetSettings()
     expect(settings.updateChannel).toBe('stable')
+    expect(settings.checkUpdatesOnStartup).toBe(true)
   })
 
   it.each([
@@ -97,5 +100,14 @@ describe('settings store', () => {
     vi.resetModules()
     const { settings: restored } = await import('../src/stores/settings.ts')
     expect(restored.updateChannel).toBe(expected)
+    expect(restored.checkUpdatesOnStartup).toBe(true)
+  })
+
+  it('关闭启动检查后，下次启动保留选择', async () => {
+    settings.checkUpdatesOnStartup = false
+    await nextTick()
+    vi.resetModules()
+    const { settings: restored } = await import('../src/stores/settings.ts')
+    expect(restored.checkUpdatesOnStartup).toBe(false)
   })
 })

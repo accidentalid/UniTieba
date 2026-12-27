@@ -10,10 +10,12 @@ import BlackUserModal from './modals/BlackUserModal.vue'
 import HotkeysModal from './modals/HotkeysModal.vue'
 import LightboxModal from './modals/LightboxModal.vue'
 import LoginModal from './modals/LoginModal.vue'
+import UpdateModal from './modals/UpdateModal.vue'
 import IconButton from '../ui/IconButton.vue'
 
 /** 普通弹窗的组件、标题与宽度。看图器单独覆盖在最上层。 */
 const META: Record<Exclude<ModalType, 'lightbox'>, { comp: object; title: string; width: number }> = {
+  update: { comp: UpdateModal, title: '', width: 392 },
   login: { comp: LoginModal, title: '登录', width: 400 },
   account: { comp: AccountModal, title: '账号', width: 420 },
   barInfo: { comp: BarInfoModal, title: '吧信息', width: 440 },

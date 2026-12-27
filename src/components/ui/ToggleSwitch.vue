@@ -7,6 +7,7 @@ const emit = defineEmits(['update:modelValue'])
   <label class="switch" :class="{ 'is-on': modelValue, 'is-disabled': disabled }">
     <input
       type="checkbox"
+      :aria-label="$attrs['aria-label']"
       :checked="modelValue"
       :disabled="disabled"
       @change="emit('update:modelValue', $event.target.checked)"

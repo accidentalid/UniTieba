@@ -26,12 +26,14 @@ import {
 } from './stores/workspace.ts'
 import { ui, dismissTop, openModal, openCtx, closeCtx, closePopover, focusSearch, type CtxKind } from './stores/ui'
 import { navOpen, toggleNav } from './stores/settings.ts'
+import { startUpdateChecks } from './stores/updates.ts'
 import SearchPopover from './components/overlays/SearchPopover.vue'
 import { syncDiagnosticPage } from './lib/diagnostics'
 import { isImeKey } from './lib/keyboard.ts'
 
 const frame = ref<HTMLElement | null>(null)
 let frameObserver: ResizeObserver | null = null
+let stopUpdateChecks: (() => void) | undefined
 
 watch(
   () => {
@@ -187,6 +189,8 @@ function onCtxMenu(e: MouseEvent) {
 }
 
 onMounted(() => {
+  // App 只在用户同意首次使用声明后挂载。检查在后台进行，不阻塞首页。
+  stopUpdateChecks = startUpdateChecks()
   window.addEventListener('keydown', onKey)
   window.addEventListener('pointerdown', onPointerDown, true)
   window.addEventListener('contextmenu', onCtxMenu)
@@ -197,6 +201,7 @@ onMounted(() => {
   if (frame.value) frameObserver.observe(frame.value)
 })
 onBeforeUnmount(() => {
+  stopUpdateChecks?.()
   frameObserver?.disconnect()
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('pointerdown', onPointerDown, true)

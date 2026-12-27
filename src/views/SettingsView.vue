@@ -18,6 +18,7 @@ import {
   searchHistory
 } from '../stores/library.ts'
 import { session } from '../stores/session.ts'
+import { checkForUpdates, updateChecking, updateError, updateResult } from '../stores/updates.ts'
 import { mcpConnection, refreshMcp } from '../stores/mcp.ts'
 import { clearReplyDrafts, REPLY_DRAFT_LIMIT, replyDraftCount } from '../stores/replyDrafts.ts'
 import { openModal, toast } from '../stores/ui'
@@ -29,8 +30,7 @@ import {
   type AppAboutMeta,
   type DiagnosticRecordBrief,
   type DiagnosticsSummary,
-  type RecordKind,
-  type UpdateCheckResult
+  type RecordKind
 } from '../bindings'
 import { useConfirm } from '../composables/useConfirm'
 
@@ -229,21 +229,9 @@ async function loadDiagnostics(): Promise<void> {
   }
 }
 
-watch(
-  active,
-  (sec) => {
-    if (sec === 'diagnostics' && inTauri) void loadDiagnostics()
-    if (sec === 'about') void loadAboutMeta()
-  },
-  { immediate: true }
-)
-
 /* ---------- 关于与检查更新 ---------- */
 const FALLBACK_REPO_URL = 'https://github.com/accidentalid/UniTieba'
 const aboutMeta = ref<AppAboutMeta | null>(null)
-const updateChecking = ref(false)
-const updateResult = ref<UpdateCheckResult | null>(null)
-const updateError = ref('')
 const repoUrl = computed(() => aboutMeta.value?.repoUrl || FALLBACK_REPO_URL)
 const releasesUrl = computed(() => aboutMeta.value?.releasesUrl || `${FALLBACK_REPO_URL}/releases`)
 const updateDateText = computed(() => {
@@ -254,11 +242,12 @@ const updateDateText = computed(() => {
 })
 
 watch(
-  () => settings.updateChannel,
-  () => {
-    updateResult.value = null
-    updateError.value = ''
-  }
+  active,
+  (sec) => {
+    if (sec === 'diagnostics' && inTauri) void loadDiagnostics()
+    if (sec === 'about') void loadAboutMeta()
+  },
+  { immediate: true }
 )
 
 async function loadAboutMeta(): Promise<void> {
@@ -267,21 +256,6 @@ async function loadAboutMeta(): Promise<void> {
     aboutMeta.value = await call(commands.getAppAboutMeta())
   } catch {
     /* 浏览器调试或未注册命令时使用兜底元数据 */
-  }
-}
-
-async function onCheckUpdate(): Promise<void> {
-  if (updateChecking.value) return
-  if (!inTauri && import.meta.env.PROD) return
-  updateChecking.value = true
-  updateError.value = ''
-  try {
-    updateResult.value = await call(commands.checkAppUpdate(settings.updateChannel))
-  } catch (err) {
-    updateResult.value = null
-    updateError.value = errorMessage(err)
-  } finally {
-    updateChecking.value = false
   }
 }
 
@@ -835,13 +809,21 @@ async function onExportBundle(): Promise<void> {
             </div>
             <div class="set-row">
               <div class="grow">
+                <b>启动时检查更新</b>
+                <small>启动时访问 GitHub，有新版本就在侧栏提醒。关闭后仍可手动检查。</small>
+              </div>
+              <ToggleSwitch v-model="settings.checkUpdatesOnStartup" aria-label="启动时检查更新" />
+            </div>
+            <div class="set-row">
+              <div class="grow">
                 <b>检查更新</b>
                 <small v-if="updateError" class="about-err">{{ updateError }}</small>
                 <small v-else-if="updateResult?.hasUpdate">
                   发现新{{ updateResult.isPrerelease ? '预览版' : '版本' }}：{{ updateResult.latestVersion }}
                 </small>
                 <small v-else-if="updateResult && updateResult.latestVersion">
-                  已是当前通道最新版本 · {{ updateResult.latestVersion }}
+                  当前通道暂无更新 · 最新{{ updateResult.isPrerelease ? '预览版' : '正式版' }}
+                  {{ updateResult.latestVersion }}
                 </small>
                 <small v-else-if="updateResult && settings.updateChannel === 'stable'">
                   {{
@@ -853,7 +835,7 @@ async function onExportBundle(): Promise<void> {
                 <small v-else-if="updateResult">暂无可用更新</small>
                 <small v-else>从 GitHub Releases 检查最新安装包</small>
               </div>
-              <button class="btn btn-sm" type="button" :disabled="updateChecking" @click="onCheckUpdate">
+              <button class="btn btn-sm" type="button" :disabled="updateChecking" @click="checkForUpdates">
                 <span v-if="updateChecking" class="spinner about-spin"></span>
                 <Icon v-else name="refresh" :size="15" />
                 {{ updateChecking ? '检查中…' : '检查更新' }}
