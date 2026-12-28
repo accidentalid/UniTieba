@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { focusedTab, current, focusedView, navTo, openBar } from '../../stores/workspace.ts'
@@ -35,56 +36,62 @@ function goBar(id: number) {
 </script>
 
 <template>
-  <nav class="rail" aria-label="主导航">
-    <button class="rail-item" :class="{ active: view === 'home' }" type="button" data-tip="首页" @click="navTo('home')">
+  <nav class="rail" :aria-label="t('主导航', 'Main navigation')">
+    <button
+      class="rail-item"
+      :class="{ active: view === 'home' }"
+      type="button"
+      :data-tip="t('首页', 'Home')"
+      @click="navTo('home')"
+    >
       <span class="rail-ico"><Icon :name="view === 'home' ? 'navHomeActive' : 'navHome'" :size="22" /></span>
-      <span class="rail-label">首页</span>
+      <span class="rail-label">{{ t('首页', 'Home') }}</span>
     </button>
     <button
       class="rail-item"
       :class="{ active: view === 'forums' }"
       type="button"
-      data-tip="贴吧"
+      :data-tip="t('贴吧', 'Forums')"
       @click="navTo('forums')"
     >
       <span class="rail-ico"><Icon :name="view === 'forums' ? 'navForumsActive' : 'navForums'" :size="22" /></span>
-      <span class="rail-label">贴吧</span>
+      <span class="rail-label">{{ t('贴吧', 'Forums') }}</span>
     </button>
     <button
       class="rail-item"
       :class="{ active: view === 'reading' }"
       type="button"
-      data-tip="阅读中心"
+      :data-tip="t('阅读中心', 'Reading')"
       @click="navTo('reading')"
     >
       <span class="rail-ico"><Icon :name="view === 'reading' ? 'bookFilled' : 'book'" :size="22" /></span>
-      <span class="rail-label">阅读中心</span>
+      <span class="rail-label">{{ t('阅读中心', 'Reading') }}</span>
     </button>
     <button
       class="rail-item"
       :class="{ active: ui.popover === 'notifications' }"
       type="button"
-      data-tip="消息"
+      :data-tip="t('消息', 'Messages')"
       :aria-expanded="ui.popover === 'notifications'"
       data-popover-root
       @click="messages"
     >
       <span class="rail-ico"><Icon name="bell" :size="22" /></span>
-      <span class="rail-label">消息</span>
+      <span class="rail-label">{{ t('消息', 'Messages') }}</span>
     </button>
     <button
       class="rail-item"
       :class="{ active: view === 'profile' }"
       type="button"
-      data-tip="我的"
+      :data-tip="t('我的', 'Profile')"
       @click="navTo('profile')"
     >
       <span class="rail-ico"><Icon :name="view === 'profile' ? 'navProfileActive' : 'navProfile'" :size="22" /></span>
-      <span class="rail-label">我的</span>
+      <span class="rail-label">{{ t('我的', 'Profile') }}</span>
     </button>
 
     <div v-if="bars.length" class="recent-list">
-      <div class="rail-cap">最近逛过</div>
+      <div class="rail-cap">{{ t('最近逛过', 'Recent forums') }}</div>
       <div class="rail-sep" />
       <button
         v-for="f in bars"
@@ -105,21 +112,26 @@ function goBar(id: number) {
 
     <div class="rail-spacer" />
     <UpdateNotice />
-    <button class="rail-item" type="button" data-tip="快捷键 (?)" @click="openModal('hotkeys')">
+    <button
+      class="rail-item"
+      type="button"
+      :data-tip="t('快捷键 (?)', 'Keyboard shortcuts (?)')"
+      @click="openModal('hotkeys')"
+    >
       <span class="rail-ico"><Icon name="keyboard" :size="20" /></span>
-      <span class="rail-label">快捷键</span>
+      <span class="rail-label">{{ t('快捷键', 'Shortcuts') }}</span>
     </button>
     <button
       class="rail-item"
       :class="{ active: view === 'settings' }"
       type="button"
-      data-tip="设置"
+      :data-tip="t('设置', 'Settings')"
       @click="navTo('settings')"
     >
       <span class="rail-ico"
         ><Icon :name="view === 'settings' ? 'navSettingsActive' : 'navSettings'" :size="22"
       /></span>
-      <span class="rail-label">设置</span>
+      <span class="rail-label">{{ t('设置', 'Settings') }}</span>
     </button>
   </nav>
   <KeepAlive v-if="session.user" :key="session.epoch">

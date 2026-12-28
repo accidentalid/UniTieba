@@ -21,6 +21,7 @@ mod feeds;
 mod interact;
 mod mcp;
 mod messages;
+pub(crate) mod mini;
 mod posting;
 mod thread_detail;
 mod updater;
@@ -125,6 +126,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             diagnostics::export_logs_bundle,
             updater::get_app_about_meta,
             updater::check_app_update,
+            mini::open_mini_window,
+            mini::mini_hover,
         ]);
     // 调试构建额外导出类型化的 mock 助手，供浏览器联调与前端测试使用
     #[cfg(debug_assertions)]

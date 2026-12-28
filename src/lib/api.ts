@@ -6,6 +6,7 @@
  * 这里统一成「成功给数据、失败抛 ApiError」，调用方只需要 try/catch。 */
 import type { ErrorPayload } from '../bindings'
 import { reportUnexpectedApiError } from './diagnostics'
+import { isChinese } from './i18n.ts'
 import { toErrorPayload, type CommandOutcome } from './ipc'
 
 /** 命令失败。kind / code 来自后端的 TiebaError；framework 表示请求没走到命令体。 */
@@ -44,5 +45,27 @@ export async function call<T>(outcome: Promise<CommandOutcome<T>>): Promise<T> {
 
 /** 任意失败值 → 一句话（toast 与错误态用）。 */
 export function errorMessage(error: unknown): string {
-  return toErrorPayload(error).message
+  const { kind, code, message } = toErrorPayload(error)
+  if (isChinese) return message
+  // 仅翻译界面提示。保留 ApiError 原值供诊断和业务判断，贴吧的具体拒绝原因照原文显示。
+  switch (kind) {
+    case 'network':
+      return 'Could not reach Tieba. Check your connection and try again.'
+    case 'unauthorized':
+      return 'Please log in again to continue.'
+    case 'api':
+      return `Tieba error ${code}: ${message.replace(/^贴吧接口错误 \[\d+\]:\s*/, '')}`
+    case 'decode':
+      return 'Could not read the response. Please try again.'
+    case 'invalid_input':
+      return 'Invalid input. Check your entries and try again.'
+    case 'invalid_url':
+      return 'This link is invalid or unsupported.'
+    case 'storage':
+      return 'Could not access local storage. Check your permissions and available space.'
+    case 'window':
+      return 'Could not open or update the window. Please try again.'
+    default:
+      return message
+  }
 }

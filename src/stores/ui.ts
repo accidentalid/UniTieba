@@ -1,6 +1,7 @@
 /* ==========================================================================
    UI store — popovers, modal, context menu, toasts, loading, hover preview
    ========================================================================== */
+import { t } from '../lib/i18n.ts'
 import { reactive } from 'vue'
 
 export type PopoverName = 'tabs' | 'notifications' | 'split' | 'search' | 'update'
@@ -8,6 +9,7 @@ export type PopoverName = 'tabs' | 'notifications' | 'split' | 'search' | 'updat
 /** 与 ModalHost.vue 的 META 表保持一致 */
 export type ModalType =
   | 'login'
+  | 'miniCaptcha'
   | 'account'
   | 'barInfo'
   | 'subReply'
@@ -154,7 +156,7 @@ export function toast(text: string, { icon = 'checkCircle', duration = 2400 }: T
 }
 
 let loadingTimer: ReturnType<typeof setTimeout> | undefined
-export function showLoading(text = '加载中…'): void {
+export function showLoading(text = t('加载中…', 'Loading…')): void {
   clearTimeout(loadingTimer)
   loadingTimer = setTimeout(() => {
     ui.loading = true

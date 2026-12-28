@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 帖子内的内置视频播放器：默认只显示封面与时长，点击再加载视频流；无图模式不拉封面，播不了时给出重试与浏览器打开。 */
 import { computed, ref, type PropType } from 'vue'
 import type { ContentFragment } from '../../bindings'
@@ -44,11 +45,13 @@ function start() {
   <div class="vp">
     <div v-if="failed" class="vp-fallback">
       <Icon name="info" :size="18" />
-      <span class="vp-msg">视频无法在内置播放器播放</span>
+      <span class="vp-msg">{{ t('视频无法在内置播放器播放', 'The built-in player cannot play this video.') }}</span>
       <div class="vp-actions">
-        <button class="btn btn-sm" type="button" @click="start"><Icon name="refresh" :size="13" />重试</button>
+        <button class="btn btn-sm" type="button" @click="start">
+          <Icon name="refresh" :size="13" />{{ t('重试', 'Retry') }}
+        </button>
         <button class="btn btn-sm" type="button" @click="openExternal(video.src)">
-          <Icon name="link" :size="13" />浏览器打开
+          <Icon name="link" :size="13" />{{ t('浏览器打开', 'Open in browser') }}
         </button>
       </div>
     </div>
@@ -69,11 +72,18 @@ function start() {
       <span class="vp-play-mini" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M8 5.14v14l11-7-11-7Z" /></svg>
       </span>
-      <span class="vp-noimg-label">视频{{ durationText ? ` · ${durationText}` : '' }}</span>
-      <span class="vp-noimg-hint">点击播放</span>
+      <span class="vp-noimg-label">{{ t('视频', 'Video') }}{{ durationText ? ` · ${durationText}` : '' }}</span>
+      <span class="vp-noimg-hint">{{ t('点击播放', 'Click to play') }}</span>
     </button>
 
-    <button v-else class="vp-poster" type="button" :style="ratioStyle" aria-label="播放视频" @click="start">
+    <button
+      v-else
+      class="vp-poster"
+      type="button"
+      :style="ratioStyle"
+      :aria-label="t('播放视频', 'Play video')"
+      @click="start"
+    >
       <img
         v-if="video.coverSrc && !coverFailed"
         class="vp-cover"
@@ -87,7 +97,9 @@ function start() {
         <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M8 5.14v14l11-7-11-7Z" /></svg>
       </span>
       <span v-if="durationText || video.viewNum > 0" class="vp-meta num">
-        <span v-if="video.viewNum > 0">{{ formatCount(video.viewNum) }} 次播放</span>
+        <span v-if="video.viewNum > 0"
+          >{{ formatCount(video.viewNum) }} {{ t('次播放', video.viewNum === 1 ? 'view' : 'views') }}</span
+        >
         <span v-if="durationText">{{ durationText }}</span>
       </span>
     </button>
@@ -211,6 +223,7 @@ function start() {
 }
 .vp-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 </style>

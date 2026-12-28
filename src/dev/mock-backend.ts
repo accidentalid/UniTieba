@@ -407,7 +407,7 @@ function mockGetFollowForums(): FollowedForumsPage {
   }
 }
 
-const MOCK_VERSION = 'v1.1.1-beta.1'
+const MOCK_VERSION = 'v1.1.1-beta.2'
 
 function mockGetAppAboutMeta(): AppAboutMeta {
   return {

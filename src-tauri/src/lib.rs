@@ -9,6 +9,7 @@ pub mod device;
 pub mod diagnostics;
 pub mod error;
 pub mod http;
+mod locale;
 mod mcp;
 pub mod net;
 pub mod probe_support;
@@ -75,6 +76,7 @@ pub fn run() {
     }
 
     tauri::Builder::default()
+        .append_invoke_initialization_script(locale::init_script())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // 只保存并恢复主窗口的位置和大小；浏览器登录、安全验证等临时弹窗每次居中弹出，不写入状态文件
@@ -84,6 +86,7 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(builder.invoke_handler())
+        .on_window_event(commands::mini::close_with_main)
         .setup(|app| {
             let default_log_dir = app.path().app_log_dir()?;
             let config_dir = app.path().app_config_dir()?;

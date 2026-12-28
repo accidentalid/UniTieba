@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, watch, type PropType } from 'vue'
+import { t } from '../lib/i18n.ts'
 import Icon from '../components/ui/Icon.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import IconButton from '../components/ui/IconButton.vue'
@@ -14,7 +15,7 @@ import { call } from '../lib/api'
 import { commands, type FeedThread } from '../bindings'
 import { usePaged } from '../composables/usePaged'
 import { session } from '../stores/session'
-import { hotTabs, rememberHotTabs } from '../stores/explore'
+import { hotTabLabel, hotTabs, rememberHotTabs } from '../stores/explore'
 import { navigate, type Pane, type Route } from '../stores/workspace.ts'
 import { openModal } from '../stores/ui'
 import { isThreadBlocked, settings } from '../stores/settings.ts'
@@ -27,9 +28,9 @@ const props = defineProps({
 })
 
 const CHANNELS = [
-  { value: 'following', label: '关注' },
-  { value: 'recommended', label: '推荐' },
-  { value: 'hot', label: '热门' }
+  { value: 'following', label: t('关注', 'Following') },
+  { value: 'recommended', label: t('推荐', 'For You') },
+  { value: 'hot', label: t('热门', 'Trending') }
 ]
 
 const channel = computed(() => {
@@ -47,7 +48,7 @@ const channelModel = computed({
 })
 
 const hotTab = computed(() => props.route.tab || 'all')
-const hotTabList = computed(() => [{ code: 'all', name: '全部' }, ...hotTabs.value])
+const hotTabList = computed(() => [{ code: 'all', name: t('全部', 'All') }, ...hotTabs.value])
 
 function selectHotTab(code: string) {
   navigate(
@@ -145,8 +146,8 @@ watch(
 )
 
 const styleOpts = [
-  { value: 'card', icon: 'cards', title: '卡片视图' },
-  { value: 'divider', icon: 'dividerLines', title: '分隔线列表视图' }
+  { value: 'card', icon: 'cards', title: t('卡片视图', 'Card view') },
+  { value: 'divider', icon: 'dividerLines', title: t('分隔线列表视图', 'List view with dividers') }
 ]
 </script>
 
@@ -157,18 +158,32 @@ const styleOpts = [
         <div class="pv-head home-head">
           <SegmentedControl v-model="channelModel" :options="CHANNELS" />
           <div class="pv-tools">
-            <IconButton icon="refresh" title="刷新当前流" :class="{ spin: loading }" @click="refreshFeed" />
+            <IconButton
+              icon="refresh"
+              :title="t('刷新当前流', 'Refresh feed')"
+              :class="{ spin: loading }"
+              @click="refreshFeed"
+            />
             <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
             <IconButton
               class="rail-toggle"
               :icon="settings.rightRailCollapsed ? 'sideOpen' : 'sideClose'"
-              :title="settings.rightRailCollapsed ? '展开右侧栏' : '收起右侧栏'"
+              :title="
+                settings.rightRailCollapsed
+                  ? t('展开右侧栏', 'Show right sidebar')
+                  : t('收起右侧栏', 'Hide right sidebar')
+              "
               @click="settings.rightRailCollapsed = !settings.rightRailCollapsed"
             />
           </div>
         </div>
 
-        <div v-if="channel === 'hot' && hotTabs.length" class="hot-tabs" role="tablist" aria-label="热门频道">
+        <div
+          v-if="channel === 'hot' && hotTabs.length"
+          class="hot-tabs"
+          role="tablist"
+          :aria-label="t('热门频道', 'Trending categories')"
+        >
           <button
             v-for="tab in hotTabList"
             :key="tab.code"
@@ -179,7 +194,7 @@ const styleOpts = [
             :aria-selected="hotTab === tab.code"
             @click="selectHotTab(tab.code)"
           >
-            {{ tab.name }}
+            {{ hotTabLabel(tab.name) }}
           </button>
         </div>
 
@@ -187,11 +202,22 @@ const styleOpts = [
 
         <div v-if="needLogin" class="empty feed-state">
           <Icon name="user" :size="30" />
-          <b>{{ channel === 'following' ? '登录后查看你关注的用户的动态' : '登录后查看为你推荐的帖子' }}</b>
-          <span>登录后可点赞、收藏和签到，发帖与回复可在实验室开启</span>
+          <b>{{
+            channel === 'following'
+              ? t('登录后查看你关注的用户的动态', 'Log in to see posts from people you follow.')
+              : t('登录后查看为你推荐的帖子', 'Log in to see threads picked for you.')
+          }}</b>
+          <span>{{
+            t(
+              '登录后可点赞、收藏和签到，发帖与回复可在实验室开启',
+              'Log in to like posts, save favorites and check in. You can enable posting and replies in Labs.'
+            )
+          }}</span>
           <div class="feed-actions">
-            <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
-            <button v-if="channel !== 'hot'" class="btn" type="button" @click="channelModel = 'hot'">先看看热门</button>
+            <button class="btn btn-primary" type="button" @click="openModal('login')">{{ t('登录', 'Log in') }}</button>
+            <button v-if="channel !== 'hot'" class="btn" type="button" @click="channelModel = 'hot'">
+              {{ t('先看看热门', 'Browse Trending') }}
+            </button>
           </div>
         </div>
         <BlockedThreads
@@ -203,14 +229,18 @@ const styleOpts = [
         <LoadMore v-else-if="items.length" :state="state" @more="loadMore" @retry="loadMore">
           <template #error>{{ error }}</template>
         </LoadMore>
-        <div v-else-if="state === 'loading'" class="empty feed-state"><span class="spinner"></span>加载中…</div>
+        <div v-else-if="state === 'loading'" class="empty feed-state">
+          <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
+        </div>
         <div v-else-if="state === 'error'" class="empty feed-state">
           <Icon name="info" :size="28" />
-          <b>加载失败</b>
+          <b>{{ t('加载失败', 'Could not load') }}</b>
           <span>{{ error }}</span>
-          <button class="btn" type="button" @click="loadMore">重试</button>
+          <button class="btn" type="button" @click="loadMore">{{ t('重试', 'Retry') }}</button>
         </div>
-        <div v-else class="empty feed-state"><span>这里还没有内容</span></div>
+        <div v-else class="empty feed-state">
+          <span>{{ t('这里还没有内容', 'Nothing here yet') }}</span>
+        </div>
       </div>
       <aside v-if="!settings.rightRailCollapsed" class="rail-col">
         <RecentForums />

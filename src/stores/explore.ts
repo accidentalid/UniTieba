@@ -1,10 +1,29 @@
 /* 发现页数据：热议话题、帖子热榜、热门流频道分类。都是游客可读的单页接口，拉到一次就留着。 */
+import { isChinese, t } from '../lib/i18n.ts'
 import { reactive, shallowRef } from 'vue'
 import { call } from '../lib/api'
 import { commands, type BangForum, type FeedThread, type HotTab, type TopicItem } from '../bindings'
 
 /** 热门流服务端下发的频道分类（全部始终放第一位，由页面拼上）。 */
 export const hotTabs = shallowRef<HotTab[]>([])
+
+// 频道代码与名称不一定对应。只翻译已知导航标签，原代码仍用于发请求。
+const hotTabLabels = new Map([
+  ['视频', 'Videos'],
+  ['长更', 'Series'],
+  ['游戏', 'Gaming'],
+  ['数码', 'Tech'],
+  ['动漫', 'Anime'],
+  ['体育', 'Sports'],
+  ['娱乐', 'Entertainment'],
+  ['生活', 'Lifestyle'],
+  ['汽车', 'Cars'],
+  ['搞笑', 'Humor']
+])
+
+export function hotTabLabel(name: string): string {
+  return isChinese ? name : (hotTabLabels.get(name) ?? name)
+}
 
 export function rememberHotTabs(tabs: HotTab[]): void {
   if (!tabs.length) return
@@ -13,8 +32,8 @@ export function rememberHotTabs(tabs: HotTab[]): void {
 
 /** 帖子热榜的榜单代码（对照 Oolong `ThreadMeasure`：最多浏览 / 最多点赞）。 */
 export const BANG_TABS = [
-  { value: 'thread_uv_num', label: '浏览' },
-  { value: 'thread_agree_num', label: '点赞' }
+  { value: 'thread_uv_num', label: t('浏览', 'Views') },
+  { value: 'thread_agree_num', label: t('点赞', 'Likes') }
 ] as const
 
 export const topics = shallowRef<TopicItem[]>([])
@@ -53,8 +72,8 @@ export function threadBang(code: string): FeedThread[] | undefined {
 
 /** 吧热榜的榜单代码（对照 Oolong `ForumMeasure`：最多关注 / 最多发帖）。 */
 export const FORUM_BANG_TABS = [
-  { value: 'forum_like_num', label: '关注' },
-  { value: 'forum_post_num', label: '发帖' }
+  { value: 'forum_like_num', label: t('关注', 'Followers') },
+  { value: 'forum_post_num', label: t('发帖', 'Posts') }
 ] as const
 
 const forumBangs = reactive<Record<string, BangForum[]>>({})

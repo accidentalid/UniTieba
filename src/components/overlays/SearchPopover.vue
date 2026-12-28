@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import Icon from '../ui/Icon.vue'
@@ -118,9 +119,10 @@ const destination = computed(() => {
   const target = link.value
   if (target?.view !== 'thread') return ''
   const floor = preview.value?.floor
-  if (target.commentId) return floor ? '第 ' + floor + ' 楼 · 楼中楼' : '指定楼中楼'
-  if (target.postId) return floor ? '第 ' + floor + ' 楼' : '指定回复'
-  return target.page ? '第 ' + target.page + ' 页' : ''
+  if (target.commentId)
+    return floor ? t(`第 ${floor} 楼 · 楼中楼`, `#${floor} · Nested reply`) : t('指定楼中楼', 'Nested reply')
+  if (target.postId) return floor ? t(`第 ${floor} 楼`, `#${floor}`) : t('指定回复', 'Reply')
+  return target.page ? t(`第 ${target.page} 页`, `Page ${target.page}`) : ''
 })
 function direct(event?: MouseEvent) {
   const target = link.value
@@ -180,81 +182,104 @@ function goTopic(topic: TopicItem) {
 }
 </script>
 <template>
-  <section class="popover search-panel" data-popover-root role="dialog" aria-label="搜索">
+  <section class="popover search-panel" data-popover-root role="dialog" :aria-label="t('搜索', 'Search')">
     <div class="input">
       <Icon name="search" :size="18" />
       <input
         ref="input"
         v-model="q"
-        aria-label="搜索内容"
-        placeholder="搜索帖子、贴吧或粘贴贴吧链接"
+        :aria-label="t('搜索内容', 'Search query')"
+        :placeholder="t('搜索帖子、贴吧或粘贴贴吧链接', 'Search threads or forums, or paste a Tieba link')"
         spellcheck="false"
         @keydown.enter="confirmKey($event, go)"
       />
-      <button v-if="q && !manualLink" type="button" title="清空" @click="clear">
+      <button v-if="q && !manualLink" type="button" :title="t('清空', 'Clear')" @click="clear">
         <Icon name="dismissCircle" :size="16" />
       </button>
-      <button type="button" class="kbd" title="关闭搜索" aria-label="关闭搜索" @click="closePopover">Esc</button>
+      <button
+        type="button"
+        class="kbd"
+        :title="t('关闭搜索', 'Close search')"
+        :aria-label="t('关闭搜索', 'Close search')"
+        @click="closePopover"
+      >
+        Esc
+      </button>
     </div>
     <div class="scroll results">
       <div v-if="link" class="direct">
         <button type="button" class="direct-open" @click="direct($event)" @auxclick.middle.prevent="direct($event)">
           <span class="meta"
-            >{{ manualLink ? '已粘贴' : '来自剪贴板' }} · {{ preview?.forum ? forumLabel(preview.forum) : '百度贴吧'
+            >{{ manualLink ? t('已粘贴', 'Pasted') : t('来自剪贴板', 'From clipboard') }} ·
+            {{ preview?.forum ? forumLabel(preview.forum) : t('百度贴吧', 'Baidu Tieba')
             }}<span v-if="destination"> · {{ destination }}</span></span
           >
           <b>{{
             link.view === 'bar'
               ? forumLabel(link.forumName)
-              : preview?.title || (checking ? '正在获取帖子标题…' : '帖子 ' + link.threadId)
+              : preview?.title ||
+                (checking ? t('正在获取帖子标题…', 'Loading thread title…') : t('帖子 ', 'Thread ') + link.threadId)
           }}</b>
           <span class="action"
-            >{{ link.view === 'bar' ? '进入贴吧' : '直达帖子' }} <Icon name="forward" :size="14"
+            >{{ link.view === 'bar' ? t('进入贴吧', 'Open forum') : t('直达帖子', 'Go to thread') }}
+            <Icon name="forward" :size="14"
           /></span>
         </button>
-        <button type="button" class="btn btn-ghost btn-xs" @click="clear">取消</button>
+        <button type="button" class="btn btn-ghost btn-xs" @click="clear">{{ t('取消', 'Cancel') }}</button>
       </div>
       <template v-else-if="!kw">
         <div class="pop-head">
-          搜索历史
-          <button class="btn btn-ghost btn-xs" type="button" @click="clearSearchHistory()">清空</button>
+          {{ t('搜索历史', 'Search history') }}
+          <button class="btn btn-ghost btn-xs" type="button" @click="clearSearchHistory()">
+            {{ t('清空', 'Clear') }}
+          </button>
         </div>
         <button v-for="h in searchHistory" :key="h" class="pop-item" type="button" @click="go(h)">
           <Icon name="history" :size="16" class="muted" />
           <span class="grow">{{ h }}</span>
         </button>
-        <div v-if="!searchHistory.length" class="empty" style="padding: 18px">暂无搜索历史</div>
+        <div v-if="!searchHistory.length" class="empty" style="padding: 18px">
+          {{ t('暂无搜索历史', 'No search history') }}
+        </div>
         <template v-if="recentForums.length">
-          <div class="pop-section">常逛的吧</div>
+          <div class="pop-section">{{ t('常逛的吧', 'Recent forums') }}</div>
           <button v-for="f in recentForums.slice(0, 4)" :key="f.id" class="pop-item" type="button" @click="goRecent(f)">
             <Avatar :src="f.avatar" :name="f.name" :size="18" :radius="4" />
             <span class="grow">{{ f.name }}</span>
           </button>
         </template>
         <template v-if="hotTopics.length">
-          <div class="pop-section">热议话题</div>
-          <button v-for="(t, i) in hotTopics" :key="t.topicId" class="pop-item" type="button" @click="goTopic(t)">
+          <div class="pop-section">{{ t('热议话题', 'Trending topics') }}</div>
+          <button
+            v-for="(topic, i) in hotTopics"
+            :key="topic.topicId"
+            class="pop-item"
+            type="button"
+            @click="goTopic(topic)"
+          >
             <span class="rank num">{{ i + 1 }}</span>
-            <span class="grow">{{ t.topicName }}</span>
-            <span class="badge" :class="t.tag === 1 ? 'badge-new' : 'badge-hot'">{{ t.tag === 1 ? '新' : '热' }}</span>
+            <span class="grow">{{ topic.topicName }}</span>
+            <span class="badge" :class="topic.tag === 1 ? 'badge-new' : 'badge-hot'">{{
+              topic.tag === 1 ? t('新', 'New') : t('热', 'Hot')
+            }}</span>
           </button>
         </template>
       </template>
       <template v-else>
         <button class="pop-item" type="button" @click="go()">
           <Icon name="search" :size="16" class="muted" />
-          <span class="grow">搜索“{{ kw }}”</span>
+          <span class="grow">{{ t(`搜索“${kw}”`, `Search for “${kw}”`) }}</span>
         </button>
         <template v-if="forumMatches.length">
-          <div class="pop-section">贴吧</div>
+          <div class="pop-section">{{ t('贴吧', 'Forums') }}</div>
           <button v-for="f in forumMatches" :key="f.forumId" class="pop-item" type="button" @click="goForum(f)">
             <Avatar :src="f.avatar" :name="f.forumNameShow || f.forumName" :size="18" :radius="4" />
             <span class="grow">{{ f.forumNameShow || f.forumName }}</span>
-            <span class="muted num">{{ f.postNum }} 帖</span>
+            <span class="muted num">{{ f.postNum }} {{ t('帖', f.postNum === 1 ? 'post' : 'posts') }}</span>
           </button>
         </template>
         <template v-if="suggestions.length">
-          <div class="pop-section">联想词</div>
+          <div class="pop-section">{{ t('联想词', 'Suggestions') }}</div>
           <button v-for="s in suggestions.slice(0, 6)" :key="s" class="pop-item" type="button" @click="go(s)">
             <Icon name="search" :size="16" class="muted" />
             <span class="grow">{{ s }}</span>

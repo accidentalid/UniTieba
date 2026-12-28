@@ -13,12 +13,7 @@ const SRC_DIR = resolve(process.cwd(), 'src')
 
 const ALLOWLIST = [
   'components/overlays/LoadingPill.vue',
-  'components/overlays/SplitPicker.vue',
-  'components/overlays/TabsPopover.vue',
   'components/overlays/ToastHost.vue',
-  'components/shell/SplitDivider.vue',
-  'components/shell/TabItem.vue',
-  'components/shell/TabStrip.vue',
   'components/ui/Icon.vue',
   'components/ui/IconButton.vue',
   'components/ui/LevelBadge.vue',

@@ -1,16 +1,19 @@
 /* 展示用的格式化：计数、时间、头像地址。 */
+import { isChinese, t } from './i18n.ts'
 
-/** 接口给的是吧名本身。即使原名以“吧”结尾，也保留原名再加展示后缀。 */
+/** 中文界面在吧名原文后加展示后缀，不改写原名。 */
 export function forumLabel(name: string): string {
-  return name ? name + '吧' : '贴吧'
+  return name ? name + t('吧', '') : t('贴吧', 'Forum')
 }
 
 const WAN = 1e4
 const YI = 1e8
+const englishCount = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 
-/** 计数 → "1.2万" / "1.2亿"；不足一万原样显示，0 与异常值显示 0。 */
+/** 中文按万、亿缩写，英文按 K、M、B 缩写。 */
 export function formatCount(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '0'
+  if (!isChinese) return englishCount.format(Math.round(n))
   if (n >= YI) return compact(n / YI) + '亿'
   if (n >= WAN) return compact(n / WAN) + '万'
   return String(Math.round(n))
@@ -32,9 +35,9 @@ function pad2(n: number): string {
 export function timeAgo(unix: number, now: number = Math.floor(Date.now() / 1000)): string {
   if (!unix || unix > now) return ''
   const diff = now - unix
-  if (diff < MINUTE) return '刚刚'
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)} 分钟前`
-  if (diff < DAY) return `${Math.floor(diff / HOUR)} 小时前`
+  if (diff < MINUTE) return t('刚刚', 'Just now')
+  if (diff < HOUR) return Math.floor(diff / MINUTE) + t(' 分钟前', ' min ago')
+  if (diff < DAY) return Math.floor(diff / HOUR) + t(' 小时前', ' hr ago')
   const date = new Date(unix * 1000)
   const monthDay = `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
   return date.getFullYear() === new Date(now * 1000).getFullYear() ? monthDay : `${date.getFullYear()}-${monthDay}`

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
+import { canUseMini, miniSupported, openMini, routeForMini } from '../../mini/host.ts'
 import { computed, ref, watch } from 'vue'
 import { useSaveImage } from '../../composables/useSaveImage.ts'
 import { menuPlacement } from '../../lib/menuPlacement.ts'
@@ -6,6 +8,8 @@ import Icon from '../ui/Icon.vue'
 import { ui, closeCtx, toast, openModal } from '../../stores/ui'
 import {
   ws,
+  activeRoute,
+  current,
   openThread,
   openSide,
   navigate,
@@ -65,7 +69,12 @@ async function toggleFollow(fid: number) {
   const on = !isFollowed(fid)
   try {
     await setFollowed(forum, on)
-    toast(on ? `已关注 ${forum.name}` : `已取消关注 ${forum.name}`, { icon: on ? 'checkCircle' : 'info' })
+    toast(
+      on
+        ? t(`已关注 ${forum.name}`, `Following ${forum.name}`)
+        : t(`已取消关注 ${forum.name}`, `Unfollowed ${forum.name}`),
+      { icon: on ? 'checkCircle' : 'info' }
+    )
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -76,7 +85,7 @@ async function sign(fid: number) {
   if (!forum) return
   try {
     await signOne(fid, forum.name)
-    toast(`${forum.name} 签到成功`, { icon: 'signIn' })
+    toast(t(`${forum.name} 签到成功`, `Checked in to ${forum.name}`), { icon: 'signIn' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -84,19 +93,19 @@ async function sign(fid: number) {
 
 async function copyLink(tid: number) {
   const ok = await copyText(threadUrl(tid))
-  toast(ok ? '链接已复制' : '复制失败', { icon: ok ? 'copy' : 'info' })
+  toast(ok ? t('链接已复制', 'Link copied') : t('复制失败', 'Copy failed'), { icon: ok ? 'copy' : 'info' })
 }
 
 async function copyString(text: string, okText: string) {
   const ok = await copyText(text)
-  toast(ok ? okText : '复制失败', { icon: ok ? 'copy' : 'info' })
+  toast(ok ? okText : t('复制失败', 'Copy failed'), { icon: ok ? 'copy' : 'info' })
 }
 
 const { saving, saveImage } = useSaveImage()
 async function copyImg(src: string) {
   try {
     await copyImage(src)
-    toast('已复制图片', { icon: 'image' })
+    toast(t('已复制图片', 'Image copied'), { icon: 'image' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -107,40 +116,70 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
   if (!c) return []
   const { kind, data } = c
   const out: (CtxItem | { sep: boolean })[] = []
+  const miniItem = (on: () => unknown): CtxItem => ({
+    label: t('在迷你窗打开', 'Open in mini window'),
+    icon: 'newWindow',
+    on
+  })
   const selected = typeof data.selected === 'string' ? data.selected.trim() : ''
   if (kind === 'thread') {
     const tid = ctxId(data.id)
     if (!tid) return out
     if (selected) {
-      out.push({ label: '复制选中文字', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push({
+        label: t('复制选中文字', 'Copy selection'),
+        icon: 'copy',
+        hint: 'Ctrl C',
+        on: () => copyString(selected, t('已复制文字', 'Text copied'))
+      })
       out.push(SEP)
     }
-    out.push({ label: '打开', icon: 'comment', on: () => openThread(tid) })
+    out.push({ label: t('打开', 'Open'), icon: 'comment', on: () => openThread(tid) })
     out.push({
-      label: '在另一侧窗格打开',
+      label: t('在另一侧窗格打开', 'Open in other pane'),
       icon: 'sideOpen',
-      hint: 'Shift 点击',
+      hint: t('Shift 点击', 'Shift+click'),
       on: () => openSide({ view: 'thread', threadId: tid })
     })
     out.push({
-      label: '在新标签页打开',
+      label: t('在新标签页打开', 'Open in new tab'),
       icon: 'newTab',
-      hint: 'Ctrl 点击',
+      hint: t('Ctrl 点击', 'Ctrl+click'),
       on: () => openThread(tid, { ctrl: true })
     })
+    if (miniSupported)
+      out.push(
+        miniItem(() =>
+          openMini({ kind: 'thread', tid, title: typeof data.title === 'string' ? data.title : undefined })
+        )
+      )
     out.push(SEP)
-    out.push({ label: '复制链接', icon: 'link', on: () => copyLink(tid) })
+    out.push({ label: t('复制链接', 'Copy link'), icon: 'link', on: () => copyLink(tid) })
   } else if (kind === 'image') {
     const src = typeof data.src === 'string' ? data.src : ''
     if (!src) return out
     if (selected) {
-      out.push({ label: '复制选中文字', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push({
+        label: t('复制选中文字', 'Copy selection'),
+        icon: 'copy',
+        hint: 'Ctrl C',
+        on: () => copyString(selected, t('已复制文字', 'Text copied'))
+      })
       out.push(SEP)
     }
-    out.push({ label: '复制图片', icon: 'image', on: () => copyImg(src) })
-    out.push({ label: '保存图片…', icon: 'download', disabled: saving.value, on: () => saveImage(src) })
-    out.push({ label: '复制图片链接', icon: 'link', on: () => copyString(src, '已复制图片链接') })
-    out.push({ label: '在浏览器打开原图', icon: 'popOut', on: () => openExternal(src) })
+    out.push({ label: t('复制图片', 'Copy image'), icon: 'image', on: () => copyImg(src) })
+    out.push({
+      label: t('保存图片…', 'Save image…'),
+      icon: 'download',
+      disabled: saving.value,
+      on: () => saveImage(src)
+    })
+    out.push({
+      label: t('复制图片链接', 'Copy image link'),
+      icon: 'link',
+      on: () => copyString(src, t('已复制图片链接', 'Image link copied'))
+    })
+    out.push({ label: t('在浏览器打开原图', 'Open original in browser'), icon: 'popOut', on: () => openExternal(src) })
     if (!data.inLightbox) {
       const list = Array.isArray(data.images)
         ? data.images.filter((x): x is string => typeof x === 'string' && x.length > 0)
@@ -148,7 +187,7 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
       const idx = typeof data.index === 'number' ? data.index : 0
       out.push(SEP)
       out.push({
-        label: '查看大图',
+        label: t('查看大图', 'View full size'),
         icon: 'zoomIn',
         on: () => openModal('lightbox', { images: list, index: idx, gallery: data.gallery })
       })
@@ -158,69 +197,107 @@ const items = computed<(CtxItem | { sep: boolean })[]>(() => {
     const tid = ctxId(data.threadId)
     const blockText = typeof data.blockText === 'string' ? data.blockText.trim() : ''
     if (selected) {
-      out.push({ label: '复制', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push({
+        label: t('复制', 'Copy'),
+        icon: 'copy',
+        hint: 'Ctrl C',
+        on: () => copyString(selected, t('已复制文字', 'Text copied'))
+      })
       out.push(SEP)
     } else if (blockText) {
-      out.push({ label: '复制本段文字', icon: 'copy', on: () => copyString(blockText, '已复制文字') })
+      out.push({
+        label: t('复制本段文字', 'Copy paragraph'),
+        icon: 'copy',
+        on: () => copyString(blockText, t('已复制文字', 'Text copied'))
+      })
       out.push(SEP)
     }
     const markdown = data.markdown
     if (typeof markdown === 'string' && markdown)
-      out.push({ label: '复制本楼为 Markdown', icon: 'copy', on: () => copyString(markdown, '已复制 Markdown') })
-    if (tid) out.push({ label: '复制帖子链接', icon: 'link', on: () => copyLink(tid) })
-    out.push({ label: '刷新', icon: 'refresh', hint: 'Ctrl R', on: () => reload(pane) })
-    out.push({ label: '回到顶部', icon: 'arrowUp', on: () => scrollPaneToTop(pane) })
+      out.push({
+        label: t('复制本楼为 Markdown', 'Copy as Markdown'),
+        icon: 'copy',
+        on: () => copyString(markdown, t('已复制 Markdown', 'Markdown copied'))
+      })
+    if (miniSupported && tid) out.push(miniItem(() => openMini(routeForMini(activeRoute(pane), pane))))
+    if (tid) out.push({ label: t('复制帖子链接', 'Copy thread link'), icon: 'link', on: () => copyLink(tid) })
+    out.push({ label: t('刷新', 'Refresh'), icon: 'refresh', hint: 'Ctrl R', on: () => reload(pane) })
+    out.push({ label: t('回到顶部', 'Back to top'), icon: 'arrowUp', on: () => scrollPaneToTop(pane) })
   } else if (kind === 'selection') {
     if (selected) {
-      out.push({ label: '复制', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push({
+        label: t('复制', 'Copy'),
+        icon: 'copy',
+        hint: 'Ctrl C',
+        on: () => copyString(selected, t('已复制文字', 'Text copied'))
+      })
     }
   } else if (kind === 'forum') {
     const fid = ctxId(data.id)
     const forum = forumOf(fid)
     if (!fid || !forum) return out
     const followed = isFollowed(fid)
-    out.push({ label: '打开贴吧', icon: 'navForums', on: () => navigate({ view: 'bar', forumId: fid }) })
     out.push({
-      label: '在新标签页打开',
+      label: t('打开贴吧', 'Open forum'),
+      icon: 'navForums',
+      on: () => navigate({ view: 'bar', forumId: fid })
+    })
+    out.push({
+      label: t('在新标签页打开', 'Open in new tab'),
       icon: 'newTab',
       on: () => createTab(ws.focused, { view: 'bar', forumId: fid })
     })
+    if (miniSupported) out.push(miniItem(() => openMini({ kind: 'forum', name: forum.name })))
     out.push(SEP)
     out.push({
-      label: followed ? '取消关注' : '关注贴吧',
+      label: followed ? t('取消关注', 'Unfollow') : t('关注贴吧', 'Follow forum'),
       icon: followed ? 'checkCircle' : 'plus',
       on: () => toggleFollow(fid)
     })
     if (followed && !isSigned(fid)) {
-      out.push({ label: '签到', icon: 'signIn', disabled: isSigning(fid), on: () => sign(fid) })
+      out.push({ label: t('签到', 'Check in'), icon: 'signIn', disabled: isSigning(fid), on: () => sign(fid) })
     }
-    out.push({ label: '查看吧信息', icon: 'info', on: () => openModal('barInfo', { forumId: fid }) })
+    out.push({
+      label: t('查看吧信息', 'About this forum'),
+      icon: 'info',
+      on: () => openModal('barInfo', { forumId: fid })
+    })
     if (data.from === 'nav') {
       out.push(SEP)
-      out.push({ label: '从侧栏移除', icon: 'delete', on: () => removeRecentForum(fid) })
+      out.push({ label: t('从侧栏移除', 'Remove from sidebar'), icon: 'delete', on: () => removeRecentForum(fid) })
     }
   } else if (kind === 'tab') {
-    const t = ws.tabs.find((x) => x.id === data.id)
-    if (!t) return out
-    const target = t.pane === 'left' ? 'right' : 'left'
-    out.push({ label: '重新加载', icon: 'refresh', hint: 'Ctrl R', on: () => void (t.reload++, true) })
-    out.push({ label: '复制标签页', icon: 'copy', on: () => duplicateTab(t.id) })
+    const tab = ws.tabs.find((x) => x.id === data.id)
+    if (!tab) return out
+    const target = tab.pane === 'left' ? 'right' : 'left'
+    out.push({ label: t('重新加载', 'Reload'), icon: 'refresh', hint: 'Ctrl R', on: () => void (tab.reload++, true) })
+    out.push({ label: t('复制标签页', 'Duplicate tab'), icon: 'copy', on: () => duplicateTab(tab.id) })
+    if (canUseMini(current(tab))) out.push(miniItem(() => openMini(routeForMini(current(tab), tab.pane))))
     out.push({
-      label: t.pane === 'left' ? '移到右侧窗格' : '移到左侧窗格',
-      icon: t.pane === 'left' ? 'sideOpen' : 'panelLeft',
-      on: () => moveTab(t.id, target, -1, { activate: true })
+      label: tab.pane === 'left' ? t('移到右侧窗格', 'Move to right pane') : t('移到左侧窗格', 'Move to left pane'),
+      icon: tab.pane === 'left' ? 'sideOpen' : 'panelLeft',
+      on: () => moveTab(tab.id, target, -1, { activate: true })
     })
     out.push(SEP)
-    out.push({ label: '关闭标签页', icon: 'close', hint: 'Ctrl W', on: () => closeTab(t.id) })
-    out.push({ label: '关闭同侧其他标签页', icon: 'closeSm', on: () => closeOthers(t.id) })
+    out.push({ label: t('关闭标签页', 'Close tab'), icon: 'close', hint: 'Ctrl W', on: () => closeTab(tab.id) })
+    out.push({
+      label: t('关闭同侧其他标签页', 'Close other tabs in pane'),
+      icon: 'closeSm',
+      on: () => closeOthers(tab.id)
+    })
   } else if (kind === 'page') {
     const pane: Pane = data.pane === 'right' ? 'right' : 'left'
     if (selected) {
-      out.push({ label: '复制选中文字', icon: 'copy', hint: 'Ctrl C', on: () => copyString(selected, '已复制文字') })
+      out.push({
+        label: t('复制选中文字', 'Copy selection'),
+        icon: 'copy',
+        hint: 'Ctrl C',
+        on: () => copyString(selected, t('已复制文字', 'Text copied'))
+      })
       out.push(SEP)
     }
-    out.push({ label: '刷新', icon: 'refresh', hint: 'Ctrl R', on: () => reload(pane) })
-    out.push({ label: '回到顶部', icon: 'arrowUp', on: () => scrollPaneToTop(pane) })
+    out.push({ label: t('刷新', 'Refresh'), icon: 'refresh', hint: 'Ctrl R', on: () => reload(pane) })
+    out.push({ label: t('回到顶部', 'Back to top'), icon: 'arrowUp', on: () => scrollPaneToTop(pane) })
   }
   return out
 })

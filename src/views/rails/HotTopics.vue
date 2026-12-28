@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { t } from '../../lib/i18n.ts'
 import Icon from '../../components/ui/Icon.vue'
 import { loadTopics, topics } from '../../stores/explore'
 import { openSearch } from '../../stores/workspace.ts'
@@ -19,21 +20,29 @@ function go(topic: TopicItem) {
 
 /** 话题标记（对照 Oolong 的 topicTag：1 新话题，2 热门）。 */
 function tagOf(tag: number): string {
-  return tag === 1 ? '新' : '热'
+  return tag === 1 ? t('新', 'New') : t('热', 'Hot')
 }
 </script>
 
 <template>
   <section v-if="shown.length" class="rp">
     <div class="rp-title">
-      <span><Icon name="flame" :size="16" />热议话题</span>
+      <span class="topics-heading"><Icon name="flame" :size="16" />{{ t('热议话题', 'Trending topics') }}</span>
     </div>
-    <button v-for="(t, i) in shown" :key="t.topicId" class="rp-item topic" type="button" @click="go(t)">
+    <button v-for="(topic, i) in shown" :key="topic.topicId" class="rp-item topic" type="button" @click="go(topic)">
       <span class="topic-rank num">{{ i + 1 }}</span>
-      <span class="topic-title">{{ t.topicName }}</span>
-      <span class="badge" :class="t.tag === 1 ? 'badge-new' : 'badge-hot'" style="flex-shrink: 0">{{
-        tagOf(t.tag)
+      <span class="topic-title">{{ topic.topicName }}</span>
+      <span class="badge" :class="topic.tag === 1 ? 'badge-new' : 'badge-hot'" style="flex-shrink: 0">{{
+        tagOf(topic.tag)
       }}</span>
     </button>
   </section>
 </template>
+
+<style scoped>
+.topics-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+</style>

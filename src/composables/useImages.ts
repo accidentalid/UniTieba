@@ -3,6 +3,7 @@
  * 读取原始字节为 Base64 后交由 Rust 后端 `uploadRawImage`：
  * 自动识别 GIF/PNG/JPEG/WebP 魔数、按 EXIF 旋正并脱敏私有段，
  * 符合原图/标准阈值的 GIF/PNG/JPEG 直接无损分块上传，其余安全转换后上传。 */
+import { t } from '../lib/i18n.ts'
 import { ref } from 'vue'
 import { commands, type PictureWatermark, type UploadedImage } from '../bindings'
 import { call, errorMessage } from '../lib/api'
@@ -14,7 +15,7 @@ const MAX_RAW_FILE_BYTES = 32 * 1024 * 1024
 /** 把原始文件字节编码为标准 Base64。 */
 export async function fileToBase64(file: Blob): Promise<string> {
   if (file.size > MAX_RAW_FILE_BYTES) {
-    throw new Error('单张图片不能超过 32 MB')
+    throw new Error(t('单张图片不能超过 32 MB', 'Each image must be 32 MB or smaller.'))
   }
   const bytes = new Uint8Array(await file.arrayBuffer())
   let binary = ''
@@ -73,7 +74,8 @@ export function useImages(forumName: () => string) {
     const valid = files.filter((f) => !f.type || f.type.startsWith('image/'))
     if (!valid.length) return
     const room = MAX_IMAGES - images.value.length
-    if (valid.length > room) toast(`最多带 ${MAX_IMAGES} 张图`, { icon: 'info' })
+    if (valid.length > room)
+      toast(t(`最多带 ${MAX_IMAGES} 张图`, `You can attach up to ${MAX_IMAGES} images.`), { icon: 'info' })
     for (const file of valid.slice(0, Math.max(0, room))) void upload(file)
   }
 

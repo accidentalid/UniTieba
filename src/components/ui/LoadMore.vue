@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 列表底部的加载哨兵：滚进可视区自动加载下一页，失败时给重试，到底后收尾。
    相交只触发一次，要等状态变化（上一页加载完 / 重试）才重新武装。 */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -29,13 +30,15 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <template>
   <div ref="root" class="load-more">
-    <span v-if="state === 'loading'" class="lm-row"><span class="spinner"></span>加载中…</span>
+    <span v-if="state === 'loading'" class="lm-row"><span class="spinner"></span>{{ t('加载中…', 'Loading…') }}</span>
     <div v-else-if="state === 'error'" class="lm-row lm-error">
-      <slot name="error">加载失败</slot>
-      <button class="btn btn-ghost btn-xs" type="button" @click="emit('retry')">重试</button>
+      <slot name="error">{{ t('加载失败', 'Could not load') }}</slot>
+      <button class="btn btn-ghost btn-xs" type="button" @click="emit('retry')">{{ t('重试', 'Retry') }}</button>
     </div>
-    <span v-else-if="state === 'end'" class="lm-end">— 已经到底啦 —</span>
-    <button v-else class="btn btn-ghost btn-sm" type="button" @click="emit('more')">加载更多</button>
+    <span v-else-if="state === 'end'" class="lm-end">{{ t('— 已经到底啦 —', '— End of list —') }}</span>
+    <button v-else class="btn btn-ghost btn-sm" type="button" @click="emit('more')">
+      {{ t('加载更多', 'Load more') }}
+    </button>
   </div>
 </template>
 

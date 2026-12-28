@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 发帖安全验证（验证码）：
  * - 类型 6（百度网页交互验证，如 aiCode）：照 Oolong CaptchaPage.kt 在独立网页窗口打开，
  *   验证通过后由 Rust 经 `captcha-passed` 事件把 JSON 串传回来自动重发；
@@ -30,7 +31,7 @@ function revokeImage(): void {
 
 async function openWeb(): Promise<void> {
   if (!isTauri()) {
-    error.value = '网页安全验证需要在桌面应用内完成'
+    error.value = t('网页安全验证需要在桌面应用内完成', 'Use the desktop app to complete verification.')
     return
   }
   error.value = ''
@@ -114,36 +115,45 @@ onBeforeUnmount(() => {
   <div v-if="isWeb" class="captcha captcha-web">
     <Icon name="shieldCheck" :size="18" class="captcha-ico" />
     <div class="captcha-msg">
-      <b>需要完成安全验证</b>
+      <b>{{ t('需要完成安全验证', 'Verification required') }}</b>
       <small v-if="error" class="captcha-err">{{ error }}</small>
-      <small v-else-if="windowOpen">请在弹出的验证窗口里完成滑块 / 拼图验证，通过后会自动重发</small>
-      <small v-else>验证窗口已关闭，可重新打开继续验证</small>
+      <small v-else-if="windowOpen">{{
+        t(
+          '请在弹出的验证窗口里完成滑块 / 拼图验证，通过后会自动重发',
+          'Solve the puzzle in the verification window. Your post will be sent automatically.'
+        )
+      }}</small>
+      <small v-else>{{
+        t('验证窗口已关闭，可重新打开继续验证', 'The verification window was closed. Reopen it to continue.')
+      }}</small>
     </div>
     <button class="btn btn-primary btn-sm" type="button" :disabled="loading" @click="openWeb">
-      {{ windowOpen ? '重新打开' : '打开验证' }}
+      {{ windowOpen ? t('重新打开', 'Reopen') : t('打开验证', 'Verify') }}
     </button>
-    <button class="btn btn-ghost btn-sm" type="button" title="取消" @click="onCancel">
+    <button class="btn btn-ghost btn-sm" type="button" :title="t('取消', 'Cancel')" @click="onCancel">
       <Icon name="closeSm" :size="12" />
     </button>
   </div>
 
   <div v-else class="captcha">
-    <img v-if="imgSrc" :src="imgSrc" alt="验证码" draggable="false" />
-    <span v-else-if="loading" class="captcha-wait">加载中…</span>
+    <img v-if="imgSrc" :src="imgSrc" :alt="t('验证码', 'Verification code')" draggable="false" />
+    <span v-else-if="loading" class="captcha-wait">{{ t('加载中…', 'Loading…') }}</span>
     <span v-else-if="error" class="captcha-err">{{ error }}</span>
     <label class="input">
       <Icon name="shieldCheck" :size="16" />
       <input
         v-model="code"
-        placeholder="输入验证码，回车确定"
+        :placeholder="t('输入验证码，回车确定', 'Enter code and press Enter')"
         maxlength="8"
         autocomplete="off"
         spellcheck="false"
         @keydown.enter="confirmKey($event, submit)"
       />
     </label>
-    <button class="btn btn-primary btn-sm" type="button" :disabled="!code.trim()" @click="submit">确定</button>
-    <button class="btn btn-ghost btn-sm" type="button" title="取消" @click="onCancel">
+    <button class="btn btn-primary btn-sm" type="button" :disabled="!code.trim()" @click="submit">
+      {{ t('确定', 'OK') }}
+    </button>
+    <button class="btn btn-ghost btn-sm" type="button" :title="t('取消', 'Cancel')" @click="onCancel">
       <Icon name="closeSm" :size="12" />
     </button>
   </div>

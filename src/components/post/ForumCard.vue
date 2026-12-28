@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 吧卡片：头像、吧名、我的等级、签到。关注列表不带头像也不带会员数，有就显示。 */
 import { computed, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
@@ -25,8 +26,8 @@ const signed = computed(() => isSigned(props.forum.id))
 /** 副标题：会员数 > 我的经验值 > 通用提示。 */
 const meta = computed(() => {
   const exp = expOf(props.forum.id)
-  if (props.members) return `${formatCount(props.members)} 关注`
-  if (exp !== undefined) return `${formatCount(exp)} 经验`
+  if (props.members) return `${formatCount(props.members)} ${t('关注', props.members === 1 ? 'follower' : 'followers')}`
+  if (exp !== undefined) return `${formatCount(exp)} ${t('经验', 'XP')}`
   return ''
 })
 
@@ -37,7 +38,7 @@ function go() {
 async function sign() {
   try {
     await signOne(props.forum.id, props.forum.name)
-    toast(`${props.forum.name} 签到成功`, { icon: 'signIn' })
+    toast(t(`${props.forum.name} 签到成功`, `Checked in at ${props.forum.name}`), { icon: 'signIn' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -59,7 +60,9 @@ async function sign() {
       <div class="fc-name" :title="forum.name">{{ forum.name }}</div>
       <div v-if="level !== undefined || (signable && signed) || meta" class="fc-meta">
         <LevelBadge v-if="level !== undefined" :level="level" :show-title="false" />
-        <span v-if="signable && signed" class="ok"><Icon name="check" :size="12" />今日已签到</span>
+        <span v-if="signable && signed" class="ok"
+          ><Icon name="check" :size="12" />{{ t('今日已签到', 'Checked in today') }}</span
+        >
         <span v-else-if="meta" class="fc-count">{{ meta }}</span>
       </div>
     </div>
@@ -70,7 +73,7 @@ async function sign() {
       :disabled="isSigning(forum.id)"
       @click.stop="sign"
     >
-      <Icon name="signIn" :size="13" />签到
+      <Icon name="signIn" :size="13" />{{ t('签到', 'Check in') }}
     </button>
   </div>
 </template>

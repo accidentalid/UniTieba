@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
+import { t } from '../lib/i18n.ts'
 import Icon from '../components/ui/Icon.vue'
 import Avatar from '../components/ui/Avatar.vue'
 import IconButton from '../components/ui/IconButton.vue'
@@ -33,10 +34,10 @@ import { isThreadBlocked, settings } from '../stores/settings.ts'
 
 type Sort = 'reply' | 'create' | 'hot' | 'good'
 const SORTS = [
-  { value: 'reply', label: '最新回复' },
-  { value: 'create', label: '最新发帖' },
-  { value: 'hot', label: '热门' },
-  { value: 'good', label: '精品' }
+  { value: 'reply', label: t('最新回复', 'Latest replies') },
+  { value: 'create', label: t('最新发帖', 'New threads') },
+  { value: 'hot', label: t('热门', 'Trending') },
+  { value: 'good', label: t('精品', 'Featured') }
 ]
 const PAGE_SIZE = 30
 
@@ -59,8 +60,8 @@ const signing = computed(() => fid.value !== undefined && isSigning(fid.value))
 const followed = computed(() => fid.value !== undefined && isFollowed(fid.value))
 
 const styleOpts = [
-  { value: 'card', icon: 'cards', title: '卡片视图' },
-  { value: 'divider', icon: 'dividerLines', title: '分隔线列表视图' }
+  { value: 'card', icon: 'cards', title: t('卡片视图', 'Card view') },
+  { value: 'divider', icon: 'dividerLines', title: t('分隔线列表视图', 'List view with dividers') }
 ]
 
 const sortModel = computed({
@@ -172,7 +173,7 @@ async function sign() {
   if (!needAccount() || fid.value === undefined || !detail.value) return
   try {
     await signOne(fid.value, detail.value.fname)
-    toast(`${detail.value.fname} 签到成功`, { icon: 'signIn' })
+    toast(t(`${detail.value.fname} 签到成功`, `Checked in to ${detail.value.fname}`), { icon: 'signIn' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -183,9 +184,14 @@ async function toggleFollow() {
   const on = !isFollowed(detail.value.fid)
   try {
     await setFollowed({ id: detail.value.fid, name: detail.value.fname, avatar: detail.value.avatar }, on)
-    toast(on ? `已关注 ${detail.value.fname}` : `已取消关注 ${detail.value.fname}`, {
-      icon: on ? 'checkCircle' : 'info'
-    })
+    toast(
+      on
+        ? t(`已关注 ${detail.value.fname}`, `Now following ${detail.value.fname}`)
+        : t(`已取消关注 ${detail.value.fname}`, `Unfollowed ${detail.value.fname}`),
+      {
+        icon: on ? 'checkCircle' : 'info'
+      }
+    )
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -209,10 +215,11 @@ function createThread() {
         <div class="page-col bar-id">
           <Avatar v-if="detail" class="bar-avatar" :src="detail.avatar" :name="detail.fname" :size="76" :radius="20" />
           <div class="grow">
-            <h1>{{ name || '贴吧' }}</h1>
+            <h1>{{ name || t('贴吧', 'Forum') }}</h1>
             <p v-if="detail" class="bar-slogan">{{ detail.slogan || detail.category }}</p>
             <p v-if="detail" class="bar-stats num">
-              {{ formatCount(detail.memberNum) }} 关注 · {{ formatCount(detail.postNum) }} 帖子
+              {{ formatCount(detail.memberNum) }} {{ t('关注', detail.memberNum === 1 ? 'follower' : 'followers') }} ·
+              {{ formatCount(detail.postNum) }} {{ t('帖子', detail.postNum === 1 ? 'post' : 'posts') }}
             </p>
           </div>
           <div v-if="detail" class="bar-cta">
@@ -220,10 +227,10 @@ function createThread() {
               v-if="settings.labPosting"
               class="btn btn-primary"
               type="button"
-              title="在这个吧发新帖"
+              :title="t('在这个吧发新帖', 'Start a thread in this forum')"
               @click="createThread"
             >
-              <Icon name="edit" :size="16" />发帖
+              <Icon name="edit" :size="16" />{{ t('发帖', 'Post') }}
             </button>
             <button
               v-if="followed"
@@ -233,12 +240,16 @@ function createThread() {
               :disabled="signed || signing"
               @click="sign"
             >
-              <Icon :name="signed ? 'checkCircle' : 'signIn'" :size="16" />{{ signed ? '今日已签到' : '签到' }}
+              <Icon :name="signed ? 'checkCircle' : 'signIn'" :size="16" />{{
+                signed ? t('今日已签到', 'Checked in') : t('签到', 'Check in')
+              }}
             </button>
             <button class="btn" type="button" @click="toggleFollow">
-              <Icon :name="followed ? 'check' : 'plus'" :size="16" />{{ followed ? '已关注' : '关注' }}
+              <Icon :name="followed ? 'check' : 'plus'" :size="16" />{{
+                followed ? t('已关注', 'Following') : t('关注', 'Follow')
+              }}
             </button>
-            <IconButton icon="more" title="更多" @click="more" />
+            <IconButton icon="more" :title="t('更多', 'More')" @click="more" />
           </div>
         </div>
         <aside v-if="!settings.rightRailCollapsed" class="rail-col" />
@@ -252,12 +263,21 @@ function createThread() {
             <SegmentedControl v-model="sortModel" :options="SORTS" />
             <span class="spacer" />
             <div class="pv-tools">
-              <IconButton icon="refresh" title="刷新帖子列表" :class="{ spin: loading }" @click="reset()" />
+              <IconButton
+                icon="refresh"
+                :title="t('刷新帖子列表', 'Refresh threads')"
+                :class="{ spin: loading }"
+                @click="reset()"
+              />
               <SegmentedControl v-model="settings.feedStyle" :options="styleOpts" />
               <IconButton
                 class="rail-toggle"
                 :icon="settings.rightRailCollapsed ? 'sideOpen' : 'sideClose'"
-                :title="settings.rightRailCollapsed ? '展开右侧栏' : '收起右侧栏'"
+                :title="
+                  settings.rightRailCollapsed
+                    ? t('展开右侧栏', 'Show right sidebar')
+                    : t('收起右侧栏', 'Hide right sidebar')
+                "
                 @click="settings.rightRailCollapsed = !settings.rightRailCollapsed"
               />
             </div>
@@ -265,7 +285,7 @@ function createThread() {
 
           <div v-if="pinned.length > 1" class="pin-tools">
             <button type="button" class="btn btn-sm btn-ghost" :aria-expanded="pinsOpen" @click="pinsOpen = !pinsOpen">
-              <Icon name="pinFilled" :size="14" />置顶 {{ pinned.length
+              <Icon name="pinFilled" :size="14" />{{ t('置顶', 'Pinned') }} {{ pinned.length
               }}<Icon :name="pinsOpen ? 'chevronUp' : 'chevronDown'" :size="14" />
             </button>
             <button
@@ -292,7 +312,13 @@ function createThread() {
           <div v-if="rest.length" class="sec-head">
             <h2>
               {{
-                sort === 'hot' ? '热门帖子' : sort === 'good' ? '精品帖子' : sort === 'create' ? '最新发帖' : '最新回复'
+                sort === 'hot'
+                  ? t('热门帖子', 'Trending threads')
+                  : sort === 'good'
+                    ? t('精品帖子', 'Featured threads')
+                    : sort === 'create'
+                      ? t('最新发帖', 'New threads')
+                      : t('最新回复', 'Latest replies')
               }}
             </h2>
           </div>
@@ -314,16 +340,18 @@ function createThread() {
           <LoadMore v-else-if="items.length" :state="state" @more="loadMore" @retry="reset()">
             <template #error>{{ error }}</template>
           </LoadMore>
-          <div v-else-if="state === 'loading'" class="empty bar-state"><span class="spinner"></span>加载中…</div>
+          <div v-else-if="state === 'loading'" class="empty bar-state">
+            <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
+          </div>
           <div v-else-if="state === 'error'" class="empty bar-state">
             <Icon name="info" :size="28" />
-            <b>加载失败</b>
+            <b>{{ t('加载失败', 'Could not load') }}</b>
             <span>{{ failed }}</span>
-            <button class="btn" type="button" @click="reset()">重试</button>
+            <button class="btn" type="button" @click="reset()">{{ t('重试', 'Retry') }}</button>
           </div>
           <div v-else-if="detail" class="empty bar-state">
             <Icon name="comment" :size="28" />
-            <span>这里还没有帖子</span>
+            <span>{{ t('这里还没有帖子', 'No threads yet') }}</span>
           </div>
         </div>
 

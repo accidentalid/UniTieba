@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../lib/i18n.ts'
 /* 登录弹窗：扫码登录、浏览器登录、BDUSS 三种方式。
  *
  * 扫码：qrLoginStart 拿二维码 → qrLoginPoll 长轮询（同一时间只发一个）→ 手机确认后 qrLoginFinish。
@@ -20,16 +21,18 @@ type Method = 'qr' | 'browser' | 'bduss'
 
 const method = ref<Method>('qr')
 const methods = [
-  { value: 'qr', label: '扫码登录' },
-  { value: 'browser', label: '浏览器登录' },
-  { value: 'bduss', label: '高级导入' }
+  { value: 'qr', label: t('扫码登录', 'QR code') },
+  { value: 'browser', label: t('浏览器登录', 'Browser') },
+  { value: 'bduss', label: t('高级导入', 'Advanced') }
 ]
 const agreed = ref(false)
 const busy = ref(false)
 
 function needAgree(): boolean {
   if (agreed.value) return true
-  toast('请先阅读并同意用户协议和隐私政策', { icon: 'info' })
+  toast(t('请先阅读并同意用户协议和隐私政策', 'Read and accept the User Agreement and Privacy Policy first.'), {
+    icon: 'info'
+  })
   return false
 }
 
@@ -37,7 +40,7 @@ function finish(user: { name: string }): void {
   busy.value = false
   stopAll()
   closeModal()
-  toast(`登录成功，欢迎回来，${user.name}`, { icon: 'checkCircle' })
+  toast(t(`登录成功，欢迎回来，${user.name}`, `Welcome back, ${user.name}!`), { icon: 'checkCircle' })
 }
 
 function fail(err: unknown): void {
@@ -129,7 +132,7 @@ async function listenBrowser(): Promise<void> {
   unlisteners = [
     await listen<LoginOutcome>('browser-login-cookies', (event) => finish(adoptLogin(event.payload))),
     await listen<string>('browser-login-error', (event) =>
-      toast(`登录没成功：${event.payload}`, { icon: 'info', duration: 4000 })
+      toast(t(`登录没成功：${event.payload}`, `Login failed: ${event.payload}`), { icon: 'info', duration: 4000 })
     ),
     await listen<null>('browser-login-window-closed', () => {
       browserActive = false
@@ -173,7 +176,7 @@ async function submitBduss(): Promise<void> {
   if (busy.value || !needAgree()) return
   const value = bduss.value.trim()
   if (!value) {
-    toast('请粘贴 BDUSS', { icon: 'info' })
+    toast(t('请粘贴 BDUSS', 'Paste your BDUSS to continue.'), { icon: 'info' })
     return
   }
   busy.value = true
@@ -226,8 +229,15 @@ onBeforeUnmount(() => {
     <div class="login-head">
       <span class="login-mark"><Icon name="brandChat" :size="18" /></span>
       <div class="grow">
-        <b>登录百度账号</b>
-        <div class="login-sub">登录后可以查看消息、收藏和关注的吧。发帖与回帖可在实验室开启。</div>
+        <b>{{ t('登录百度账号', 'Log in to Baidu') }}</b>
+        <div class="login-sub">
+          {{
+            t(
+              '登录后可以查看消息、收藏和关注的吧。发帖与回帖可在实验室开启。',
+              'Log in to see notifications, favorites and followed forums. Enable posting and replies in Labs.'
+            )
+          }}
+        </div>
       </div>
     </div>
 
@@ -236,24 +246,36 @@ onBeforeUnmount(() => {
     <!-- 扫码登录 -->
     <div v-if="method === 'qr'" class="login-pane">
       <div class="qr-box" :class="{ 'is-scanned': qrStage === 'scanned' }">
-        <img v-if="qrImage" class="qr" :src="qrImage" alt="登录二维码" />
+        <img v-if="qrImage" class="qr" :src="qrImage" :alt="t('登录二维码', 'Login QR code')" />
         <span v-if="qrImage" class="qr-logo"><Icon name="brandChat" :size="14" /></span>
         <div v-if="!agreed" class="qr-state">
-          <Icon name="qrCode" :size="28" /><span>同意下方百度协议后<br />显示登录二维码</span>
+          <Icon name="qrCode" :size="28" /><span
+            >{{ t('同意下方百度协议后', 'Accept the terms below') }}<br />{{
+              t('显示登录二维码', 'to see the QR code')
+            }}</span
+          >
         </div>
-        <div v-else-if="qrStage === 'error'" class="qr-state">登录未成功，请刷新二维码</div>
+        <div v-else-if="qrStage === 'error'" class="qr-state">
+          {{ t('登录未成功，请刷新二维码', 'Login failed. Refresh the QR code.') }}
+        </div>
         <div v-else-if="qrStage === 'loading'" class="qr-state"><span class="spinner"></span></div>
         <div v-else-if="qrStage === 'scanned'" class="qr-state qr-done">
-          <Icon name="checkCircle" :size="30" /><span>扫描成功，请在手机上确认</span>
+          <Icon name="checkCircle" :size="30" /><span>{{
+            t('扫描成功，请在手机上确认', 'Scanned. Confirm on your phone.')
+          }}</span>
         </div>
         <div v-else-if="qrStage === 'expired'" class="qr-state">
-          <Icon name="info" :size="26" /><span>二维码已失效</span>
+          <Icon name="info" :size="26" /><span>{{ t('二维码已失效', 'QR code expired') }}</span>
         </div>
       </div>
-      <p class="login-tip"><Icon name="qrCode" :size="16" />打开百度 App，依次点「我的 → 扫一扫」</p>
+      <p class="login-tip">
+        <Icon name="qrCode" :size="16" />{{
+          t('打开百度 App，依次点「我的 → 扫一扫」', 'In the Baidu app, tap Me → Scan.')
+        }}
+      </p>
       <div class="login-links">
         <button type="button" class="link" :disabled="!agreed || qrStage === 'loading'" @click="startQr">
-          刷新二维码
+          {{ t('刷新二维码', 'Refresh QR code') }}
         </button>
       </div>
     </div>
@@ -261,8 +283,12 @@ onBeforeUnmount(() => {
     <!-- 浏览器登录 -->
     <div v-else-if="method === 'browser'" class="login-pane browser-pane">
       <p class="login-desc">
-        会打开一个独立的登录窗口（百度账号的官方登录页），可以用账号密码、短信或第三方方式登录。
-        登录成功并回到贴吧后，这里会自动完成。
+        {{
+          t(
+            '会打开一个独立的登录窗口（百度账号的官方登录页），可以用账号密码、短信或第三方方式登录。 登录成功并回到贴吧后，这里会自动完成。',
+            'Log in with a password, SMS or a third-party account in the Baidu window. UniTieba will finish logging you in when you return to Tieba.'
+          )
+        }}
       </p>
       <button
         v-if="browserStage !== 'opened'"
@@ -271,12 +297,19 @@ onBeforeUnmount(() => {
         :disabled="busy"
         @click="openBrowser"
       >
-        <span v-if="busy" class="btn-spinner" />打开登录窗口
+        <span v-if="busy" class="btn-spinner" />{{ t('打开登录窗口', 'Open login window') }}
       </button>
       <template v-else>
-        <p class="login-desc">登录窗口已经打开。在那里完成登录后如果这里一直没反应，点下面这个按钮。</p>
+        <p class="login-desc">
+          {{
+            t(
+              '登录窗口已经打开。在那里完成登录后如果这里一直没反应，点下面这个按钮。',
+              'Complete login in the other window. If this screen stays open, click the button below.'
+            )
+          }}
+        </p>
         <button class="btn btn-primary login-submit" type="button" :disabled="busy" @click="finishBrowser">
-          <span v-if="busy" class="btn-spinner" />我已完成登录
+          <span v-if="busy" class="btn-spinner" />{{ t('我已完成登录', 'I’ve logged in') }}
         </button>
       </template>
     </div>
@@ -285,26 +318,34 @@ onBeforeUnmount(() => {
     <form v-else class="login-pane login-form" @submit.prevent="submitBduss">
       <label class="input">
         <Icon name="key" :size="16" />
-        <input v-model="bduss" placeholder="粘贴 BDUSS" autocomplete="off" spellcheck="false" />
+        <input v-model="bduss" :placeholder="t('粘贴 BDUSS', 'Paste BDUSS')" autocomplete="off" spellcheck="false" />
       </label>
       <p class="login-tip login-help">
-        在浏览器登录 tieba.baidu.com → 开发者工具 → Cookie，复制 BDUSS
-        的值。第三方客户端常用这种方式登录，凭据只保存在本机。
+        {{
+          t(
+            '在浏览器登录 tieba.baidu.com → 开发者工具 → Cookie，复制 BDUSS 的值。第三方客户端常用这种方式登录，凭据只保存在本机。',
+            'Log in to tieba.baidu.com in your browser, open Developer Tools → Cookies and copy the BDUSS value. This method is common in third-party clients. Credentials stay on this device.'
+          )
+        }}
       </p>
       <button class="btn btn-primary login-submit" type="submit" :disabled="busy">
-        <span v-if="busy" class="btn-spinner" />登录
+        <span v-if="busy" class="btn-spinner" />{{ t('登录', 'Log in') }}
       </button>
     </form>
 
     <label class="login-agree">
       <input v-model="agreed" type="checkbox" />
       <span>
-        我已阅读并同意百度的<a
+        {{ t('我已阅读并同意百度的', 'I have read and agree to Baidu’s ')
+        }}<a
           href="https://tieba.baidu.com/tb/eula.html"
           @click.prevent="openExternal('https://tieba.baidu.com/tb/eula.html')"
-          >《用户协议》</a
-        >和<a href="https://privacy.baidu.com/policy" @click.prevent="openExternal('https://privacy.baidu.com/policy')"
-          >《隐私政策》</a
+          >{{ t('《用户协议》', 'User Agreement') }}</a
+        >{{ t('和', ' and ')
+        }}<a
+          href="https://privacy.baidu.com/policy"
+          @click.prevent="openExternal('https://privacy.baidu.com/policy')"
+          >{{ t('《隐私政策》', 'Privacy Policy') }}</a
         >
       </span>
     </label>

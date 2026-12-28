@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import { computed, ref } from 'vue'
 import { copyMcpConfig, mcpBusy, mcpConnection, mcpCopied, toggleMcp } from '../../stores/mcp.ts'
 import Icon from '../ui/Icon.vue'
@@ -8,21 +9,30 @@ type ClientFormat = 'claude' | 'codex' | 'json'
 const clients: { value: ClientFormat; label: string }[] = [
   { value: 'claude', label: 'Claude Code' },
   { value: 'codex', label: 'Codex' },
-  { value: 'json', label: '通用 JSON' }
+  { value: 'json', label: t('通用 JSON', 'Generic JSON') }
 ]
 const client = ref<ClientFormat>('claude')
 const instruction = computed(
   () =>
     ({
-      claude: '在终端运行这条命令。若已添加过，请先运行 claude mcp remove unitieba --scope user。',
-      codex: '在 Codex 的 config.toml 中添加或更新以下配置。',
-      json: '将 unitieba 合并到客户端的 mcpServers 配置中。'
+      claude: t(
+        '在终端运行这条命令。若已添加过，请先运行 claude mcp remove unitieba --scope user。',
+        'Run this command in a terminal. If already configured, first run claude mcp remove unitieba --scope user.'
+      ),
+      codex: t(
+        '在 Codex 的 config.toml 中添加或更新以下配置。',
+        'Add or update this entry in the Codex config.toml file.'
+      ),
+      json: t(
+        '将 unitieba 合并到客户端的 mcpServers 配置中。',
+        'Add unitieba to the mcpServers configuration in your client.'
+      )
     })[client.value]
 )
 const tools = [
-  { name: 'search_threads', label: '按关键词搜帖' },
-  { name: 'get_posts', label: '按页读取楼层' },
-  { name: 'get_comments', label: '读取楼中楼' }
+  { name: 'search_threads', label: t('按关键词搜帖', 'Search threads by keyword') },
+  { name: 'get_posts', label: t('按页读取楼层', 'Read replies by page') },
+  { name: 'get_comments', label: t('读取楼中楼', 'Read nested replies') }
 ]
 </script>
 
@@ -32,12 +42,19 @@ const tools = [
       <div class="mcp-row">
         <div>
           <div class="mcp-title">
-            <b>只读服务</b>
+            <b>{{ t('只读服务', 'Read-only service') }}</b>
             <span class="mcp-status" :class="{ running: mcpConnection }" role="status">{{
-              mcpConnection ? '运行中' : '未开启'
+              mcpConnection ? t('运行中', 'Running') : t('未开启', 'Off')
             }}</span>
           </div>
-          <p>仅本次有效，退出账号、切换账号或关闭应用后自动停止。</p>
+          <p>
+            {{
+              t(
+                '仅本次有效，退出账号、切换账号或关闭应用后自动停止。',
+                'The service stops when you log out, switch accounts or close UniTieba.'
+              )
+            }}
+          </p>
         </div>
         <button
           class="btn btn-sm"
@@ -46,17 +63,17 @@ const tools = [
           :disabled="mcpBusy"
           @click="toggleMcp"
         >
-          {{ mcpConnection ? '关闭服务' : '本次开启' }}
+          {{ mcpConnection ? t('关闭服务', 'Stop service') : t('本次开启', 'Start for this session') }}
         </button>
       </div>
       <template v-if="mcpConnection">
         <div class="mcp-row">
           <div>
-            <b>服务地址 · Streamable HTTP</b>
+            <b>{{ t('服务地址 · Streamable HTTP', 'Endpoint · Streamable HTTP') }}</b>
             <code>{{ mcpConnection.url }}</code>
           </div>
           <button class="btn btn-sm" type="button" :disabled="mcpBusy" @click="copyMcpConfig('url')">
-            {{ mcpCopied === 'url' ? '已复制' : '复制地址' }}
+            {{ mcpCopied === 'url' ? t('已复制', 'Copied') : t('复制地址', 'Copy URL') }}
           </button>
         </div>
         <div class="mcp-row">
@@ -65,29 +82,51 @@ const tools = [
             <code>Bearer ••••••••</code>
           </div>
           <button class="btn btn-sm" type="button" :disabled="mcpBusy" @click="copyMcpConfig('authorization')">
-            {{ mcpCopied === 'authorization' ? '已复制' : '复制值' }}
+            {{ mcpCopied === 'authorization' ? t('已复制', 'Copied') : t('复制值', 'Copy value') }}
           </button>
         </div>
       </template>
     </div>
 
-    <h2>接入客户端</h2>
+    <h2>{{ t('接入客户端', 'Connect a client') }}</h2>
     <div v-if="mcpConnection" class="mcp-card mcp-config">
-      <SegmentedControl v-model="client" :options="clients" aria-label="客户端配置格式" />
+      <SegmentedControl
+        v-model="client"
+        :options="clients"
+        :aria-label="t('客户端配置格式', 'Client configuration format')"
+      />
       <p>{{ instruction }}</p>
       <pre>{{ mcpConnection[client] }}</pre>
       <div class="mcp-actions">
-        <p>复制时包含完整配置。重新开启服务后，请更新配置。</p>
+        <p>
+          {{
+            t(
+              '复制时包含完整配置。重新开启服务后，请更新配置。',
+              'Copy includes the full configuration. Update it each time you restart the service.'
+            )
+          }}
+        </p>
         <button class="btn btn-sm" type="button" :disabled="mcpBusy" @click="copyMcpConfig(client)">
           <Icon name="copy" :size="14" />{{
-            mcpCopied === client ? '已复制' : client === 'claude' ? '复制命令' : '复制配置'
+            mcpCopied === client
+              ? t('已复制', 'Copied')
+              : client === 'claude'
+                ? t('复制命令', 'Copy command')
+                : t('复制配置', 'Copy configuration')
           }}
         </button>
       </div>
     </div>
-    <p v-else class="mcp-off">开启后可查看 Claude Code 命令、Codex 配置和通用 JSON。</p>
+    <p v-else class="mcp-off">
+      {{
+        t(
+          '开启后可查看 Claude Code 命令、Codex 配置和通用 JSON。',
+          'Start the service to see the Claude Code command, Codex configuration and generic JSON.'
+        )
+      }}
+    </p>
 
-    <h2>可用工具</h2>
+    <h2>{{ t('可用工具', 'Available tools') }}</h2>
     <div class="mcp-card">
       <div v-for="tool in tools" :key="tool.name" class="mcp-row mcp-tool">
         <b>{{ tool.label }}</b>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 帖子页浮动底部回复框：回复主题（在末楼之后新增一层），可带图。 */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import Icon from '../ui/Icon.vue'
@@ -148,7 +149,7 @@ async function onCaptcha(code: string) {
       if (outcome.notice) toast(outcome.notice, { icon: 'info', duration: 4000 })
       emit('sent', outcome.postId)
     } else {
-      toast('验证码不正确，请再试一次', { icon: 'info' })
+      toast(t('验证码不正确，请再试一次', 'Incorrect verification code. Try again.'), { icon: 'info' })
     }
   } catch (err) {
     cancel()
@@ -160,8 +161,8 @@ async function onCaptcha(code: string) {
 <template>
   <div v-if="!session.user" class="composer composer-guest" :class="{ 'is-floating': floating }">
     <Icon name="user" :size="18" />
-    <span class="grow">登录后参与回复</span>
-    <button class="btn btn-primary btn-sm" type="button" @click="openModal('login')">登录</button>
+    <span class="grow">{{ t('登录后参与回复', 'Log in to reply') }}</span>
+    <button class="btn btn-primary btn-sm" type="button" @click="openModal('login')">{{ t('登录', 'Log in') }}</button>
   </div>
 
   <div
@@ -181,7 +182,14 @@ async function onCaptcha(code: string) {
         v-model="text"
         rows="1"
         class="composer-input selectable"
-        :placeholder="engaged ? '写下你的回复… (Ctrl+Enter 发送，支持粘贴/拖拽图片)' : '写下你的回复…'"
+        :placeholder="
+          engaged
+            ? t(
+                '写下你的回复… (Ctrl+Enter 发送，支持粘贴/拖拽图片)',
+                'Reply… Paste or drop images. Ctrl+Enter to send.'
+              )
+            : t('写下你的回复…', 'Write a reply…')
+        "
         @paste="onPaste"
         @keydown.ctrl.enter="confirmKey($event, submit)"
         @keydown.esc="!isImeKey($event) && blurInput()"
@@ -189,12 +197,12 @@ async function onCaptcha(code: string) {
       <button
         class="btn btn-primary btn-sm send"
         type="button"
-        title="回复 (Ctrl+Enter)"
+        :title="t('回复 (Ctrl+Enter)', 'Reply (Ctrl+Enter)')"
         :disabled="(!text.trim() && !images.length) || sending || uploading || !!challenge"
         @click="submit"
       >
         <span v-if="sending || uploading" class="btn-spinner" /><Icon v-else name="send" :size="14" />{{
-          uploading ? '上传中…' : sending ? '发送中…' : '回复'
+          uploading ? t('上传中…', 'Uploading…') : sending ? t('发送中…', 'Sending…') : t('回复', 'Reply')
         }}
       </button>
     </div>
@@ -211,7 +219,12 @@ async function onCaptcha(code: string) {
       </template>
       <span class="grow" />
       <span v-if="engaged" class="hint"
-        >{{ settings.incognito ? '仅本次会话保留文字' : '文字草稿保存在本机' }} · Ctrl+Enter 发送</span
+        >{{
+          settings.incognito
+            ? t('仅本次会话保留文字', 'Text saved for this session only')
+            : t('文字草稿保存在本机', 'Text draft saved locally')
+        }}
+        · {{ t('Ctrl+Enter 发送', 'Ctrl+Enter to send') }}</span
       >
     </ImagePicker>
     <CaptchaChallenge v-if="challenge" :challenge="challenge" @submit="onCaptcha" @cancel="cancel" />

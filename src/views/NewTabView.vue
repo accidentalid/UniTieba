@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { t } from '../lib/i18n.ts'
 import Icon from '../components/ui/Icon.vue'
 import { library } from '../stores/library'
 import { navigate, openSearch } from '../stores/workspace.ts'
@@ -28,11 +29,15 @@ function goTopic(topic: TopicItem) {
       <p class="nt-sub">{{ BRAND.slogan }}</p>
       <button class="input nt-search" type="button" @click="focusSearch">
         <Icon name="search" :size="18" />
-        <span class="grow">搜索帖子、贴吧或粘贴贴吧链接</span>
+        <span class="grow">{{
+          t('搜索帖子、贴吧或粘贴贴吧链接', 'Search threads or forums, or paste a Tieba link')
+        }}</span>
         <span class="kbd">Ctrl K</span>
       </button>
 
-      <div v-if="recent.length" class="sec-head"><h2>常逛的吧</h2></div>
+      <div v-if="recent.length" class="sec-head">
+        <h2>{{ t('常逛的吧', 'Recent forums') }}</h2>
+      </div>
       <div v-if="recent.length" class="nt-forums">
         <button
           v-for="f in recent"
@@ -45,12 +50,16 @@ function goTopic(topic: TopicItem) {
         </button>
       </div>
 
-      <div v-if="hotTopics.length" class="sec-head"><h2>热议话题</h2></div>
+      <div v-if="hotTopics.length" class="sec-head">
+        <h2>{{ t('热议话题', 'Trending topics') }}</h2>
+      </div>
       <ol class="nt-topics">
-        <li v-for="(t, i) in hotTopics" :key="t.topicId" @click="goTopic(t)">
+        <li v-for="(topic, i) in hotTopics" :key="topic.topicId" @click="goTopic(topic)">
           <span class="topic-rank num">{{ i + 1 }}</span>
-          <span class="topic-title">{{ t.topicName }}</span>
-          <span class="badge" :class="t.tag === 1 ? 'badge-new' : 'badge-hot'">{{ t.tag === 1 ? '新' : '热' }}</span>
+          <span class="topic-title">{{ topic.topicName }}</span>
+          <span class="badge" :class="topic.tag === 1 ? 'badge-new' : 'badge-hot'">{{
+            topic.tag === 1 ? t('新', 'New') : t('热', 'Hot')
+          }}</span>
         </li>
       </ol>
     </div>
@@ -99,6 +108,12 @@ h1 {
   border-radius: var(--radius-md);
   background: var(--bg-sunken);
   box-shadow: none;
+}
+.nt-search .grow {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .nt-search:focus-within {
   background: var(--bg-input);

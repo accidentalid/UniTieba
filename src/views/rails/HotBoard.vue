@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { t } from '../../lib/i18n.ts'
 import SegmentedControl from '../../components/ui/SegmentedControl.vue'
 import { BANG_TABS, loadThreadBang, threadBang } from '../../stores/explore'
 import { openThreadCard, threadClick } from '../../stores/workspace.ts'
@@ -16,7 +17,7 @@ watch(tab, (code) => loadThreadBang(code).catch(() => undefined))
 <template>
   <section v-if="list.length" class="rp">
     <div class="rp-title">
-      <span>热门榜单</span>
+      <span>{{ t('热门榜单', 'Top threads') }}</span>
       <SegmentedControl
         v-model="tab"
         :options="[...BANG_TABS]"
@@ -45,8 +46,8 @@ watch(tab, (code) => loadThreadBang(code).catch(() => undefined))
           {{ card.forum.name }} ·
           {{
             card.viewNum > 0
-              ? `${formatCount(card.viewNum)} 浏览`
-              : `${formatCount(card.agreeNum)} 赞 · ${formatCount(card.replyNum)} 回复`
+              ? `${formatCount(card.viewNum)} ${t('浏览', card.viewNum === 1 ? 'view' : 'views')}`
+              : `${formatCount(card.agreeNum)} ${t('赞', card.agreeNum === 1 ? 'like' : 'likes')} · ${formatCount(card.replyNum)} ${t('回复', card.replyNum === 1 ? 'reply' : 'replies')}`
           }}
         </span>
       </span>
@@ -55,6 +56,9 @@ watch(tab, (code) => loadThreadBang(code).catch(() => undefined))
 </template>
 
 <style scoped>
+.rp-title {
+  flex-wrap: wrap;
+}
 .board .grow {
   display: flex;
   flex-direction: column;

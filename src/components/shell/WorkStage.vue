@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import PaneHost from './PaneHost.vue'
@@ -20,14 +21,21 @@ const hasTabs = computed(() => ws.tabs.length > 0)
       <PaneHost pane="left" />
       <SplitDivider />
       <PaneHost pane="right" class="pane-right" />
-      <div v-if="ws.drag && !ws.split" class="drop-zone-side" data-pane-drop="right">松开即在此处开启分屏</div>
+      <div v-if="ws.drag && !ws.split" class="drop-zone-side" data-pane-drop="right">
+        {{ t('松开即在此处开启分屏', 'Drop here to split the view') }}
+      </div>
     </template>
     <div v-else class="stage-empty">
       <Icon name="brandChat" :size="46" class="stage-empty-mark" />
       <h1 class="stage-empty-name">{{ BRAND.name }}</h1>
       <p class="stage-empty-slogan">{{ BRAND.slogan }}</p>
-      <button class="btn btn-sm stage-empty-new" type="button" title="新建标签页 (Ctrl+T)" @click="newTab()">
-        <Icon name="plus" :size="15" />新建标签页<span class="kbd">Ctrl T</span>
+      <button
+        class="btn btn-sm stage-empty-new"
+        type="button"
+        :title="t('新建标签页 (Ctrl+T)', 'New tab (Ctrl+T)')"
+        @click="newTab()"
+      >
+        <Icon name="plus" :size="15" />{{ t('新建标签页', 'New tab') }}<span class="kbd">Ctrl T</span>
       </button>
     </div>
   </main>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../lib/i18n.ts'
 /* 发新帖弹窗（实验室功能）：标题 + 正文 + 图片（原图/水印）+ 分区 + 求助贴/主页隐藏/内容声明。 */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import Icon from '../../ui/Icon.vue'
@@ -84,7 +85,7 @@ function finish(outcome: Posted): void {
   rememberThread(outcome.threadId, title.value.trim(), props.forumId)
   markForumFresh(props.forumId)
   if (outcome.notice) toast(outcome.notice, { icon: 'info', duration: 4000 })
-  else toast('发布成功', { icon: 'checkCircle' })
+  else toast(t('发布成功', 'Thread posted'), { icon: 'checkCircle' })
   openThread(outcome.threadId)
 }
 
@@ -121,7 +122,7 @@ async function onCaptcha(code: string): Promise<void> {
   try {
     const outcome = await answer(code)
     if (outcome) finish(outcome)
-    else toast('验证码不正确，请再试一次', { icon: 'info' })
+    else toast(t('验证码不正确，请再试一次', 'Incorrect verification code. Try again.'), { icon: 'info' })
   } catch (err) {
     cancel()
     toast(errorMessage(err), { icon: 'info', duration: 4000 })
@@ -132,12 +133,12 @@ async function onCaptcha(code: string): Promise<void> {
 <template>
   <div class="modal-body np" @dragover.prevent @drop.prevent="onDrop">
     <div class="np-forum">
-      <Icon name="navForums" :size="16" />发布到：<b>{{ forumName }}吧</b>
+      <Icon name="navForums" :size="16" />{{ t('发布到：', 'Post to ') }}<b>{{ forumName }}{{ t('吧', '') }}</b>
     </div>
 
-    <div v-if="tabs.length" class="np-tabs" role="radiogroup" aria-label="帖子分区">
+    <div v-if="tabs.length" class="np-tabs" role="radiogroup" :aria-label="t('帖子分区', 'Thread category')">
       <button class="chip np-tab" :class="{ 'is-on': selectedTab === null }" type="button" @click="selectedTab = null">
-        不选分区
+        {{ t('不选分区', 'No category') }}
       </button>
       <button
         v-for="tab in tabs"
@@ -156,7 +157,7 @@ async function onCaptcha(code: string): Promise<void> {
       v-model="title"
       class="np-title selectable"
       :maxlength="TITLE_MAX"
-      placeholder="标题（最多 31 字）"
+      :placeholder="t('标题（最多 31 字）', 'Title (up to 31 characters)')"
     />
     <textarea
       ref="bodyInput"
@@ -164,19 +165,26 @@ async function onCaptcha(code: string): Promise<void> {
       class="np-body selectable"
       rows="8"
       :maxlength="BODY_MAX"
-      placeholder="分享你的想法…（Ctrl+Enter 发布，支持粘贴或拖拽图片）"
+      :placeholder="
+        t(
+          '分享你的想法…（Ctrl+Enter 发布，支持粘贴或拖拽图片）',
+          'Share your thoughts… Paste or drop images here. Press Ctrl+Enter to post.'
+        )
+      "
       @paste="onPaste"
       @keydown.ctrl.enter="confirmKey($event, publish)"
     ></textarea>
     <div class="np-meta">
       <div class="np-opts">
-        <label class="np-check"><input v-model="isQuestion" type="checkbox" />求助贴</label>
-        <label class="np-check"><input v-model="hideInHomepage" type="checkbox" />个人主页隐藏</label>
+        <label class="np-check"><input v-model="isQuestion" type="checkbox" />{{ t('求助贴', 'Question') }}</label>
+        <label class="np-check"
+          ><input v-model="hideInHomepage" type="checkbox" />{{ t('个人主页隐藏', 'Hide from profile') }}</label
+        >
         <input
           v-model="contentStatement"
           class="np-stmt selectable"
           maxlength="40"
-          placeholder="可选：内容声明（如原创声明）"
+          :placeholder="t('可选：内容声明（如原创声明）', 'Content statement (optional)')"
         />
       </div>
       <span class="np-count">{{ body.length }} / {{ BODY_MAX }}</span>
@@ -196,11 +204,13 @@ async function onCaptcha(code: string): Promise<void> {
     </ImagePicker>
 
     <div class="np-foot">
-      <span class="np-hint">发布即表示同意吧规与社区规范</span>
-      <button class="btn" type="button" :disabled="sending" @click="closeModal()">取消</button>
+      <span class="np-hint">{{
+        t('发布即表示同意吧规与社区规范', 'By posting, you agree to the forum rules and community guidelines.')
+      }}</span>
+      <button class="btn" type="button" :disabled="sending" @click="closeModal()">{{ t('取消', 'Cancel') }}</button>
       <button class="btn btn-primary" type="button" :disabled="!canSend" @click="publish">
         <span v-if="sending" class="np-spinner" /><Icon v-else name="send" :size="15" />{{
-          sending ? '发布中…' : '发布'
+          sending ? t('发布中…', 'Posting…') : t('发布', 'Post')
         }}
       </button>
     </div>

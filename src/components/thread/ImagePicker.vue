@@ -1,5 +1,6 @@
 /* 图片选择区：缩略图 + 「插入图片」/「原图」开关 / 水印选项。回帖框、发新帖弹窗共用。 */
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import { ref } from 'vue'
 import Icon from '../ui/Icon.vue'
 import type { PictureWatermark } from '../../bindings'
@@ -50,7 +51,12 @@ function onWatermarkChange(event: Event) {
     <div v-if="props.images.length" class="thumbs">
       <div v-for="image in props.images" :key="image.picId" class="thumb">
         <img :src="image.url" alt="" draggable="false" />
-        <button class="icon-btn icon-btn-sm thumb-del" type="button" title="移除" @click="emit('remove', image.picId)">
+        <button
+          class="icon-btn icon-btn-sm thumb-del"
+          type="button"
+          :title="t('移除', 'Remove')"
+          @click="emit('remove', image.picId)"
+        >
           <Icon name="closeSm" :size="12" />
         </button>
       </div>
@@ -60,7 +66,7 @@ function onWatermarkChange(event: Event) {
       <button
         class="icon-btn icon-btn-sm"
         type="button"
-        title="插入图片（支持粘贴或拖拽图片）"
+        :title="t('插入图片（支持粘贴或拖拽图片）', 'Add images (you can also paste or drop them here)')"
         :disabled="props.images.length >= MAX_IMAGES || props.uploading"
         @click="pick"
       >
@@ -71,17 +77,29 @@ function onWatermarkChange(event: Event) {
         class="chip opt-chip"
         :class="{ 'is-on': props.saveOrigin }"
         type="button"
-        title="上传未压缩原图（GIF/PNG/JPEG 10 MB 内直通）"
+        :title="
+          t(
+            '上传未压缩原图（GIF/PNG/JPEG 10 MB 内直通）',
+            'Upload original GIF, PNG or JPEG images up to 10 MB without compression'
+          )
+        "
         @click="emit('update:saveOrigin', !props.saveOrigin)"
       >
-        原图
+        {{ t('原图', 'Original') }}
       </button>
-      <select class="wm-select" aria-label="图片水印" :value="props.watermark" @change="onWatermarkChange">
-        <option value="none">无水印</option>
-        <option value="forumName">吧名水印</option>
-        <option value="userName">用户名水印</option>
+      <select
+        class="wm-select"
+        :aria-label="t('图片水印', 'Image watermark')"
+        :value="props.watermark"
+        @change="onWatermarkChange"
+      >
+        <option value="none">{{ t('无水印', 'No watermark') }}</option>
+        <option value="forumName">{{ t('吧名水印', 'Forum name') }}</option>
+        <option value="userName">{{ t('用户名水印', 'Username') }}</option>
       </select>
-      <span v-if="props.uploading" class="pick-note"><span class="mini-spinner"></span>图片上传中…</span>
+      <span v-if="props.uploading" class="pick-note"
+        ><span class="mini-spinner"></span>{{ t('图片上传中…', 'Uploading images…') }}</span
+      >
       <slot />
     </div>
   </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import type { UpdateCheckResult } from '../../bindings'
 import Icon from '../ui/Icon.vue'
 
@@ -10,9 +11,9 @@ defineEmits<{ dismiss: [] }>()
   <div class="update-head">
     <span class="update-symbol"><Icon name="arrowUp" :size="18" /></span>
     <div>
-      <strong>发现新版本</strong>
+      <strong>{{ t('发现新版本', 'New version') }}</strong>
       <div class="update-sub">
-        <span>{{ release.isPrerelease ? '预览版' : '正式版' }}</span><span
+        <span>{{ release.isPrerelease ? t('预览版', 'Preview') : t('正式版', 'Stable') }}</span><span
           :title="release.latestVersion ?? undefined"
           >{{ release.latestVersion }}</span
         >
@@ -21,8 +22,10 @@ defineEmits<{ dismiss: [] }>()
     <button
       class="icon-btn update-x"
       type="button"
-      :title="inline ? '本次启动不再显示' : '收起'"
-      :aria-label="inline ? '本次启动不再显示' : '收起更新提醒'"
+      :title="inline ? t('本次启动不再显示', 'Hide for this session') : t('收起', 'Collapse')"
+      :aria-label="
+        inline ? t('本次启动不再显示', 'Hide for this session') : t('收起更新提醒', 'Collapse update notice')
+      "
       @click="$emit('dismiss')"
     >
       <Icon name="closeSm" :size="16" />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isChinese, t } from '../lib/i18n.ts'
 import { ref, computed, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import McpSettings from '../components/settings/McpSettings.vue'
@@ -43,14 +44,14 @@ const props = defineProps<{
 const inTauri = isTauri()
 const canUseMcp = computed(() => inTauri && !!session.user)
 const sections = [
-  { id: 'appearance', label: '外观', icon: 'palette' },
-  { id: 'browse', label: '浏览与互动', icon: 'sliders' },
-  { id: 'block', label: '屏蔽规则', icon: 'shieldOff' },
-  { id: 'storage', label: '存储与历史', icon: 'hardDrive' },
-  { id: 'lab', label: '实验室', icon: 'beaker' },
-  { id: 'diagnostics', label: '日志与诊断', icon: 'bug' },
-  { id: 'hotkeys', label: '快捷键', icon: 'keyboard' },
-  { id: 'about', label: '关于', icon: 'info' }
+  { id: 'appearance', label: t('外观', 'Appearance'), icon: 'palette' },
+  { id: 'browse', label: t('浏览与互动', 'Browsing & interaction'), icon: 'sliders' },
+  { id: 'block', label: t('屏蔽规则', 'Filters'), icon: 'shieldOff' },
+  { id: 'storage', label: t('存储与历史', 'Storage & history'), icon: 'hardDrive' },
+  { id: 'lab', label: t('实验室', 'Labs'), icon: 'beaker' },
+  { id: 'diagnostics', label: t('日志与诊断', 'Logs & diagnostics'), icon: 'bug' },
+  { id: 'hotkeys', label: t('快捷键', 'Shortcuts'), icon: 'keyboard' },
+  { id: 'about', label: t('关于', 'About'), icon: 'info' }
 ] as const
 
 type SectionId = (typeof sections)[number]['id']
@@ -90,56 +91,62 @@ watch(
 const activeMeta = computed(() => sections.find((s) => s.id === active.value) ?? sections[0])
 
 const themeOpts = [
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' },
-  { value: 'system', label: '跟随系统' }
+  { value: 'light', label: t('浅色', 'Light') },
+  { value: 'dark', label: t('深色', 'Dark') },
+  { value: 'system', label: t('跟随系统', 'System') }
 ]
 const shellOpts = [
-  { value: 'layered', label: '分层' },
-  { value: 'flat', label: '一体' }
+  { value: 'layered', label: t('分层', 'Layered') },
+  { value: 'flat', label: t('一体', 'Flat') }
 ]
 const feedOpts = [
-  { value: 'card', icon: 'cards', label: '卡片' },
-  { value: 'divider', icon: 'dividerLines', label: '分隔线' }
+  { value: 'card', icon: 'cards', label: t('卡片', 'Cards') },
+  { value: 'divider', icon: 'dividerLines', label: t('分隔线', 'Dividers') }
 ]
 const paperOpts = [
-  { value: 'default', label: '默认' },
-  { value: 'warm', label: '暖纸' },
-  { value: 'gray', label: '柔和灰' },
-  { value: 'night', label: '深夜' }
+  { value: 'default', label: t('默认', 'Default') },
+  { value: 'warm', label: t('暖纸', 'Warm') },
+  { value: 'gray', label: t('柔和灰', 'Soft gray') },
+  { value: 'night', label: t('深夜', 'Night') }
 ] as const
 const leadingOpts = [
-  { value: 'tight', label: '紧凑' },
-  { value: 'normal', label: '标准' },
-  { value: 'loose', label: '宽松' }
+  { value: 'tight', label: t('紧凑', 'Compact') },
+  { value: 'normal', label: t('标准', 'Normal') },
+  { value: 'loose', label: t('宽松', 'Loose') }
 ]
 const widthOpts = [
-  { value: 'compact', label: '紧凑' },
-  { value: 'medium', label: '适中' },
-  { value: 'wide', label: '宽松' }
+  { value: 'compact', label: t('紧凑', 'Compact') },
+  { value: 'medium', label: t('适中', 'Medium') },
+  { value: 'wide', label: t('宽松', 'Wide') }
 ]
 const fontOpts = [
-  { value: 'small', label: '小' },
-  { value: 'medium', label: '中' },
-  { value: 'large', label: '大' }
+  { value: 'small', label: t('小', 'Small') },
+  { value: 'medium', label: t('中', 'Medium') },
+  { value: 'large', label: t('大', 'Large') }
 ]
 const gridOpts = [
-  { value: 'grid', icon: 'grid', label: '网格' },
-  { value: 'list', icon: 'list', label: '单列' }
+  { value: 'grid', icon: 'grid', label: t('网格', 'Grid') },
+  { value: 'list', icon: 'list', label: t('单列', 'List') }
 ]
 const threadOpenOpts = [
-  { value: 'current', label: '当前页' },
-  { value: 'tab', label: '新标签页' },
-  { value: 'split', label: '分屏' }
+  { value: 'current', label: t('当前页', 'Current tab') },
+  { value: 'tab', label: t('新标签页', 'New tab') },
+  { value: 'split', label: t('分屏', 'Split view') }
 ]
 const threadOpenHints = {
-  current: '在当前标签页打开。已分屏且另一侧正在看帖时，更新另一侧。',
-  tab: '保留原页面，每次打开帖子都切换到新标签页。',
-  split: '保留当前列表，在另一侧看帖。继续点帖时复用阅读窗格。'
+  current: t(
+    '在当前标签页打开。已分屏且另一侧正在看帖时，更新另一侧。',
+    'Open in this tab. In split view, reuse the other pane if it already shows a thread.'
+  ),
+  tab: t('保留原页面，在新标签页打开帖子或个人中心里的贴吧。', 'Open threads and forums from profiles in a new tab.'),
+  split: t(
+    '保留当前列表，在另一侧打开帖子或个人中心里的贴吧。',
+    'Keep the current list and open threads or forums from profiles in the other pane.'
+  )
 }
 const updateChannelOpts = [
-  { value: 'stable', label: '正式版' },
-  { value: 'prerelease', label: '预览版' }
+  { value: 'stable', label: t('正式版', 'Stable') },
+  { value: 'prerelease', label: t('预览版', 'Preview') }
 ]
 
 const dark = computed(() => isDark())
@@ -150,22 +157,30 @@ function addKw() {
 }
 const clearVisits = useConfirm(async () => {
   clearHistory()
-  toast('浏览历史已清空', { icon: 'delete' })
+  toast(t('浏览历史已清空', 'Browsing history cleared'), { icon: 'delete' })
 })
 function onClearSearchHistory() {
   clearSearchHistory()
-  toast('搜索历史已清空', { icon: 'delete' })
+  toast(t('搜索历史已清空', 'Search history cleared'), { icon: 'delete' })
 }
 function onClearRecentForums() {
   clearRecentForums()
-  toast('最近逛过的吧已清空', { icon: 'delete' })
+  toast(t('最近逛过的吧已清空', 'Recent forums cleared'), { icon: 'delete' })
 }
-const historyOwner = computed(() => session.user?.name || '游客')
+const historyOwner = computed(() => session.user?.name || t('游客', 'Guest'))
 const migrateOld = useConfirm(async () => {
-  toast(migrateLegacyHistory() ? '旧版记录已迁入' : '迁入未完成，请检查本地存储后重试')
+  toast(
+    migrateLegacyHistory()
+      ? t('旧版记录已迁入', 'History imported')
+      : t('迁入未完成，请检查本地存储后重试', 'Import failed. Check your local storage and try again.')
+  )
 })
 const clearOld = useConfirm(async () => {
-  toast(clearLegacyHistory() ? '已清除旧版记录' : '旧版记录未能清除')
+  toast(
+    clearLegacyHistory()
+      ? t('已清除旧版记录', 'Old history cleared')
+      : t('旧版记录未能清除', 'Could not clear old history')
+  )
 })
 const clearDrafts = useConfirm(async () => {
   clearReplyDrafts()
@@ -177,7 +192,7 @@ watch([() => session.epoch, () => settings.incognito], () => {
 })
 function doReset() {
   resetSettings()
-  toast('设置已恢复默认', { icon: 'reset' })
+  toast(t('设置已恢复默认', 'Default settings restored'), { icon: 'reset' })
 }
 
 /* ---------- 日志与诊断 ---------- */
@@ -196,7 +211,7 @@ const clearRecConfirm = useConfirm(async () => {
     expandedKey.value = null
     recordBodies.value = {}
     await loadDiagnostics()
-    toast('崩溃与异常记录已清空', { icon: 'delete' })
+    toast(t('崩溃与异常记录已清空', 'Crash and error reports cleared'), { icon: 'delete' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -238,7 +253,7 @@ const updateDateText = computed(() => {
   const raw = updateResult.value?.publishedAt
   if (!raw) return ''
   const d = new Date(raw)
-  return Number.isNaN(d.getTime()) ? raw : d.toLocaleDateString('zh-CN')
+  return Number.isNaN(d.getTime()) ? raw : d.toLocaleDateString(t('zh-CN', 'en'))
 })
 
 watch(
@@ -261,7 +276,9 @@ async function loadAboutMeta(): Promise<void> {
 
 async function copyRepoUrl(): Promise<void> {
   const ok = await copyText(repoUrl.value)
-  toast(ok ? '已复制项目地址' : '复制失败', { icon: ok ? 'copy' : 'info' })
+  toast(ok ? t('已复制项目地址', 'Project URL copied') : t('复制失败', 'Could not copy'), {
+    icon: ok ? 'copy' : 'info'
+  })
 }
 
 function openRepo(): void {
@@ -288,7 +305,7 @@ async function toggleRecord(rec: DiagnosticRecordBrief): Promise<void> {
   try {
     recordBodies.value[k] = await call(commands.readDiagnosticRecord(rec.kind as RecordKind, rec.id))
   } catch (err) {
-    recordBodies.value[k] = `读取失败: ${errorMessage(err)}`
+    recordBodies.value[k] = t(`读取失败: ${errorMessage(err)}`, `Could not load report: ${errorMessage(err)}`)
   } finally {
     recordLoading.value[k] = false
   }
@@ -307,7 +324,9 @@ async function copyRecord(rec: DiagnosticRecordBrief): Promise<void> {
     }
   }
   const ok = await copyText(body)
-  toast(ok ? '已复制诊断详情' : '复制失败', { icon: ok ? 'copy' : 'info' })
+  toast(ok ? t('已复制诊断详情', 'Diagnostic details copied') : t('复制失败', 'Could not copy'), {
+    icon: ok ? 'copy' : 'info'
+  })
 }
 
 async function onOpenLogDir(): Promise<void> {
@@ -328,7 +347,10 @@ async function onChooseLogDir(): Promise<void> {
     expandedKey.value = null
     recordBodies.value = {}
     diagRecords.value = await call(commands.listDiagnosticRecords())
-    toast(`日志目录已更改为：${nextSummary.logDir}`, { icon: 'checkCircle', duration: 4000 })
+    toast(t(`日志目录已更改为：${nextSummary.logDir}`, `Log folder changed to ${nextSummary.logDir}`), {
+      icon: 'checkCircle',
+      duration: 4000
+    })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info', duration: 4000 })
   } finally {
@@ -345,7 +367,7 @@ async function onResetLogDir(): Promise<void> {
     expandedKey.value = null
     recordBodies.value = {}
     diagRecords.value = await call(commands.listDiagnosticRecords())
-    toast('已恢复默认日志目录', { icon: 'reset' })
+    toast(t('已恢复默认日志目录', 'Default log folder restored'), { icon: 'reset' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   } finally {
@@ -358,7 +380,7 @@ async function onExportBundle(): Promise<void> {
   diagExporting.value = true
   try {
     const outPath = await call(commands.exportLogsBundle())
-    toast(`已导出诊断包：${outPath}`, { icon: 'checkCircle', duration: 4000 })
+    toast(t(`已导出诊断包：${outPath}`, `Diagnostics exported to ${outPath}`), { icon: 'checkCircle', duration: 4000 })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   } finally {
@@ -370,7 +392,7 @@ async function onExportBundle(): Promise<void> {
 <template>
   <div ref="root" class="page">
     <div class="layout">
-      <nav class="set-nav" aria-label="设置分类">
+      <nav class="set-nav" :aria-label="t('设置分类', 'Settings categories')">
         <button
           v-for="s in sections"
           :key="s.id"
@@ -381,7 +403,7 @@ async function onExportBundle(): Promise<void> {
         >
           <Icon :name="s.icon" :size="16" />
           <span class="grow">{{ s.label }}</span>
-          <span v-if="s.id === 'lab'" class="set-nav-tag">Lab</span>
+          <span v-if="isChinese && s.id === 'lab'" class="set-nav-tag">Lab</span>
           <span
             v-else-if="s.id === 'diagnostics' && diagSummary && diagSummary.crashCount + diagSummary.errorCount > 0"
             class="set-nav-badge num"
@@ -394,25 +416,46 @@ async function onExportBundle(): Promise<void> {
       <div class="set-body">
         <div class="pv-head">
           <div>
-            <h1 v-if="mcpOpen" class="mcp-heading">MCP <span class="set-nav-tag">实验性</span></h1>
+            <h1 v-if="mcpOpen" class="mcp-heading">
+              MCP <span class="set-nav-tag">{{ t('实验性', 'Experimental') }}</span>
+            </h1>
             <h1 v-else>{{ activeMeta.label }}</h1>
-            <p v-if="mcpOpen" class="pv-sub">允许本机 AI 客户端搜索和阅读公开帖子</p>
-            <p v-else-if="active === 'lab'" class="pv-sub">设置 · 修改即时生效</p>
-            <p v-else class="pv-sub">设置 · 所有修改即时生效并保存在本地</p>
+            <p v-if="mcpOpen" class="pv-sub">
+              {{
+                t('允许本机 AI 客户端搜索和阅读公开帖子', 'Allow local AI clients to search and read public threads')
+              }}
+            </p>
+            <p v-else-if="active === 'lab'" class="pv-sub">
+              {{ t('设置 · 修改即时生效', 'Changes take effect immediately') }}
+            </p>
+            <p v-else class="pv-sub">
+              {{ t('设置 · 所有修改即时生效并保存在本地', 'Changes take effect immediately and are saved locally') }}
+            </p>
           </div>
-          <button v-if="mcpOpen" class="btn btn-sm" type="button" @click="go('lab')">返回实验室</button>
+          <button v-if="mcpOpen" class="btn btn-sm" type="button" @click="go('lab')">
+            {{ t('返回实验室', 'Back to Labs') }}
+          </button>
         </div>
 
         <!-- 外观 -->
         <section v-if="active === 'appearance'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
-              <div class="grow"><b>主题</b><small>跟随系统时，窗口和强调色会一起切换</small></div>
+              <div class="grow">
+                <b>{{ t('主题', 'Theme') }}</b><small>{{
+                  t('跟随系统时，窗口和强调色会一起切换', 'System mode adjusts the window and accent color together.')
+                }}</small>
+              </div>
               <SegmentedControl v-model="settings.theme" :options="themeOpts" />
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>强调色</b><small>用于按钮、选中态与焦点指示；贴吧主题色只出现在吧头部的柔和底色上</small>
+                <b>{{ t('强调色', 'Accent color') }}</b><small>{{
+                  t(
+                    '用于按钮、选中态与焦点指示；贴吧主题色只出现在吧头部的柔和底色上',
+                    'Used for buttons, selections and focus indicators. Forum colors only tint the header.'
+                  )
+                }}</small>
               </div>
               <div class="swatches">
                 <button
@@ -429,20 +472,38 @@ async function onExportBundle(): Promise<void> {
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>窗口材质</b
-                ><small>分层：标题栏带浅灰材质、内容层为白色圆角面板；一体：全部同色，仅靠发丝线分隔</small>
+                <b>{{ t('窗口材质', 'Window style') }}</b><small>{{
+                  t(
+                    '分层：标题栏带浅灰材质、内容层为白色圆角面板；一体：全部同色，仅靠发丝线分隔',
+                    'Layered uses a tinted title bar and rounded panels. Flat uses one background with thin dividers.'
+                  )
+                }}</small>
               </div>
               <SegmentedControl v-model="settings.shell" :options="shellOpts" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>信息流样式</b><small>卡片带描边与间距；分隔线列表更紧凑、更像传统论坛</small></div>
+              <div class="grow">
+                <b>{{ t('信息流样式', 'Feed style') }}</b><small>{{
+                  t(
+                    '卡片带描边与间距；分隔线列表更紧凑、更像传统论坛',
+                    'Cards have borders and spacing. Dividers fit more threads on screen.'
+                  )
+                }}</small>
+              </div>
               <SegmentedControl v-model="settings.feedStyle" :options="feedOpts" />
             </div>
           </div>
-          <h3 class="paper-title">阅读排版</h3>
+          <h3 class="paper-title">{{ t('阅读排版', 'Reading layout') }}</h3>
           <div class="set-group">
             <div class="set-row paper-row">
-              <div class="grow"><b>阅读底色</b><small>帖子页随主题切换明暗，「深夜」始终为深色</small></div>
+              <div class="grow">
+                <b>{{ t('阅读底色', 'Page color') }}</b><small>{{
+                  t(
+                    '帖子页随主题切换明暗，「深夜」始终为深色',
+                    'Thread pages follow the theme. Night always uses a dark background.'
+                  )
+                }}</small>
+              </div>
               <div class="papers">
                 <button
                   v-for="p in paperOpts"
@@ -457,26 +518,48 @@ async function onExportBundle(): Promise<void> {
               </div>
             </div>
             <div class="set-row">
-              <div class="grow"><b>阅读宽度</b><small>帖子正文列的最大宽度，右侧辅助栏会随窗格宽度自动隐藏</small></div>
+              <div class="grow">
+                <b>{{ t('阅读宽度', 'Reading width') }}</b><small>{{
+                  t(
+                    '帖子正文列的最大宽度，右侧辅助栏会随窗格宽度自动隐藏',
+                    'Limit the text width. The sidebar hides in narrow panes.'
+                  )
+                }}</small>
+              </div>
               <SegmentedControl v-model="settings.readingWidth" :options="widthOpts" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>字号</b><small>影响正文与标题的排版尺度</small></div>
+              <div class="grow">
+                <b>{{ t('字号', 'Text size') }}</b><small>{{
+                  t('影响正文与标题的排版尺度', 'Adjust titles and body text.')
+                }}</small>
+              </div>
               <SegmentedControl v-model="settings.fontSize" :options="fontOpts" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>正文行距</b><small>调整帖子与楼层正文的行间距</small></div>
+              <div class="grow">
+                <b>{{ t('正文行距', 'Line spacing') }}</b><small>{{
+                  t('调整帖子与楼层正文的行间距', 'Adjust line spacing in threads and replies.')
+                }}</small>
+              </div>
               <SegmentedControl v-model="settings.leading" :options="leadingOpts" />
             </div>
             <article class="reading-paper paper-preview">
               <div>
                 <span
-                  >阅读预览 ·
+                  >{{ t('阅读预览 ·', 'Preview ·') }}
                   {{ settings.readingWidth === 'compact' ? 640 : settings.readingWidth === 'wide' ? 860 : 720 }}
                   px</span
                 >
-                <h4>沿着海边慢慢走</h4>
-                <p>傍晚的风从码头吹过来，渔船陆续靠岸。沿着旧灯塔旁的石阶走下去，正好能看见落日映在潮水里。</p>
+                <h4>{{ t('沿着海边慢慢走', 'A walk by the sea') }}</h4>
+                <p>
+                  {{
+                    t(
+                      '傍晚的风从码头吹过来，渔船陆续靠岸。沿着旧灯塔旁的石阶走下去，正好能看见落日映在潮水里。',
+                      'The evening breeze drifted in from the pier as the boats returned. From the stone steps by the old lighthouse, I could see the sunset reflected in the tide.'
+                    )
+                  }}
+                </p>
               </div>
             </article>
           </div>
@@ -486,49 +569,85 @@ async function onExportBundle(): Promise<void> {
         <section v-else-if="active === 'browse'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
-              <div class="grow"><b>显示用户 ID 与 IP 属地</b></div>
+              <div class="grow">
+                <b>{{ t('显示用户 ID 与 IP 属地', 'Show user IDs and IP regions') }}</b>
+              </div>
               <ToggleSwitch v-model="settings.showUserId" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>默认只看楼主</b><small>打开帖子时先只显示楼主楼层</small></div>
+              <div class="grow">
+                <b>{{ t('默认只看楼主', 'Only show the original poster by default') }}</b><small>{{
+                  t('打开帖子时先只显示楼主楼层', 'Hide other replies when opening a thread.')
+                }}</small>
+              </div>
               <ToggleSwitch v-model="settings.defaultOpOnly" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>无图模式</b><small>省流量：不加载列表缩略图与悬停预览</small></div>
+              <div class="grow">
+                <b>{{ t('无图模式', 'Data saver') }}</b><small>{{
+                  t('省流量：不加载列表缩略图与悬停预览', 'Skip thumbnails and hover previews in lists.')
+                }}</small>
+              </div>
               <ToggleSwitch v-model="settings.noImageMode" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>悬停预览大图</b><small>鼠标停在帖子上时浮层展示原图</small></div>
+              <div class="grow">
+                <b>{{ t('悬停预览大图', 'Preview images on hover') }}</b><small>{{
+                  t('鼠标停在帖子上时浮层展示原图', 'Hover over a thread to see the full image.')
+                }}</small>
+              </div>
               <ToggleSwitch v-model="settings.hoverImagePreview" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>图片排列</b><small>网格：多图并排；单列：每张图独占一行</small></div>
+              <div class="grow">
+                <b>{{ t('图片排列', 'Image layout') }}</b><small>{{
+                  t('网格：多图并排；单列：每张图独占一行', 'Show images side by side or one per row.')
+                }}</small>
+              </div>
               <SegmentedControl v-model="settings.imageGridMode" :options="gridOpts" />
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>楼中楼叙事线</b><small>高亮楼中楼里互相回复的对话链，并提供「只看这条对话」</small>
+                <b>{{ t('楼中楼叙事线', 'Conversation highlights') }}</b><small>{{
+                  t(
+                    '高亮楼中楼里互相回复的对话链，并提供「只看这条对话」',
+                    'Highlight related replies and let you focus on one conversation.'
+                  )
+                }}</small>
               </div>
               <ToggleSwitch v-model="settings.subpostNarrative" />
             </div>
             <div class="set-row thread-open">
               <div class="grow">
-                <b>帖子打开方式</b>
+                <b>{{ t('帖子打开方式', 'Open threads in') }}</b>
                 <small>{{ threadOpenHints[settings.threadOpenMode] }}</small>
               </div>
-              <SegmentedControl v-model="settings.threadOpenMode" :options="threadOpenOpts" aria-label="帖子打开方式" />
+              <SegmentedControl
+                v-model="settings.threadOpenMode"
+                :options="threadOpenOpts"
+                :aria-label="t('帖子打开方式', 'Open threads in')"
+              />
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>搜索时识别剪贴板链接</b
-                ><small
-                  >主动打开搜索时读取一次文本，用贴吧链接中的帖子编号、回复编号或页码查询预览。关闭后仍可手动粘贴。</small
-                >
+                <b>{{ t('搜索时识别剪贴板链接', 'Detect clipboard links in search') }}</b><small>{{
+                  t(
+                    '主动打开搜索时读取一次文本，用贴吧链接中的帖子编号、回复编号或页码查询预览。关闭后仍可手动粘贴。',
+                    'Read the clipboard once when you open search. Use thread IDs, reply IDs or page numbers in Tieba links to fetch previews. You can still paste manually when this is off.'
+                  )
+                }}</small>
               </div>
               <ToggleSwitch v-model="settings.clipboardLinks" />
             </div>
             <div class="set-row">
-              <div class="grow"><b>无痕模式</b><small>不记录浏览的帖子、吧和搜索词，保留已有历史</small></div>
+              <div class="grow">
+                <b>{{ t('无痕模式', 'Private browsing') }}</b><small>{{
+                  t(
+                    '不记录浏览的帖子、吧和搜索词，保留已有历史',
+                    'Stop saving visited threads, forums and searches. Keep existing history.'
+                  )
+                }}</small>
+              </div>
               <ToggleSwitch v-model="settings.incognito" />
             </div>
           </div>
@@ -538,20 +657,30 @@ async function onExportBundle(): Promise<void> {
         <section v-else-if="active === 'block'" class="set-sec">
           <div class="set-group">
             <div class="set-row column">
-              <div><b>屏蔽关键词</b><small>标题或摘要包含这些词的帖子不会出现在首页、吧内列表与搜索结果中</small></div>
+              <div>
+                <b>{{ t('屏蔽关键词', 'Blocked keywords') }}</b><small>{{
+                  t(
+                    '标题或摘要包含这些词的帖子不会出现在首页、吧内列表与搜索结果中',
+                    'Hide threads with these words in the title or summary from Home, forums and search results.'
+                  )
+                }}</small>
+              </div>
               <div v-if="settings.blockKeywords.length" class="kw">
                 <span v-for="k in settings.blockKeywords" :key="k" class="chip kw-chip">
                   {{ k }}
-                  <button class="kw-x" type="button" title="移除" @click="toggleBlockKeyword(k)">
+                  <button class="kw-x" type="button" :title="t('移除', 'Remove')" @click="toggleBlockKeyword(k)">
                     <Icon name="closeSm" :size="12" />
                   </button>
                 </span>
               </div>
               <form class="kw-form" @submit.prevent="addKw">
                 <div class="input grow">
-                  <Icon name="plus" :size="16" /><input v-model="kw" placeholder="添加关键词，回车确认" />
+                  <Icon name="plus" :size="16" /><input
+                    v-model="kw"
+                    :placeholder="t('添加关键词，回车确认', 'Enter a keyword and press Enter')"
+                  />
                 </div>
-                <button class="btn btn-sm" type="submit" :disabled="!kw.trim()">添加</button>
+                <button class="btn btn-sm" type="submit" :disabled="!kw.trim()">{{ t('添加', 'Add') }}</button>
               </form>
             </div>
           </div>
@@ -562,61 +691,91 @@ async function onExportBundle(): Promise<void> {
           <div class="set-group">
             <div class="set-row">
               <div class="grow">
-                <b>本地记录 · {{ historyOwner }}</b
-                ><small>不同账号和游客的浏览、搜索及最近访问记录分开保存。</small>
+                <b>{{ t('本地记录', 'Local history') }} · {{ historyOwner }}</b
+                ><small>{{
+                  t(
+                    '不同账号和游客的浏览、搜索及最近访问记录分开保存。',
+                    'Browsing history, searches and recent forums are stored separately for each account and for guests.'
+                  )
+                }}</small>
               </div>
             </div>
             <div v-if="hasLegacyHistory && session.ready" class="set-row column">
               <div>
-                <b>旧版记录</b
-                ><small
-                  >旧版记录未区分账号。确认属于你后可迁入当前记录，按下方数量上限合并。迁入成功后移除旧版副本。</small
-                >
+                <b>{{ t('旧版记录', 'Old history') }}</b><small>{{
+                  t(
+                    '旧版记录未区分账号。确认属于你后可迁入当前记录，按下方数量上限合并。迁入成功后移除旧版副本。',
+                    'Older versions shared history across accounts. If these records are yours, you can import them up to the limits below. A successful import removes the old copy.'
+                  )
+                }}</small>
               </div>
               <div>
                 <button class="btn btn-sm" type="button" :disabled="settings.incognito" @click="migrateOld.run()">
-                  {{ migrateOld.confirming.value ? '确认迁入' : '迁入当前记录' }}
+                  {{
+                    migrateOld.confirming.value ? t('确认迁入', 'Confirm import') : t('迁入当前记录', 'Import history')
+                  }}
                 </button>
                 <button class="btn btn-sm" type="button" @click="clearOld.run()">
-                  {{ clearOld.confirming.value ? '确认清除旧版记录' : '清除旧版记录' }}
+                  {{
+                    clearOld.confirming.value
+                      ? t('确认清除旧版记录', 'Confirm deletion')
+                      : t('清除旧版记录', 'Clear old history')
+                  }}
                 </button>
               </div>
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>浏览历史</b><small>当前共 {{ history.length }} 篇，最多保留 200 篇，仅保存在本机</small>
+                <b>{{ t('浏览历史', 'Browsing history') }}</b><small>{{
+                  t(
+                    `当前共 ${history.length} 篇，最多保留 200 篇，仅保存在本机`,
+                    `${history.length} of 200 threads · Stored locally`
+                  )
+                }}</small>
               </div>
               <button class="btn btn-sm" type="button" :disabled="!history.length" @click="clearVisits.run">
-                {{ clearVisits.confirming.value ? '确认清空历史？' : '清空历史' }}
+                {{
+                  clearVisits.confirming.value ? t('确认清空历史？', 'Clear history?') : t('清空历史', 'Clear history')
+                }}
               </button>
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>搜索历史</b><small>当前共 {{ searchHistory.length }} 条，最多保留 8 条，仅保存在本机</small>
+                <b>{{ t('搜索历史', 'Search history') }}</b><small>{{
+                  t(
+                    `当前共 ${searchHistory.length} 条，最多保留 8 条，仅保存在本机`,
+                    `${searchHistory.length} of 8 searches · Stored locally`
+                  )
+                }}</small>
               </div>
               <button class="btn btn-sm" type="button" :disabled="!searchHistory.length" @click="onClearSearchHistory">
-                清空搜索历史
+                {{ t('清空搜索历史', 'Clear searches') }}
               </button>
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>最近逛过的吧</b><small>当前共 {{ recentForums.length }} 个，最多保留 12 个</small>
+                <b>{{ t('最近逛过的吧', 'Recent forums') }}</b><small>{{
+                  t(`当前共 ${recentForums.length} 个，最多保留 12 个`, `${recentForums.length} of 12 forums`)
+                }}</small>
               </div>
               <button class="btn btn-sm" type="button" :disabled="!recentForums.length" @click="onClearRecentForums">
-                清空最近访问
+                {{ t('清空最近访问', 'Clear recent forums') }}
               </button>
             </div>
             <div v-if="session.user" class="set-row">
               <div class="grow">
-                <b>{{ settings.incognito ? '无痕回复草稿' : '回复草稿' }}</b>
-                <small
-                  >共 {{ replyDraftCount }} 条，最多保留 {{ REPLY_DRAFT_LIMIT }} 条文字。{{
-                    settings.incognito ? '仅在本次会话内可用' : '仅保存在本机'
-                  }}，不含图片。</small
-                >
+                <b>{{
+                  settings.incognito ? t('无痕回复草稿', 'Private reply drafts') : t('回复草稿', 'Reply drafts')
+                }}</b>
+                <small>{{
+                  t(
+                    `共 ${replyDraftCount} 条，最多保留 ${REPLY_DRAFT_LIMIT} 条文字。${settings.incognito ? '仅在本次会话内可用' : '仅保存在本机'}，不含图片。`,
+                    `${replyDraftCount} of ${REPLY_DRAFT_LIMIT} text drafts · ${settings.incognito ? 'This session only' : 'Stored locally'} · No images`
+                  )
+                }}</small>
               </div>
               <button class="btn btn-sm" type="button" :disabled="!replyDraftCount" @click="clearDrafts.run()">
-                {{ clearDrafts.confirming.value ? '确认清空' : '清空草稿' }}
+                {{ clearDrafts.confirming.value ? t('确认清空', 'Confirm') : t('清空草稿', 'Clear drafts') }}
               </button>
             </div>
           </div>
@@ -628,24 +787,44 @@ async function onExportBundle(): Promise<void> {
           <div class="lab-banner">
             <Icon name="beaker" :size="18" />
             <div class="grow">
-              <b>实验性功能默认关闭</b>
-              <small>这些功能仍在测试中，可以按需开启。发帖和回复可能触发贴吧的账号验证。</small>
+              <b>{{ t('实验性功能默认关闭', 'Experimental features are off by default') }}</b>
+              <small>{{
+                t(
+                  '这些功能仍在测试中，可以按需开启。发帖和回复可能触发贴吧的账号验证。',
+                  'These features are still in testing. Tieba may ask you to verify your account when posting or replying.'
+                )
+              }}</small>
             </div>
           </div>
           <div class="set-group">
             <div class="set-row">
               <div class="grow">
-                <b>发帖与回帖功能</b>
-                <small>在吧页发新帖，在帖子和楼中楼中回复。支持原图上传、分区选择和声明设置。</small>
+                <b>{{ t('发帖与回帖功能', 'Posting and replies') }}</b>
+                <small>{{
+                  t(
+                    '在吧页发新帖，在帖子和楼中楼中回复。支持原图上传、分区选择和声明设置。',
+                    'Start threads in forums and reply to threads or comments. You can upload original images, choose a section and add a disclosure.'
+                  )
+                }}</small>
               </div>
               <ToggleSwitch v-model="settings.labPosting" />
             </div>
             <div v-if="canUseMcp" class="set-row">
               <div class="grow">
-                <b>MCP 只读服务{{ mcpConnection ? ' · 运行中' : '' }}</b>
-                <small>允许本机 AI 客户端搜帖、读取楼层和楼中楼。仅本次开启。</small>
+                <b
+                  >{{ t('MCP 只读服务', 'Read-only MCP service')
+                  }}{{ mcpConnection ? t(' · 运行中', ' · Running') : '' }}</b
+                >
+                <small>{{
+                  t(
+                    '允许本机 AI 客户端搜帖、读取楼层和楼中楼。仅本次开启。',
+                    'Let local AI clients search threads and read replies, including nested replies, for this session only.'
+                  )
+                }}</small>
               </div>
-              <button class="btn btn-sm" type="button" @click="go('lab', true)">连接设置</button>
+              <button class="btn btn-sm" type="button" @click="go('lab', true)">
+                {{ t('连接设置', 'Connection settings') }}
+              </button>
             </div>
           </div>
         </section>
@@ -655,8 +834,13 @@ async function onExportBundle(): Promise<void> {
           <div v-if="!inTauri" class="set-group">
             <div class="empty diag-empty">
               <Icon name="bug" :size="28" />
-              <b>仅桌面客户端运行时可用</b>
-              <span>当前处于浏览器预览环境，日志采集与崩溃打包由桌面客户端本地进程提供。</span>
+              <b>{{ t('仅桌面客户端运行时可用', 'Available in the desktop app') }}</b>
+              <span>{{
+                t(
+                  '当前处于浏览器预览环境，日志采集与崩溃打包由桌面客户端本地进程提供。',
+                  'You are using a browser preview. The desktop app collects logs and exports crash reports locally.'
+                )
+              }}</span>
             </div>
           </div>
 
@@ -664,22 +848,22 @@ async function onExportBundle(): Promise<void> {
             <div class="set-group diag-summary">
               <div class="set-row">
                 <div class="grow">
-                  <b>运行状态与日志目录</b>
+                  <b>{{ t('运行状态与日志目录', 'Status and log folder') }}</b>
                   <small v-if="diagSummary">
                     v{{ diagSummary.version }} ({{ diagSummary.buildType }}) · {{ diagSummary.os }}/{{
                       diagSummary.arch
                     }}
-                    · 当前日志 {{ formatBytes(diagSummary.runtimeLogBytes)
-                    }}<template v-if="diagSummary.isCustomLogDir"> · 自定义路径</template>
+                    · {{ t('当前日志', 'Current log') }} {{ formatBytes(diagSummary.runtimeLogBytes)
+                    }}<template v-if="diagSummary.isCustomLogDir"> · {{ t('自定义路径', 'Custom folder') }}</template>
                   </small>
                   <small v-if="diagSummary" class="diag-path selectable">{{ diagSummary.logDir }}</small>
                 </div>
                 <div class="diag-actions">
                   <button class="btn btn-sm" type="button" :disabled="diagLoading" @click="loadDiagnostics">
-                    <Icon name="refresh" :size="14" />刷新
+                    <Icon name="refresh" :size="14" />{{ t('刷新', 'Refresh') }}
                   </button>
                   <button class="btn btn-sm" type="button" :disabled="diagSwitchingDir" @click="onChooseLogDir">
-                    <Icon name="edit" :size="14" />更改目录
+                    <Icon name="edit" :size="14" />{{ t('更改目录', 'Change folder') }}
                   </button>
                   <button
                     v-if="diagSummary?.isCustomLogDir"
@@ -688,10 +872,10 @@ async function onExportBundle(): Promise<void> {
                     :disabled="diagSwitchingDir"
                     @click="onResetLogDir"
                   >
-                    <Icon name="reset" :size="14" />恢复默认
+                    <Icon name="reset" :size="14" />{{ t('恢复默认', 'Reset') }}
                   </button>
                   <button class="btn btn-sm" type="button" @click="onOpenLogDir">
-                    <Icon name="folderOpen" :size="14" />打开目录
+                    <Icon name="folderOpen" :size="14" />{{ t('打开目录', 'Open folder') }}
                   </button>
                   <button
                     class="btn btn-primary btn-sm"
@@ -699,15 +883,19 @@ async function onExportBundle(): Promise<void> {
                     :disabled="diagExporting"
                     @click="onExportBundle"
                   >
-                    <Icon name="export" :size="14" />{{ diagExporting ? '打包中…' : '导出诊断包' }}
+                    <Icon name="export" :size="14" />{{
+                      diagExporting ? t('打包中…', 'Exporting…') : t('导出诊断包', 'Export diagnostics')
+                    }}
                   </button>
                 </div>
               </div>
             </div>
 
             <div class="diag-sec-head">
-              <h2>崩溃与非预期异常记录</h2>
-              <span class="muted num">{{ diagRecords.length }} 条（已自动脱敏）</span>
+              <h2>{{ t('崩溃与非预期异常记录', 'Crashes and unexpected errors') }}</h2>
+              <span class="muted num"
+                >{{ diagRecords.length }} {{ t('条（已自动脱敏）', '(automatically redacted)') }}</span
+              >
               <span class="grow" />
               <button
                 v-if="diagRecords.length"
@@ -716,25 +904,33 @@ async function onExportBundle(): Promise<void> {
                 type="button"
                 @click="clearRecConfirm.run()"
               >
-                <Icon name="delete" :size="13" />{{ clearRecConfirm.confirming.value ? '再点一次清空' : '清空记录' }}
+                <Icon name="delete" :size="13" />{{
+                  clearRecConfirm.confirming.value
+                    ? t('再点一次清空', 'Click again to clear')
+                    : t('清空记录', 'Clear reports')
+                }}
               </button>
             </div>
             <div class="set-group">
-              <div v-if="!diagRecords.length" class="diag-none">暂无崩溃或非预期异常记录</div>
+              <div v-if="!diagRecords.length" class="diag-none">
+                {{ t('暂无崩溃或非预期异常记录', 'No crashes or unexpected errors') }}
+              </div>
               <div v-for="rec in diagRecords" :key="recordKey(rec)" class="diag-rec">
                 <div class="diag-rec-head" role="button" tabindex="0" @click="toggleRecord(rec)">
                   <span class="badge" :class="rec.kind === 'crash' ? 'badge-crash' : 'badge-err'">
-                    {{ rec.kind === 'crash' ? '崩溃' : '异常' }}
+                    {{ rec.kind === 'crash' ? t('崩溃', 'Crash') : t('异常', 'Error') }}
                   </span>
                   <div class="grow">
                     <div class="diag-rec-title">{{ rec.title }}</div>
                     <div class="diag-rec-meta num">
-                      {{ rec.category }} · 最近 {{ rec.lastTime
-                      }}<template v-if="rec.count > 1"> · 共 {{ rec.count }} 次</template>
+                      {{ rec.category }} · {{ t('最近', 'Last seen') }} {{ rec.lastTime
+                      }}<template v-if="rec.count > 1">
+                        · {{ t(`共 ${rec.count} 次`, `${rec.count} occurrences`) }}</template
+                      >
                     </div>
                   </div>
                   <button class="btn btn-ghost btn-xs" type="button" @click.stop="copyRecord(rec)">
-                    <Icon name="copy" :size="13" />复制
+                    <Icon name="copy" :size="13" />{{ t('复制', 'Copy') }}
                   </button>
                   <Icon
                     :name="expandedKey === recordKey(rec) ? 'chevronDown' : 'chevronRight'"
@@ -743,7 +939,7 @@ async function onExportBundle(): Promise<void> {
                   />
                 </div>
                 <pre v-if="expandedKey === recordKey(rec)" class="diag-pre selectable">{{
-                  recordLoading[recordKey(rec)] ? '读取中…' : (recordBodies[recordKey(rec)] ?? '')
+                  recordLoading[recordKey(rec)] ? t('读取中…', 'Loading…') : (recordBodies[recordKey(rec)] ?? '')
                 }}</pre>
               </div>
             </div>
@@ -754,21 +950,31 @@ async function onExportBundle(): Promise<void> {
         <section v-else-if="active === 'hotkeys'" class="set-sec">
           <div class="set-group">
             <div class="set-row">
-              <div class="grow"><b>键盘快捷键</b><small>标签页、分屏、导航与搜索的快捷键一览</small></div>
+              <div class="grow">
+                <b>{{ t('键盘快捷键', 'Keyboard shortcuts') }}</b><small>{{
+                  t('标签页、分屏、导航与搜索的快捷键一览', 'Shortcuts for tabs, split view, navigation and search.')
+                }}</small>
+              </div>
               <button class="btn btn-sm" type="button" @click="openModal('hotkeys')">
-                <Icon name="keyboard" :size="15" />查看全部
+                <Icon name="keyboard" :size="15" />{{ t('查看全部', 'View all') }}
               </button>
             </div>
             <div class="set-row">
-              <div class="grow"><b>分屏</b></div>
+              <div class="grow">
+                <b>{{ t('分屏', 'Split view') }}</b>
+              </div>
               <span class="kbd">Ctrl</span><span class="kbd">\</span>
             </div>
             <div class="set-row">
-              <div class="grow"><b>后退 / 前进</b></div>
+              <div class="grow">
+                <b>{{ t('后退 / 前进', 'Back / Forward') }}</b>
+              </div>
               <span class="kbd">Alt</span><span class="kbd">←</span><span class="kbd">→</span>
             </div>
             <div class="set-row">
-              <div class="grow"><b>聚焦搜索</b></div>
+              <div class="grow">
+                <b>{{ t('聚焦搜索', 'Focus search') }}</b>
+              </div>
               <span class="kbd">Ctrl</span><span class="kbd">K</span>
             </div>
           </div>
@@ -782,63 +988,86 @@ async function onExportBundle(): Promise<void> {
                 <b>UniTieba</b>
                 <small
                   ><template v-if="aboutMeta">{{ aboutMeta.version }} · </template>Tauri 2 + Vue 3 · GPL-3.0
-                  开源协议</small
+                  {{ t('开源协议', 'license') }}</small
                 >
               </div>
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>项目地址</b>
+                <b>{{ t('项目地址', 'Project URL') }}</b>
                 <small class="about-url">{{ repoUrl }}</small>
               </div>
               <div class="about-actions">
                 <button class="btn btn-sm" type="button" @click="copyRepoUrl">
-                  <Icon name="copy" :size="15" />复制链接
+                  <Icon name="copy" :size="15" />{{ t('复制链接', 'Copy link') }}
                 </button>
                 <button class="btn btn-sm" type="button" @click="openRepo">
-                  <Icon name="popOut" :size="15" />GitHub 仓库
+                  <Icon name="popOut" :size="15" />{{ t('GitHub 仓库', 'GitHub repository') }}
                 </button>
               </div>
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>更新通道</b>
-                <small>正式版只提示稳定更新，预览版还会提示 Beta 等测试版本。</small>
+                <b>{{ t('更新通道', 'Update channel') }}</b>
+                <small>{{
+                  t(
+                    '正式版只提示稳定更新，预览版还会提示 Beta 等测试版本。',
+                    'Stable shows only stable releases. Preview also includes beta versions and other test builds.'
+                  )
+                }}</small>
               </div>
               <SegmentedControl v-model="settings.updateChannel" :options="updateChannelOpts" />
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>启动时检查更新</b>
-                <small>启动时访问 GitHub，有新版本就在侧栏提醒。关闭后仍可手动检查。</small>
+                <b>{{ t('启动时检查更新', 'Check for updates at startup') }}</b>
+                <small>{{
+                  t(
+                    '启动时访问 GitHub，有新版本就在侧栏提醒。关闭后仍可手动检查。',
+                    'Check GitHub at startup and show new releases in the sidebar. You can always check manually.'
+                  )
+                }}</small>
               </div>
-              <ToggleSwitch v-model="settings.checkUpdatesOnStartup" aria-label="启动时检查更新" />
+              <ToggleSwitch
+                v-model="settings.checkUpdatesOnStartup"
+                :aria-label="t('启动时检查更新', 'Check for updates at startup')"
+              />
             </div>
             <div class="set-row">
               <div class="grow">
-                <b>检查更新</b>
+                <b>{{ t('检查更新', 'Check for updates') }}</b>
                 <small v-if="updateError" class="about-err">{{ updateError }}</small>
                 <small v-else-if="updateResult?.hasUpdate">
-                  发现新{{ updateResult.isPrerelease ? '预览版' : '版本' }}：{{ updateResult.latestVersion }}
+                  {{
+                    updateResult.isPrerelease
+                      ? t('发现新预览版：', 'New preview available: ')
+                      : t('发现新版本：', 'New version available: ')
+                  }}{{ updateResult.latestVersion }}
                 </small>
                 <small v-else-if="updateResult && updateResult.latestVersion">
-                  当前通道暂无更新 · 最新{{ updateResult.isPrerelease ? '预览版' : '正式版' }}
+                  {{ t('当前通道暂无更新 · 最新', 'Up to date · Latest ')
+                  }}{{ updateResult.isPrerelease ? t('预览版', 'Preview') : t('正式版', 'Stable') }}
                   {{ updateResult.latestVersion }}
                 </small>
                 <small v-else-if="updateResult && settings.updateChannel === 'stable'">
                   {{
                     updateResult.latestPrereleaseVersion
-                      ? `暂无正式版发布，最新预览版为 ${updateResult.latestPrereleaseVersion}`
-                      : '暂无正式版发布'
+                      ? t(
+                          `暂无正式版发布，最新预览版为 ${updateResult.latestPrereleaseVersion}`,
+                          `No stable release yet. Latest preview: ${updateResult.latestPrereleaseVersion}`
+                        )
+                      : t('暂无正式版发布', 'No stable releases yet')
                   }}
                 </small>
-                <small v-else-if="updateResult">暂无可用更新</small>
-                <small v-else>从 GitHub Releases 检查最新安装包</small>
+                <small v-else-if="updateResult">{{ t('暂无可用更新', 'No updates available') }}</small>
+                <small v-else>{{
+                  t('从 GitHub Releases 检查最新安装包', 'Check GitHub Releases for the latest installer.')
+                }}</small>
               </div>
               <button class="btn btn-sm" type="button" :disabled="updateChecking" @click="checkForUpdates">
                 <span v-if="updateChecking" class="spinner about-spin"></span>
                 <Icon v-else name="refresh" :size="15" />
-                {{ updateChecking ? '检查中…' : '检查更新' }}
+                {{ updateChecking ? t('检查中…', 'Checking…') : t('检查更新', 'Check for updates') }}
               </button>
             </div>
             <div v-if="updateResult?.hasUpdate" class="about-update-card">
@@ -846,7 +1075,7 @@ async function onExportBundle(): Promise<void> {
                 <div class="about-update-title">
                   <b>{{ updateResult.releaseName || updateResult.latestVersion }}</b>
                   <span class="badge" :class="updateResult.isPrerelease ? 'badge-pre' : 'badge-stable'">
-                    {{ updateResult.isPrerelease ? 'Pre-release' : '正式版' }}
+                    {{ updateResult.isPrerelease ? 'Pre-release' : t('正式版', 'Stable') }}
                   </span>
                 </div>
                 <small v-if="updateDateText">{{ updateDateText }}</small>
@@ -859,20 +1088,26 @@ async function onExportBundle(): Promise<void> {
                   type="button"
                   @click="openUpdateDownload"
                 >
-                  <Icon name="download" :size="15" />下载安装包
+                  <Icon name="download" :size="15" />{{ t('下载安装包', 'Download installer') }}
                 </button>
                 <button class="btn btn-sm" type="button" @click="openUpdateRelease">
-                  <Icon name="popOut" :size="15" />查看 Release 页面
+                  <Icon name="popOut" :size="15" />{{ t('查看 Release 页面', 'View release') }}
                 </button>
               </div>
             </div>
             <div class="set-row">
-              <div class="grow"><b>图标</b><small>Microsoft Fluent UI System Icons</small></div>
+              <div class="grow">
+                <b>{{ t('图标', 'Icons') }}</b><small>Microsoft Fluent UI System Icons</small>
+              </div>
             </div>
             <div class="set-row">
-              <div class="grow"><b>恢复默认设置</b><small>清除所有本地偏好与屏蔽词</small></div>
+              <div class="grow">
+                <b>{{ t('恢复默认设置', 'Restore defaults') }}</b><small>{{
+                  t('清除所有本地偏好与屏蔽词', 'Reset all preferences and remove blocked keywords.')
+                }}</small>
+              </div>
               <button class="btn btn-sm" type="button" @click="doReset">
-                <Icon name="reset" :size="15" />恢复默认
+                <Icon name="reset" :size="15" />{{ t('恢复默认', 'Reset') }}
               </button>
             </div>
           </div>
@@ -1324,6 +1559,14 @@ async function onExportBundle(): Promise<void> {
   }
   .set-nav-item {
     flex-shrink: 0;
+  }
+  .set-nav:lang(en) {
+    flex-wrap: wrap;
+  }
+  .set-nav-item:lang(en) {
+    height: 32px;
+    gap: var(--space-sm);
+    padding-inline: var(--space-sm);
   }
   .set-row {
     flex-wrap: wrap;

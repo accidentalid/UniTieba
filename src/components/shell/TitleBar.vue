@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -8,11 +9,12 @@ import IconButton from '../ui/IconButton.vue'
 import TabStrip from './TabStrip.vue'
 import TabsPopover from '../overlays/TabsPopover.vue'
 import SplitPicker from '../overlays/SplitPicker.vue'
-import { ws, back, forward, reload, canBack, canForward, toggleSplit } from '../../stores/workspace.ts'
+import { ws, activeRoute, back, forward, reload, canBack, canForward, toggleSplit } from '../../stores/workspace.ts'
 import { isDark, toggleTheme, toggleNav, navOpen } from '../../stores/settings.ts'
 import { ui, togglePopover, openModal, toast } from '../../stores/ui'
 import { session } from '../../stores/session'
 import { avatarUrl } from '../../lib/format'
+import { canUseMini, openMini } from '../../mini/host.ts'
 
 /* ---------- 窗口控制 ----------
    只在 Tauri 窗口内运行时才渲染并生效；在浏览器里联调时为假。 */
@@ -21,7 +23,7 @@ const inTauri = isTauri()
 const appWindow = inTauri ? getCurrentWindow() : null
 
 const maximized = ref(false)
-const maximizeLabel = computed(() => (maximized.value ? '向下还原' : '最大化'))
+const maximizeLabel = computed(() => (maximized.value ? t('向下还原', 'Restore') : t('最大化', 'Maximize')))
 type WinBtn = 'min' | 'max' | 'close'
 const hoveredWinBtn = ref<WinBtn | null>(null)
 let unlistenWindow: Array<() => void> = []
@@ -57,15 +59,16 @@ async function runWindowAction(action: Promise<void>, failText: string): Promise
 }
 function minimizeWindow(): void {
   clearWinControlState()
-  if (appWindow) void runWindowAction(appWindow.minimize(), '最小化失败')
+  if (appWindow) void runWindowAction(appWindow.minimize(), t('最小化失败', 'Could not minimize the window'))
 }
 function toggleMaximizeWindow(): void {
   clearWinControlState()
-  if (appWindow) void runWindowAction(appWindow.toggleMaximize(), '切换窗口状态失败')
+  if (appWindow)
+    void runWindowAction(appWindow.toggleMaximize(), t('切换窗口状态失败', 'Could not change the window state'))
 }
 function closeWindow(): void {
   clearWinControlState()
-  if (appWindow) void runWindowAction(appWindow.close(), '关闭窗口失败')
+  if (appWindow) void runWindowAction(appWindow.close(), t('关闭窗口失败', 'Could not close the window'))
 }
 
 function onToggleTheme(event: MouseEvent): void {
@@ -113,8 +116,12 @@ onBeforeUnmount(() => {
     <button
       class="tb-brand"
       type="button"
-      :title="navOpen ? '收起侧栏 (Ctrl+B)' : '展开侧栏 (Ctrl+B)'"
-      :aria-label="navOpen ? '收起侧栏' : '展开侧栏'"
+      :title="
+        navOpen
+          ? t('收起侧栏 (Ctrl+B)', 'Collapse sidebar (Ctrl+B)')
+          : t('展开侧栏 (Ctrl+B)', 'Expand sidebar (Ctrl+B)')
+      "
+      :aria-label="navOpen ? t('收起侧栏', 'Collapse sidebar') : t('展开侧栏', 'Expand sidebar')"
       @click="toggleNav()"
     >
       <span class="brand-mark">
@@ -123,16 +130,26 @@ onBeforeUnmount(() => {
       </span>
     </button>
     <div class="tb-nav">
-      <IconButton icon="back" title="后退 (Alt+←)" :disabled="!canBack" @click="back()" />
-      <IconButton icon="forward" title="前进 (Alt+→)" :disabled="!canForward" @click="forward()" />
-      <IconButton icon="refresh" title="刷新 (Ctrl+R)" :class="{ spin: ui.refreshing }" @click="reload()" />
+      <IconButton icon="back" :title="t('后退 (Alt+←)', 'Back (Alt+←)')" :disabled="!canBack" @click="back()" />
+      <IconButton
+        icon="forward"
+        :title="t('前进 (Alt+→)', 'Forward (Alt+→)')"
+        :disabled="!canForward"
+        @click="forward()"
+      />
+      <IconButton
+        icon="refresh"
+        :title="t('刷新 (Ctrl+R)', 'Refresh (Ctrl+R)')"
+        :class="{ spin: ui.refreshing }"
+        @click="reload()"
+      />
     </div>
     <TabStrip />
 
     <div class="tb-right">
       <IconButton
         icon="search"
-        title="搜索 (Ctrl+K)"
+        :title="t('搜索 (Ctrl+K)', 'Search (Ctrl+K)')"
         data-popover-root
         :active="ui.popover === 'search'"
         @click="togglePopover('search')"
@@ -140,7 +157,7 @@ onBeforeUnmount(() => {
       <div class="tb-pop-anchor" data-popover-root>
         <IconButton
           :icon="ws.split ? 'splitFilled' : 'split'"
-          title="分屏 (Ctrl+\)"
+          :title="t('分屏 (Ctrl+\\)', 'Split view (Ctrl+\\)')"
           :active="ws.split"
           @click="toggleSplit()"
         />
@@ -150,15 +167,21 @@ onBeforeUnmount(() => {
       </div>
 
       <IconButton
+        v-if="canUseMini(activeRoute(ws.focused))"
+        icon="newWindow"
+        :title="t('用迷你窗阅读', 'Open in mini window')"
+        @click="openMini()"
+      />
+      <IconButton
         :icon="isDark() ? 'sun' : 'moon'"
-        :title="isDark() ? '切换到浅色' : '切换到深色'"
+        :title="isDark() ? t('切换到浅色', 'Switch to light mode') : t('切换到深色', 'Switch to dark mode')"
         @click="onToggleTheme"
       />
 
       <div class="tb-pop-anchor" data-popover-root>
         <IconButton
           icon="tabsOverview"
-          title="所有标签页"
+          :title="t('所有标签页', 'All tabs')"
           :active="ui.popover === 'tabs'"
           @click="togglePopover('tabs')"
         />
@@ -167,7 +190,9 @@ onBeforeUnmount(() => {
         </Transition>
       </div>
 
-      <button v-if="!session.user" class="btn btn-sm tb-login" type="button" @click="openModal('login')">登录</button>
+      <button v-if="!session.user" class="btn btn-sm tb-login" type="button" @click="openModal('login')">
+        {{ t('登录', 'Log in') }}
+      </button>
       <button v-else class="tb-avatar" type="button" :title="session.user.name" @click="openModal('account')">
         <Avatar :src="avatarUrl(session.user.portrait)" :name="session.user.name" :size="30" :radius="15" />
       </button>
@@ -177,8 +202,8 @@ onBeforeUnmount(() => {
           class="win-btn"
           :class="{ 'is-hover': hoveredWinBtn === 'min' }"
           type="button"
-          title="最小化"
-          aria-label="最小化"
+          :title="t('最小化', 'Minimize')"
+          :aria-label="t('最小化', 'Minimize')"
           @pointerenter="hoveredWinBtn = 'min'"
           @pointerleave="onWinBtnLeave('min')"
           @mousedown.prevent
@@ -203,8 +228,8 @@ onBeforeUnmount(() => {
           class="win-btn close"
           :class="{ 'is-hover': hoveredWinBtn === 'close' }"
           type="button"
-          title="关闭"
-          aria-label="关闭"
+          :title="t('关闭', 'Close')"
+          :aria-label="t('关闭', 'Close')"
           @pointerenter="hoveredWinBtn = 'close'"
           @pointerleave="onWinBtnLeave('close')"
           @mousedown.prevent

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../lib/i18n.ts'
 /* 用户的关注 / 粉丝列表弹窗：从用户主页资料头点击「关注 / 粉丝」打开。
  *
  * 实测约束（见 AGENTS.md）：部分账号对他人隐藏关注 / 粉丝列表，主页计数大于 0 但接口回空页；
@@ -34,7 +35,13 @@ const { items, loading, error, hasMore, loaded, loadMore, reload } = usePaged<Us
 
 onMounted(() => void reload())
 
-const heading = computed(() => `${props.userName || '用户'}的${props.kind === 'follows' ? '关注' : '粉丝'}`)
+const heading = computed(() => {
+  const user = props.userName || t('用户', 'User')
+  return t(
+    `${user}的${props.kind === 'follows' ? '关注' : '粉丝'}`,
+    `${user} · ${props.kind === 'follows' ? 'Following' : 'Followers'}`
+  )
+})
 
 const state = computed(() => {
   if (loading.value || !loaded.value) return 'loading'
@@ -43,13 +50,17 @@ const state = computed(() => {
 })
 
 const emptyText = computed(() => {
-  const label = props.kind === 'follows' ? '关注' : '粉丝'
-  if (!props.isSelf && (props.expectedCount ?? 0) > 0) return `对方的${label}列表已设为不可见`
-  return props.kind === 'follows' ? '还没有关注任何人' : '还没有粉丝'
+  if (!props.isSelf && (props.expectedCount ?? 0) > 0)
+    return props.kind === 'follows'
+      ? t('对方的关注列表已设为不可见', 'This user keeps their following list private.')
+      : t('对方的粉丝列表已设为不可见', 'This user keeps their followers private.')
+  return props.kind === 'follows'
+    ? t('还没有关注任何人', 'Not following anyone yet')
+    : t('还没有粉丝', 'No followers yet')
 })
 
 function displayName(user: ListedUser): string {
-  return user.nickName || user.name || `用户 ${user.id}`
+  return user.nickName || user.name || t(`用户 ${user.id}`, `User ${user.id}`)
 }
 
 function goUser(user: ListedUser): void {
@@ -67,7 +78,7 @@ function goUser(user: ListedUser): void {
         <div class="ul-info">
           <div class="ul-name">
             <b>{{ displayName(user) }}</b>
-            <span v-if="user.followed" class="ul-followed">已关注</span>
+            <span v-if="user.followed" class="ul-followed">{{ t('已关注', 'Following') }}</span>
           </div>
           <p v-if="user.intro" class="ul-intro">{{ user.intro }}</p>
         </div>
@@ -77,10 +88,12 @@ function goUser(user: ListedUser): void {
       <LoadMore v-if="items.length" :state="state" @more="loadMore" @retry="loadMore">
         <template #error>{{ error }}</template>
       </LoadMore>
-      <div v-else-if="state === 'loading'" class="ul-state"><span class="spinner"></span>加载中…</div>
+      <div v-else-if="state === 'loading'" class="ul-state">
+        <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
+      </div>
       <div v-else-if="state === 'error'" class="ul-state">
         <span>{{ error }}</span>
-        <button class="btn btn-ghost btn-xs" type="button" @click="reload">重试</button>
+        <button class="btn btn-ghost btn-xs" type="button" @click="reload">{{ t('重试', 'Retry') }}</button>
       </div>
       <div v-else class="ul-state">{{ emptyText }}</div>
     </div>

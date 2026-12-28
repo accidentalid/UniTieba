@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /* 搜索页：帖子（分页 + 排序）、贴吧、用户。贴吧和用户是一次性返回的精确 + 模糊结果。 */
 import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
+import { t } from '../lib/i18n.ts'
 import Icon from '../components/ui/Icon.vue'
 import Avatar from '../components/ui/Avatar.vue'
 import BackToTop from '../components/ui/BackToTop.vue'
@@ -28,15 +29,15 @@ import { isThreadBlocked, settings } from '../stores/settings.ts'
 
 type Cat = 'all' | 'thread' | 'forum' | 'user'
 const cats = [
-  { value: 'all', label: '全部' },
-  { value: 'thread', label: '帖子' },
-  { value: 'forum', label: '贴吧' },
-  { value: 'user', label: '用户' }
+  { value: 'all', label: t('全部', 'All') },
+  { value: 'thread', label: t('帖子', 'Threads') },
+  { value: 'forum', label: t('贴吧', 'Forums') },
+  { value: 'user', label: t('用户', 'Users') }
 ]
 const sorts = [
-  { value: 'relevant', label: '相关' },
-  { value: 'newest', label: '最新' },
-  { value: 'oldest', label: '最早' }
+  { value: 'relevant', label: t('相关', 'Relevance') },
+  { value: 'newest', label: t('最新', 'Newest') },
+  { value: 'oldest', label: t('最早', 'Oldest') }
 ]
 const PAGE_SIZE = 20
 
@@ -180,46 +181,55 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
       <div class="page-col">
         <div class="pv-head">
           <div>
-            <h1>搜索</h1>
-            <p class="pv-sub">帖子标题、正文、贴吧与用户</p>
+            <h1>{{ t('搜索', 'Search') }}</h1>
+            <p class="pv-sub">{{ t('帖子标题、正文、贴吧与用户', 'Search thread titles, posts, forums and users') }}</p>
           </div>
         </div>
         <form class="input sv-input" @submit.prevent="submit">
           <Icon name="search" :size="16" />
-          <input v-model="q" placeholder="输入关键词，回车搜索" spellcheck="false" />
-          <button v-if="q" class="sv-clear" type="button" title="清空" @click="q = ''">
+          <input
+            v-model="q"
+            :placeholder="t('输入关键词，回车搜索', 'Enter keywords and press Enter')"
+            spellcheck="false"
+          />
+          <button v-if="q" class="sv-clear" type="button" :title="t('清空', 'Clear')" @click="q = ''">
             <Icon name="dismissCircle" :size="16" />
           </button>
-          <button class="btn btn-primary btn-sm" type="submit">搜索</button>
+          <button class="btn btn-primary btn-sm" type="submit">{{ t('搜索', 'Search') }}</button>
         </form>
 
         <template v-if="!kw">
           <div class="sec-head">
-            <h2>搜索历史</h2>
+            <h2>{{ t('搜索历史', 'Search history') }}</h2>
           </div>
           <div v-if="searchHistory.length" class="sv-chips">
             <button v-for="h in searchHistory" :key="h" class="chip" type="button" @click="goHistory(h)">
               <Icon name="history" :size="14" />{{ h }}
             </button>
           </div>
-          <div v-else class="sv-empty">暂无搜索历史</div>
+          <div v-else class="sv-empty">{{ t('暂无搜索历史', 'No recent searches') }}</div>
 
-          <div class="sec-head"><h2>大家都在搜</h2></div>
+          <div class="sec-head">
+            <h2>{{ t('大家都在搜', 'Popular searches') }}</h2>
+          </div>
           <ol class="sv-topics">
             <li
-              v-for="(t, i) in hotTopics"
-              :key="t.topicId"
+              v-for="(topic, i) in hotTopics"
+              :key="topic.topicId"
               role="button"
               tabindex="0"
-              @click="goHistory(t.topicName)"
-              @keydown.enter="goHistory(t.topicName)"
+              @click="goHistory(topic.topicName)"
+              @keydown.enter="goHistory(topic.topicName)"
             >
               <span class="topic-rank num">{{ i + 1 }}</span>
-              <span class="topic-title">{{ t.topicName }}</span>
-              <span class="badge" :class="t.tag === 1 ? 'badge-new' : 'badge-hot'">{{
-                t.tag === 1 ? '新' : '热'
+              <span class="topic-title">{{ topic.topicName }}</span>
+              <span class="badge" :class="topic.tag === 1 ? 'badge-new' : 'badge-hot'">{{
+                topic.tag === 1 ? t('新', 'New') : t('热', 'Hot')
               }}</span>
-              <span class="topic-heat num">{{ formatCount(t.discussNum) }} 讨论</span>
+              <span class="topic-heat num"
+                >{{ formatCount(topic.discussNum) }}
+                {{ t('讨论', topic.discussNum === 1 ? 'discussion' : 'discussions') }}</span
+              >
             </li>
           </ol>
         </template>
@@ -232,12 +242,17 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
           </div>
 
           <template v-if="showForums">
-            <div class="sec-head"><h2>贴吧</h2></div>
+            <div class="sec-head">
+              <h2>{{ t('贴吧', 'Forums') }}</h2>
+            </div>
             <button v-for="f in forums" :key="f.forumId" class="sv-forum" type="button" @click="goForum(f)">
               <Avatar :src="f.avatar" :name="f.forumNameShow || f.forumName" :size="44" :radius="12" />
               <span class="grow">
                 <b>{{ f.forumNameShow || f.forumName }}</b>
-                <span class="muted num">{{ formatCount(f.postNum) }} 帖子 · {{ formatCount(f.concernNum) }} 关注</span>
+                <span class="muted num"
+                  >{{ formatCount(f.postNum) }} {{ t('帖子', f.postNum === 1 ? 'post' : 'posts') }} ·
+                  {{ formatCount(f.concernNum) }} {{ t('关注', f.concernNum === 1 ? 'follower' : 'followers') }}</span
+                >
                 <span v-if="f.slogan || f.intro" class="sv-forum-intro">{{ f.slogan || f.intro }}</span>
               </span>
               <Icon name="chevronRight" :size="16" />
@@ -245,20 +260,22 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
           </template>
 
           <template v-if="showUsers">
-            <div class="sec-head"><h2>用户</h2></div>
+            <div class="sec-head">
+              <h2>{{ t('用户', 'Users') }}</h2>
+            </div>
             <button v-for="u in users" :key="u.id" class="sv-user" type="button" @click="goUser(u)">
               <Avatar :src="avatarUrl(u.portrait)" :name="u.nickName || u.name" :size="40" :radius="20" />
               <span class="grow">
                 <b>{{ u.nickName || u.name }}</b>
                 <span v-if="u.intro" class="sv-user-intro">{{ u.intro }}</span>
-                <span class="muted num">粉丝 {{ formatCount(u.fansNum) }}</span>
+                <span class="muted num">{{ t('粉丝', 'Followers') }} {{ formatCount(u.fansNum) }}</span>
               </span>
             </button>
           </template>
 
           <template v-if="showThreads">
             <div v-if="visibleHits.length" class="sec-head">
-              <h2>帖子</h2>
+              <h2>{{ t('帖子', 'Threads') }}</h2>
             </div>
             <ThreadCard
               v-for="card in visibleHits"
@@ -271,8 +288,8 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
 
           <div v-if="sideError" class="empty sv-note">
             <Icon name="info" :size="24" />
-            <span>贴吧 / 用户没搜出来：{{ sideError }}</span>
-            <button class="btn btn-ghost btn-xs" type="button" @click="loadSide">重试</button>
+            <span>{{ t('贴吧 / 用户没搜出来：', 'Could not find forums or users: ') }}{{ sideError }}</span>
+            <button class="btn btn-ghost btn-xs" type="button" @click="loadSide">{{ t('重试', 'Retry') }}</button>
           </div>
           <BlockedThreads
             v-if="showThreads && hits.length && !visibleHits.length && !error && !loading"
@@ -284,15 +301,15 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
             <template #error>{{ error }}</template>
           </LoadMore>
           <div v-else-if="showThreads && state === 'loading' && !showForums && !showUsers" class="empty sv-note">
-            <span class="spinner"></span>搜索中…
+            <span class="spinner"></span>{{ t('搜索中…', 'Searching…') }}
           </div>
           <div v-else-if="showThreads && state === 'error' && !hits.length" class="empty sv-note">
             <Icon name="info" :size="24" />
             <span>{{ error }}</span>
-            <button class="btn btn-ghost btn-xs" type="button" @click="loadMore">重试</button>
+            <button class="btn btn-ghost btn-xs" type="button" @click="loadMore">{{ t('重试', 'Retry') }}</button>
           </div>
           <div v-else-if="empty" class="empty sv-note">
-            <Icon name="search" :size="32" />没有找到与“{{ kw }}”相关的内容
+            <Icon name="search" :size="32" />{{ t(`没有找到与“${kw}”相关的内容`, `No results for “${kw}”`) }}
           </div>
         </template>
       </div>
@@ -302,6 +319,18 @@ const hotTopics = computed(() => topics.value.slice(0, 10))
 </template>
 
 <style scoped>
+.sticky-bar {
+  flex-wrap: wrap;
+}
+.sticky-bar :deep(.seg) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+@container pane (max-width:460px) {
+  .sticky-bar :deep(.seg-btn) {
+    padding-inline: var(--space-sm);
+  }
+}
 .sv-input {
   height: 38px;
   border-radius: var(--radius-md);

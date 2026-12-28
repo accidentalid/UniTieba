@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { t } from '../lib/i18n.ts'
 import { commands, type StoredThread, type StoredThreadsPage } from '../bindings'
 import ListFilter from '../components/ui/ListFilter.vue'
 import { useConfirm } from '../composables/useConfirm.ts'
@@ -33,16 +34,16 @@ const filter = ref('')
 const query = computed(() => filter.value.trim().toLowerCase())
 const visits = useConfirm(async () => {
   clearHistory()
-  toast('浏览历史已清空', { icon: 'delete' })
+  toast(t('浏览历史已清空', 'History cleared'), { icon: 'delete' })
 })
 watch([section, () => session.epoch], () => {
   filter.value = ''
   visits.confirming.value = false
 })
 const sections = [
-  { value: 'continue', label: '继续阅读' },
-  { value: 'history', label: '浏览历史' },
-  { value: 'favorites', label: '我的收藏' }
+  { value: 'continue', label: t('继续阅读', 'Continue') },
+  { value: 'history', label: t('浏览历史', 'History') },
+  { value: 'favorites', label: t('我的收藏', 'Favorites') }
 ]
 const favorites = computed(() => section.value === 'favorites')
 const size = 20
@@ -89,7 +90,14 @@ const available = computed<Row[]>(() => {
       title: item.title,
       forum: item.forumName,
       author: item.author?.nameShow || item.author?.name,
-      info: item.isDeleted ? '原帖已删除' : item.newPostCount > 0 ? item.newPostCount + ' 条新回复' : '已收藏',
+      info: item.isDeleted
+        ? t('原帖已删除', 'Original thread deleted')
+        : item.newPostCount > 0
+          ? t(
+              `${item.newPostCount} 条新回复`,
+              `${item.newPostCount} new ${item.newPostCount === 1 ? 'reply' : 'replies'}`
+            )
+          : t('已收藏', 'Saved to favorites'),
       position: item.markPid > 0 ? item.markPid : undefined,
       gone: item.isDeleted
     }))
@@ -121,24 +129,40 @@ function read(row: Row, event: MouseEvent, fromStart = false) {
     <div class="page-duo">
       <section class="page-col reading">
         <header>
-          <h1>阅读中心</h1>
+          <h1>{{ t('阅读中心', 'Reading') }}</h1>
           <SegmentedControl v-model="section" :options="sections" />
         </header>
         <div v-if="favorites && !session.user" class="empty">
-          <Icon name="bookmark" :size="32" /><b>登录后查看收藏的帖子</b>
-          <button class="btn btn-primary btn-sm" type="button" @click="openModal('login')">登录</button>
+          <Icon name="bookmark" :size="32" /><b>{{ t('登录后查看收藏的帖子', 'Log in to see your favorites.') }}</b>
+          <button class="btn btn-primary btn-sm" type="button" @click="openModal('login')">
+            {{ t('登录', 'Log in') }}
+          </button>
         </div>
         <template v-else>
-          <p v-if="settings.incognito && !favorites" class="hint">无痕模式已开启，新浏览的帖子和进度不会保存。</p>
+          <p v-if="settings.incognito && !favorites" class="hint">
+            {{
+              t(
+                '无痕模式已开启，新浏览的帖子和进度不会保存。',
+                'Incognito mode is on. New visits and reading progress won’t be saved.'
+              )
+            }}
+          </p>
           <div v-if="available.length || filter" class="reading-tools">
-            <ListFilter v-model="filter" :placeholder="favorites ? '筛选已加载的收藏' : '搜索标题或吧名'" />
+            <ListFilter
+              v-model="filter"
+              :placeholder="
+                favorites
+                  ? t('筛选已加载的收藏', 'Filter loaded favorites')
+                  : t('搜索标题或吧名', 'Search titles or forums')
+              "
+            />
             <button
               v-if="section === 'history' && history.length"
               class="btn btn-ghost btn-sm"
               type="button"
               @click="visits.run"
             >
-              {{ visits.confirming.value ? '确认清空历史？' : '清空历史' }}
+              {{ visits.confirming.value ? t('确认清空历史？', 'Clear all history?') : t('清空历史', 'Clear history') }}
             </button>
           </div>
           <article v-for="row in rows" :key="row.id" class="reading-row">
@@ -153,9 +177,13 @@ function read(row: Row, event: MouseEvent, fromStart = false) {
                 ><template v-if="row.forum">{{ forumLabel(row.forum) }} · </template
                 ><template v-if="row.author">{{ row.author }} · </template>{{ row.info }}</span
               >
-              <b>{{ row.title || '无标题帖子' }}</b>
+              <b>{{ row.title || t('无标题帖子', 'Untitled thread') }}</b>
               <span v-if="row.position && !row.gone" class="position">
-                <Icon name="book" :size="16" />{{ row.floor ? '从第 ' + row.floor + ' 楼继续' : '从收藏位置继续' }}
+                <Icon name="book" :size="16" />{{
+                  row.floor
+                    ? t(`从第 ${row.floor} 楼继续`, `Resume at #${row.floor}`)
+                    : t('从收藏位置继续', 'Resume from bookmark')
+                }}
               </span>
             </button>
             <button
@@ -164,13 +192,17 @@ function read(row: Row, event: MouseEvent, fromStart = false) {
               class="btn btn-ghost btn-sm"
               @click="read(row, $event, true)"
             >
-              从头看
+              {{ t('从头看', 'Read from start') }}
             </button>
           </article>
           <div v-if="query" class="filter-results">
-            <span class="hint">{{ rows.length ? '已匹配 ' + rows.length + ' 篇' : '当前列表没有匹配的帖子' }}</span>
+            <span class="hint">{{
+              rows.length
+                ? t(`已匹配 ${rows.length} 篇`, `${rows.length} ${rows.length === 1 ? 'match' : 'matches'}`)
+                : t('当前列表没有匹配的帖子', 'No matching threads in this list')
+            }}</span>
             <button v-if="favorites && hasMore" type="button" class="btn btn-sm" :disabled="loading" @click="loadMore">
-              {{ loading ? '加载中…' : error ? '重试' : '加载更多' }}
+              {{ loading ? t('加载中…', 'Loading…') : error ? t('重试', 'Retry') : t('加载更多', 'Load more') }}
             </button>
           </div>
           <LoadMore
@@ -183,8 +215,19 @@ function read(row: Row, event: MouseEvent, fromStart = false) {
           </LoadMore>
           <div v-else-if="!rows.length" class="empty">
             <Icon :name="favorites ? 'bookmark' : 'book'" :size="32" />
-            <b>{{ favorites ? '还没有收藏帖子' : section === 'continue' ? '还没有阅读进度' : '还没有浏览记录' }}</b>
-            <span v-if="section === 'continue' && !settings.incognito">看帖时向下滚动，下次可以从读到的楼层继续。</span>
+            <b>{{
+              favorites
+                ? t('还没有收藏帖子', 'No favorites yet')
+                : section === 'continue'
+                  ? t('还没有阅读进度', 'No saved reading progress yet')
+                  : t('还没有浏览记录', 'No browsing history yet')
+            }}</b>
+            <span v-if="section === 'continue' && !settings.incognito">{{
+              t(
+                '看帖时向下滚动，下次可以从读到的楼层继续。',
+                'Scroll down in a thread to pick up where you left off next time.'
+              )
+            }}</span>
           </div>
         </template>
       </section>

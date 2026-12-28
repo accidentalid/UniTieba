@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 正文按图片比例排版，参考 Oolong 的 PostBody.kt / PostImage。 */
 import { computed, reactive, inject, nextTick } from 'vue'
 import Icon from '../ui/Icon.vue'
@@ -123,7 +124,7 @@ function imageMenu(e: MouseEvent, i: number) {
         class="mgrid-item"
         :class="{ compact, 'is-long': longThumb }"
         role="button"
-        :aria-label="'查看第 ' + (offset + i + 1) + ' 张图片'"
+        :aria-label="t(`查看第 ${offset + i + 1} 张图片`, `View image ${offset + i + 1}`)"
         tabindex="0"
         @contextmenu="imageMenu($event, i)"
         @click.stop="open(i)"
@@ -145,7 +146,7 @@ function imageMenu(e: MouseEvent, i: number) {
         <div v-else-if="!compact && !single && i === 2 && images.length > shown.length" class="mgrid-more">
           +{{ images.length - 3 }}
         </div>
-        <div v-else-if="longThumb" class="mgrid-tag">长图</div>
+        <div v-else-if="longThumb" class="mgrid-tag">{{ t('长图', 'Tall image') }}</div>
       </div>
       <button
         v-if="foldable"
@@ -154,7 +155,8 @@ function imageMenu(e: MouseEvent, i: number) {
         :aria-expanded="!folded"
         @click.stop="toggleFold($event, i, src)"
       >
-        {{ folded ? '展开长图' : '收起长图' }} <Icon :name="folded ? 'chevronDown' : 'chevronUp'" :size="14" />
+        {{ folded ? t('展开长图', 'Expand image') : t('收起长图', 'Collapse image') }}
+        <Icon :name="folded ? 'chevronDown' : 'chevronUp'" :size="14" />
       </button>
     </div>
   </div>

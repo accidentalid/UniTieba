@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 帖子页的一层楼。单独成组件：点赞之类的局部更新只重渲染这一层。 */
 import { computed, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
@@ -100,7 +101,7 @@ function goUserByKey(): void {
       class="fl-avatar"
       role="button"
       tabindex="0"
-      title="查看用户"
+      :title="t('查看用户', 'View profile')"
       @click.stop="goUser"
       @auxclick.middle.prevent.stop="goUser"
       @keydown.enter.stop="goUserByKey"
@@ -114,15 +115,15 @@ function goUserByKey(): void {
           :class="{ op: post.isThreadAuthor }"
           role="button"
           tabindex="0"
-          title="查看用户"
+          :title="t('查看用户', 'View profile')"
           @click.stop="goUser"
           @auxclick.middle.prevent.stop="goUser"
           @keydown.enter.stop="goUserByKey"
           >{{ author }}</span
         >
         <LevelBadge :level="post.author.level" :show-title="false" />
-        <span v-if="post.isThreadAuthor" class="badge badge-op">楼主</span>
-        <span v-if="mine" class="badge badge-new">我</span>
+        <span v-if="post.isThreadAuthor" class="badge badge-op">{{ t('楼主', 'OP') }}</span>
+        <span v-if="mine" class="badge badge-new">{{ t('我', 'Me') }}</span>
         <span class="fl-num num">#{{ post.floor }}</span>
       </header>
       <div v-if="!opBlock" class="fl-sub">{{ sub }}</div>
@@ -149,13 +150,13 @@ function goUserByKey(): void {
           <span class="selectable">
             <b :class="{ op: row.isOp }">{{ row.author }}</b>
             <span v-if="row.replyTo" class="to"
-              >回复 <b>{{ row.replyTo }}</b></span
-            >：{{ row.comment.text }}
+              >{{ t('回复', ' replied to') }} <b>{{ row.replyTo }}</b></span
+            >{{ t('：', ': ') }}{{ row.comment.text }}
           </span>
         </button>
         <div v-if="folded || showChainButton || (expanded && beyondPreview)" class="sp-foot">
           <button v-if="folded" class="sp-more" type="button" @click="emit('expand')">
-            <Icon name="messageThread" :size="14" />展开这层的回复
+            <Icon name="messageThread" :size="14" />{{ t('展开这层的回复', 'Show replies') }}
           </button>
           <button
             v-else-if="expanded && beyondPreview"
@@ -163,7 +164,9 @@ function goUserByKey(): void {
             type="button"
             @click="emit('openSubs', { comment: null, narrative, focus: false })"
           >
-            <Icon name="messageThread" :size="14" />在楼中楼里查看全部 {{ formatCount(post.replyNum) }} 条
+            <Icon name="messageThread" :size="14" />{{
+              t(`在楼中楼里查看全部 ${formatCount(post.replyNum)} 条`, `View all ${formatCount(post.replyNum)} replies`)
+            }}
           </button>
           <button
             v-if="showChainButton"
@@ -171,7 +174,7 @@ function goUserByKey(): void {
             type="button"
             @click="emit('openSubs', { comment: null, narrative: true, focus: false })"
           >
-            <Icon name="spark" :size="14" />只看这条对话
+            <Icon name="spark" :size="14" />{{ t('只看这条对话', 'Show this conversation only') }}
           </button>
         </div>
       </div>
@@ -183,7 +186,7 @@ function goUserByKey(): void {
           }}</span>
         </button>
         <button class="fl-act" type="button" @click="emit('openSubs', { comment: null, narrative, focus: true })">
-          <Icon name="reply" :size="14" />回复
+          <Icon name="reply" :size="14" />{{ t('回复', 'Reply') }}
         </button>
         <button
           v-if="post.replyNum"
@@ -193,8 +196,13 @@ function goUserByKey(): void {
         >
           <Icon name="subposts" :size="14" /><span class="num">{{ formatCount(post.replyNum) }}</span>
         </button>
-        <button class="fl-act fl-report" type="button" title="举报这一层" @click="emit('report')">
-          <Icon name="flag" :size="14" />举报
+        <button
+          class="fl-act fl-report"
+          type="button"
+          :title="t('举报这一层', 'Report this post')"
+          @click="emit('report')"
+        >
+          <Icon name="flag" :size="14" />{{ t('举报', 'Report') }}
         </button>
       </footer>
     </div>

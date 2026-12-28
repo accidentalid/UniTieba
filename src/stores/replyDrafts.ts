@@ -1,4 +1,5 @@
 /* 回帖草稿只保存文字。多个标签页打开同一回复目标时共享同一份草稿。 */
+import { t } from '../lib/i18n.ts'
 import { computed, ref, watch } from 'vue'
 import { session } from './session.ts'
 import { settings } from './settings.ts'
@@ -37,7 +38,7 @@ function flush(key = storageKey.value): void {
     if (saved.value.size) localStorage.setItem(key, JSON.stringify([...saved.value]))
     else localStorage.removeItem(key)
   } catch {
-    toast('回复草稿未能同步到本机存储', { icon: 'info' })
+    toast(t('回复草稿未能同步到本机存储', 'Could not save the reply draft locally'), { icon: 'info' })
   }
 }
 

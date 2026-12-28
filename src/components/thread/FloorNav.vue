@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import { ref, computed, watch, nextTick, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { forumLabel } from '../../lib/format.ts'
@@ -121,7 +122,13 @@ function onMove(e: MouseEvent): void {
 }
 
 const curItem = computed(() => props.items.find((it) => it.key === props.current) ?? null)
-const curLabel = computed(() => (curItem.value ? (curItem.value.mine ? '新楼' : `${curItem.value.floor} 楼`) : '—'))
+const curLabel = computed(() =>
+  curItem.value
+    ? curItem.value.mine
+      ? t('新楼', 'New')
+      : t(`${curItem.value.floor} 楼`, `#${curItem.value.floor}`)
+    : '—'
+)
 const pages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)))
 const page = computed(() =>
   Math.min(pages.value, Math.max(1, Math.ceil((curItem.value ? curItem.value.floor : 1) / props.pageSize)))
@@ -156,19 +163,19 @@ const excerpt = (text: string): string =>
           @click="emit('jump', it)"
         >
           <img class="avatar" :src="it.avatar" alt="" />
-          <span class="fnav-no num">{{ it.mine ? '新' : it.floor }} 楼</span>
+          <span class="fnav-no num">{{ it.mine ? t('新 楼', 'New') : t(`${it.floor} 楼`, `#${it.floor}`) }}</span>
           <span class="fnav-ex">{{ excerpt(it.text) }}</span>
           <span class="fnav-dash" :class="{ 'is-cur': it.key === current }" />
         </button>
 
         <div class="fnav-foot">
-          <span class="fnav-page num">{{ curLabel }} · {{ page }}/{{ pages }} 页</span>
+          <span class="fnav-page num">{{ curLabel }} · {{ t(`${page}/${pages} 页`, `Page ${page}/${pages}`) }}</span>
           <span class="spacer" />
           <button
             class="icon-btn icon-btn-sm"
             :class="{ 'is-active': opOnly }"
             type="button"
-            title="只看楼主"
+            :title="t('只看楼主', 'Only show posts by the OP')"
             @click="opOnly = !opOnly"
           >
             <Icon name="user" :size="16" />
@@ -177,7 +184,7 @@ const excerpt = (text: string): string =>
             class="icon-btn icon-btn-sm"
             :class="{ 'is-active': reverse }"
             type="button"
-            :title="reverse ? '切换为正序' : '切换为倒序'"
+            :title="reverse ? t('切换为正序', 'Oldest first') : t('切换为倒序', 'Newest first')"
             @click="reverse = !reverse"
           >
             <Icon :name="reverse ? 'sortUp' : 'sortDown'" :size="16" />
@@ -186,12 +193,12 @@ const excerpt = (text: string): string =>
             class="icon-btn icon-btn-sm"
             :class="{ 'is-active': noImg }"
             type="button"
-            title="无图模式"
+            :title="t('无图模式', 'Hide images')"
             @click="noImg = !noImg"
           >
             <Icon name="imageOff" :size="16" />
           </button>
-          <button class="icon-btn icon-btn-sm" type="button" title="回到顶部" @click="emit('top')">
+          <button class="icon-btn icon-btn-sm" type="button" :title="t('回到顶部', 'Back to top')" @click="emit('top')">
             <Icon name="arrowUp" :size="16" />
           </button>
         </div>

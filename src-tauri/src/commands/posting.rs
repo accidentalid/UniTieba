@@ -117,7 +117,10 @@ pub async fn captcha_open(
     let nav_label = label.clone();
 
     let window = WebviewWindowBuilder::new(&app, &label, blank)
-        .title(captcha::WINDOW_TITLE)
+        .title(crate::locale::text(
+            captcha::WINDOW_TITLE,
+            "Security verification",
+        ))
         .inner_size(460.0, 560.0)
         .center()
         .initialization_script_for_all_frames(captcha::BRIDGE_SCRIPT)

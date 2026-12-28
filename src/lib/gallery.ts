@@ -1,4 +1,5 @@
 import type { InjectionKey } from 'vue'
+import { t } from './i18n.ts'
 import type { ContentFragment } from '../bindings.ts'
 
 export interface GalleryImage {
@@ -25,7 +26,9 @@ export function picture(fragment: Extract<ContentFragment, { type: 'image' }>) {
 export function collectImages(rows: Source[], parentFloor?: number): GalleryImage[] {
   return rows.flatMap((row, index) => {
     const label =
-      parentFloor === undefined ? '第 ' + row.floor + ' 楼' : '第 ' + parentFloor + ' 楼 · 回复 ' + (index + 1)
+      parentFloor === undefined
+        ? t(`第 ${row.floor} 楼`, `#${row.floor}`)
+        : t(`第 ${parentFloor} 楼 · 回复 ${index + 1}`, `#${parentFloor} · Reply ${index + 1}`)
     return row.contents.flatMap((part) => {
       if (part.type !== 'image') return []
       const img = picture(part)

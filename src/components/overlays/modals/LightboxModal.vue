@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../lib/i18n.ts'
 import { computed, ref, reactive, shallowRef, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import Icon from '../../ui/Icon.vue'
 import { ui, closeModal, toast } from '../../../stores/ui.ts'
@@ -207,14 +208,14 @@ function move(e: PointerEvent) {
 }
 async function copyLink() {
   const ok = await copyText(src.value)
-  toast(ok ? '已复制图片链接' : '复制失败', { icon: ok ? 'check' : 'info' })
+  toast(ok ? t('已复制图片链接', 'Image link copied') : t('复制失败', 'Copy failed'), { icon: ok ? 'check' : 'info' })
 }
 async function copyImg() {
   if (!src.value || copying.value) return
   copying.value = true
   try {
     await copyImage(src.value)
-    toast('已复制图片', { icon: 'image' })
+    toast(t('已复制图片', 'Image copied'), { icon: 'image' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   } finally {
@@ -264,30 +265,50 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="lb" role="dialog" aria-modal="true" aria-label="看图" @pointerdown.self="closeModal()">
+  <div
+    class="lb"
+    role="dialog"
+    aria-modal="true"
+    :aria-label="t('看图', 'Image viewer')"
+    @pointerdown.self="closeModal()"
+  >
     <header class="lb-head">
       <button
         v-if="crossFloor"
         type="button"
         class="scope"
         :aria-pressed="all"
-        :title="all ? '只看当前回复' : '浏览已加载的全部图片'"
+        :title="all ? t('只看当前回复', 'Show only this reply') : t('浏览已加载的全部图片', 'Browse all loaded images')"
         @click="all = !all"
       >
-        <Icon name="imageMultiple" :size="16" />{{ all ? '全部已加载' : '当前回复' }}<Icon name="swap" :size="14" />
+        <Icon name="imageMultiple" :size="16" />{{
+          all ? t('全部已加载', 'All loaded images') : t('当前回复', 'This reply')
+        }}<Icon name="swap" :size="14" />
       </button>
       <span v-if="active?.label">{{ active.label }}</span>
       <span class="num count">{{ position + 1 }} / {{ nearby.length }}</span>
       <span class="grow" />
       <span v-if="ready" class="num hint">{{ size.width }} × {{ size.height }}</span>
-      <button class="icon-btn lb-close" type="button" title="关闭 (Esc)" @click="closeModal()">
+      <button class="icon-btn lb-close" type="button" :title="t('关闭 (Esc)', 'Close (Esc)')" @click="closeModal()">
         <Icon name="close" :size="20" />
       </button>
     </header>
-    <button v-if="multiple" class="icon-btn lb-nav prev" type="button" title="上一张 (←)" @click="go(-1)">
+    <button
+      v-if="multiple"
+      class="icon-btn lb-nav prev"
+      type="button"
+      :title="t('上一张 (←)', 'Previous image (←)')"
+      @click="go(-1)"
+    >
       <Icon name="chevronLeft" :size="23" />
     </button>
-    <button v-if="multiple" class="icon-btn lb-nav next" type="button" title="下一张 (→)" @click="go(1)">
+    <button
+      v-if="multiple"
+      class="icon-btn lb-nav next"
+      type="button"
+      :title="t('下一张 (→)', 'Next image (→)')"
+      @click="go(1)"
+    >
       <Icon name="chevronRight" :size="23" />
     </button>
     <div ref="stage" tabindex="-1" class="lb-stage" @wheel="wheel" @pointerdown.self="onBlank">
@@ -304,7 +325,7 @@ onBeforeUnmount(() => {
           :src="src"
           :data-full-src="src"
           :style="imgStyle"
-          :alt="'第 ' + (position + 1) + ' 张图片'"
+          :alt="t(`第 ${position + 1} 张图片`, `Image ${position + 1}`)"
           draggable="false"
           @load="onLoad"
           @error="failed = true"
@@ -315,8 +336,9 @@ onBeforeUnmount(() => {
         />
       </div>
       <div v-if="failed || !src" class="lb-error">
-        <Icon name="imageOff" :size="30" />图片加载失败<button type="button" class="scope" @click="reloadImage">
-          <Icon name="refresh" :size="15" />重新加载
+        <Icon name="imageOff" :size="30" />{{ t('图片加载失败', 'Failed to load image')
+        }}<button type="button" class="scope" @click="reloadImage">
+          <Icon name="refresh" :size="15" />{{ t('重新加载', 'Reload') }}
         </button>
       </div>
       <span v-else-if="!ready" class="spinner" />
@@ -327,7 +349,7 @@ onBeforeUnmount(() => {
         :key="frameIndex"
         type="button"
         :aria-current="current === frameIndex"
-        :title="frame.label + ' · 第 ' + (i + 1) + ' 张'"
+        :title="frame.label + ' · ' + t(`第 ${i + 1} 张`, `Image ${i + 1}`)"
         @click="select(frameIndex)"
       >
         <img v-if="frameIndex === current && ready" :src="src" :alt="String(i + 1)" draggable="false" />
@@ -347,55 +369,85 @@ onBeforeUnmount(() => {
         v-if="multiple"
         class="icon-btn"
         type="button"
-        title="缩略图"
+        :title="t('缩略图', 'Thumbnails')"
         :aria-pressed="showStrip"
         @click="showStrip = !showStrip"
       >
         <Icon name="imageMultiple" :size="18" />
       </button>
-      <button class="icon-btn" type="button" title="缩小 (-)" :disabled="!ready" @click="zoom(0.8)">
+      <button
+        class="icon-btn"
+        type="button"
+        :title="t('缩小 (-)', 'Zoom out (-)')"
+        :disabled="!ready"
+        @click="zoom(0.8)"
+      >
         <Icon name="zoomOut" :size="18" />
       </button>
-      <button class="lb-zoom-btn num" type="button" title="自动适应 (0)" @click="fit('auto')">
+      <button class="lb-zoom-btn num" type="button" :title="t('自动适应 (0)', 'Auto fit (0)')" @click="fit('auto')">
         {{ ready ? Math.max(1, Math.round(scale * 100)) + '%' : '—' }}
       </button>
-      <button class="icon-btn" type="button" title="放大 (+)" :disabled="!ready" @click="zoom(1.25)">
+      <button
+        class="icon-btn"
+        type="button"
+        :title="t('放大 (+)', 'Zoom in (+)')"
+        :disabled="!ready"
+        @click="zoom(1.25)"
+      >
         <Icon name="zoomIn" :size="18" />
       </button>
       <span class="sep" />
-      <button type="button" class="scope" :aria-pressed="mode === 'fit'" @click="fit('fit')">整图</button>
+      <button type="button" class="scope" :aria-pressed="mode === 'fit'" @click="fit('fit')">
+        {{ t('整图', 'Fit') }}
+      </button>
       <button
         type="button"
         class="scope"
-        title="适应宽度，长图滚轮上下阅读，Ctrl + 滚轮缩放"
+        :title="
+          t(
+            '适应宽度，长图滚轮上下阅读，Ctrl + 滚轮缩放',
+            'Fit width. Scroll to read tall images. Ctrl + scroll to zoom.'
+          )
+        "
         :aria-pressed="mode === 'width'"
         @click="fit('width')"
       >
-        适宽
+        {{ t('适宽', 'Fit width') }}
       </button>
       <button
         type="button"
         class="scope"
-        title="原始尺寸 (双击图片)"
+        :title="t('原始尺寸 (双击图片)', 'Actual size (double-click image)')"
         :aria-pressed="mode === 'original'"
         @click="zoom(1, undefined, 'original')"
       >
-        原大
+        {{ t('原大', '1:1') }}
       </button>
       <span class="sep" />
-      <button class="icon-btn" type="button" title="旋转 (R)" @click="rotate">
+      <button class="icon-btn" type="button" :title="t('旋转 (R)', 'Rotate (R)')" @click="rotate">
         <Icon name="rotateRight" :size="18" />
       </button>
-      <button class="icon-btn" type="button" title="复制图片" :disabled="copying" @click="copyImg">
+      <button class="icon-btn" type="button" :title="t('复制图片', 'Copy image')" :disabled="copying" @click="copyImg">
         <Icon name="copy" :size="18" />
       </button>
-      <button class="icon-btn" type="button" title="保存图片…" :disabled="saving" @click="saveImage(src)">
+      <button
+        class="icon-btn"
+        type="button"
+        :title="t('保存图片…', 'Save image…')"
+        :disabled="saving"
+        @click="saveImage(src)"
+      >
         <Icon name="download" :size="18" />
       </button>
-      <button class="icon-btn" type="button" title="复制图片链接" @click="copyLink">
+      <button class="icon-btn" type="button" :title="t('复制图片链接', 'Copy image link')" @click="copyLink">
         <Icon name="link" :size="18" />
       </button>
-      <button class="icon-btn" type="button" title="在浏览器打开原图" @click="openExternal(src)">
+      <button
+        class="icon-btn"
+        type="button"
+        :title="t('在浏览器打开原图', 'Open original in browser')"
+        @click="openExternal(src)"
+      >
         <Icon name="popOut" :size="18" />
       </button>
     </footer>

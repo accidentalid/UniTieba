@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 帖子 / 楼中楼的正文：按内容碎片渲染。只合并相邻的同类内容，保留图文与视频的原始顺序。 */
 import { computed, reactive, type PropType } from 'vue'
 import type { ContentFragment } from '../../bindings'
@@ -128,7 +129,7 @@ function openLink(item: Link, event: MouseEvent): void {
             ><FindText :text="item.text || item.url" :query="highlight"
           /></a>
           <span v-else-if="item.type === 'voice'" class="rich-voice"
-            >[语音{{ item.duration ? ` ${Math.ceil(item.duration)}″` : '' }}]</span
+            >[{{ t('语音', 'Voice message') }}{{ item.duration ? ` ${Math.ceil(item.duration)}″` : '' }}]</span
           >
           <!-- tiebaPlus 是广告，不渲染 -->
         </template>

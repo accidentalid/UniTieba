@@ -8,6 +8,7 @@
  * mock 后端抛的是真正的 Error，所以在浏览器里测不出这一点，只有在应用内才会出现。
  * 调用方一律经 toErrorPayload 归一化，之后面对的永远是形状正确的 ErrorPayload。
  */
+import { t } from './i18n.ts'
 import type { ErrorPayload } from '../bindings'
 
 /** 命令调用的原始结果。error 的真实形态不受类型约束，所以按 unknown 处理。 */
@@ -50,5 +51,9 @@ export function toErrorPayload(error: unknown): ErrorPayload {
   const payload = asErrorPayload(error)
   if (payload) return payload
   const message = describeError(error).trim()
-  return { kind: 'framework', code: null, message: message === '' ? '未知的运行时错误' : message }
+  return {
+    kind: 'framework',
+    code: null,
+    message: message === '' ? t('未知的运行时错误', 'Unknown runtime error') : message
+  }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../lib/i18n.ts'
 /* 吧信息弹窗：头像、简介、关注数 / 帖子数、分类，以及进吧 / 签到 / 关注。 */
 import { onMounted, ref, shallowRef } from 'vue'
 import Icon from '../../ui/Icon.vue'
@@ -35,7 +36,7 @@ async function sign() {
   if (!needAccount() || !detail.value) return
   try {
     await signOne(detail.value.fid, detail.value.fname)
-    toast(`${detail.value.fname} 签到成功`, { icon: 'signIn' })
+    toast(t(`${detail.value.fname} 签到成功`, `Checked in to ${detail.value.fname}`), { icon: 'signIn' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -47,7 +48,12 @@ async function toggleFollow() {
   const on = !isFollowed(forum.id)
   try {
     await setFollowed(forum, on)
-    toast(on ? `已关注 ${forum.name}` : `已取消关注 ${forum.name}`, { icon: on ? 'checkCircle' : 'info' })
+    toast(
+      on
+        ? t(`已关注 ${forum.name}`, `Following ${forum.name}`)
+        : t(`已取消关注 ${forum.name}`, `Unfollowed ${forum.name}`),
+      { icon: on ? 'checkCircle' : 'info' }
+    )
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -66,22 +72,26 @@ function go() {
       <img :src="detail.avatar" alt="" style="width: 64px; height: 64px; border-radius: 16px" draggable="false" />
       <div class="grow">
         <b style="font-size: var(--fs-xl)">{{ detail.fname }}</b>
-        <p class="muted" style="margin-top: 4px">{{ detail.slogan || detail.category || '还没有简介' }}</p>
+        <p class="muted" style="margin-top: 4px">
+          {{ detail.slogan || detail.category || t('还没有简介', 'No description yet') }}
+        </p>
       </div>
     </div>
     <div class="bi-stats">
       <div>
-        <b class="num">{{ formatCount(detail.memberNum) }}</b><span>关注</span>
+        <b class="num">{{ formatCount(detail.memberNum) }}</b><span>{{ t('关注', 'Followers') }}</span>
       </div>
       <div>
-        <b class="num">{{ formatCount(detail.postNum) }}</b><span>帖子</span>
+        <b class="num">{{ formatCount(detail.postNum) }}</b><span>{{ t('帖子', 'Posts') }}</span>
       </div>
       <div>
-        <b class="num">{{ levelOf(detail.fid) ? `Lv${levelOf(detail.fid)}` : '—' }}</b><span>我的等级</span>
+        <b class="num">{{ levelOf(detail.fid) ? `Lv${levelOf(detail.fid)}` : '—' }}</b><span>{{
+          t('我的等级', 'My level')
+        }}</span>
       </div>
     </div>
     <div class="row">
-      <span>所属分类</span><b>{{ detail.category || '—' }}</b>
+      <span>{{ t('所属分类', 'Category') }}</span><b>{{ detail.category || '—' }}</b>
     </div>
   </div>
   <div v-else-if="error" class="modal-body">
@@ -91,10 +101,12 @@ function go() {
     </div>
   </div>
   <div v-else class="modal-body">
-    <div class="empty" style="padding: 40px"><span class="spinner"></span>加载中…</div>
+    <div class="empty" style="padding: 40px"><span class="spinner"></span>{{ t('加载中…', 'Loading…') }}</div>
   </div>
   <footer v-if="detail" class="modal-foot">
-    <button class="btn" type="button" @click="go"><Icon name="navForums" :size="16" />进入贴吧</button>
+    <button class="btn" type="button" @click="go">
+      <Icon name="navForums" :size="16" />{{ t('进入贴吧', 'Open forum') }}
+    </button>
     <button
       class="btn"
       :class="{ 'btn-success': isSigned(detail.fid) }"
@@ -103,18 +115,21 @@ function go() {
       @click="sign"
     >
       <Icon :name="isSigned(detail.fid) ? 'checkCircle' : 'signIn'" :size="16" />{{
-        isSigned(detail.fid) ? '今日已签到' : '签到'
+        isSigned(detail.fid) ? t('今日已签到', 'Checked in today') : t('签到', 'Check in')
       }}
     </button>
     <button class="btn" :class="{ 'btn-primary': !isFollowed(detail.fid) }" type="button" @click="toggleFollow">
       <Icon :name="isFollowed(detail.fid) ? 'check' : 'plus'" :size="16" />{{
-        isFollowed(detail.fid) ? '已关注' : '关注'
+        isFollowed(detail.fid) ? t('已关注', 'Following') : t('关注', 'Follow')
       }}
     </button>
   </footer>
 </template>
 
 <style scoped>
+.modal-foot {
+  flex-wrap: wrap;
+}
 .bi-head {
   display: flex;
   gap: 14px;

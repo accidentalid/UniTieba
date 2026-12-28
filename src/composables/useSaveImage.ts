@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { t } from '../lib/i18n.ts'
 import { commands } from '../bindings.ts'
 import { call, errorMessage } from '../lib/api.ts'
 import { toast } from '../stores/ui.ts'
@@ -9,7 +10,7 @@ async function saveImage(src: string) {
   if (!src || saving.value) return
   saving.value = true
   try {
-    if (await call(commands.saveImage(src))) toast('图片已保存', { icon: 'download' })
+    if (await call(commands.saveImage(src))) toast(t('图片已保存', 'Image saved'), { icon: 'download' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   } finally {

@@ -1,5 +1,6 @@
 /* 发帖（回复 / 发新帖）的公共流程：首次提交不带验证码；服务端要求验证时，
  * 旧式字符验证码交给用户输入后带答案重发，滑块等应用内做不了的验证直接报错。 */
+import { t } from '../lib/i18n.ts'
 import { ref, shallowRef } from 'vue'
 import type { CaptchaAnswer, CaptchaChallenge, PostOutcome } from '../bindings'
 
@@ -28,12 +29,30 @@ export function usePost() {
         }
       }
       if (outcome.verification === 'accountAccess') {
-        throw new Error(outcome.message || '账号触发安全验证，请先在官方客户端按提示完成验证后再试')
+        throw new Error(
+          outcome.message ||
+            t(
+              '账号触发安全验证，请先在官方客户端按提示完成验证后再试',
+              'Complete the security check in the official Tieba app, then try again.'
+            )
+        )
       }
       if (outcome.verification === 'security') {
-        throw new Error(outcome.message || '需要绑定手机号或完成人脸安全校验后才可继续操作')
+        throw new Error(
+          outcome.message ||
+            t(
+              '需要绑定手机号或完成人脸安全校验后才可继续操作',
+              'Link a phone number or complete facial verification to continue.'
+            )
+        )
       }
-      throw new Error(outcome.message || '账号需要完成安全验证，请先在官方客户端按提示处理')
+      throw new Error(
+        outcome.message ||
+          t(
+            '账号需要完成安全验证，请先在官方客户端按提示处理',
+            'Verify your account in the official Tieba app to continue.'
+          )
+      )
     } finally {
       sending.value = false
     }
@@ -47,7 +66,7 @@ export function usePost() {
   /** 用户填完验证码后重发。仍返回 null 表示验证码不对、服务端换了一张新图。 */
   async function answer(code: string): Promise<Posted | null> {
     const current = challenge.value
-    if (!pending || !current) throw new Error('没有待验证的提交')
+    if (!pending || !current) throw new Error(t('没有待验证的提交', 'No submission is awaiting verification.'))
     const outcome = await submit(pending, {
       vcode: code,
       vcodeMd5: current.vcodeMd5,

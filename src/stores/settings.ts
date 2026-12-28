@@ -1,6 +1,7 @@
 /* ==========================================================================
    Settings store — persisted to localStorage, mirrored onto <html> data-attrs
    ========================================================================== */
+import { t } from '../lib/i18n.ts'
 import { reactive, watch, computed, ref } from 'vue'
 import { ui } from './ui'
 
@@ -30,7 +31,7 @@ export interface AccentPreset {
 
 const DEFAULT_ACCENT: AccentPreset = {
   id: 'tieba',
-  name: '贴吧蓝',
+  name: t('贴吧蓝', 'Tieba blue'),
   rgb: '70, 108, 236',
   darkRgb: '126, 156, 250',
   hex: '#466cec'
@@ -38,11 +39,11 @@ const DEFAULT_ACCENT: AccentPreset = {
 
 export const ACCENT_PRESETS: readonly AccentPreset[] = [
   DEFAULT_ACCENT,
-  { id: 'oolong', name: '乌龙青', rgb: '13, 148, 136', darkRgb: '80, 210, 196', hex: '#0d9488' },
-  { id: 'amber', name: '琥珀', rgb: '190, 108, 10', darkRgb: '240, 164, 62', hex: '#be6c0a' },
-  { id: 'violet', name: '鸢尾紫', rgb: '122, 70, 220', darkRgb: '182, 142, 248', hex: '#7a46dc' },
-  { id: 'rose', name: '绯红', rgb: '216, 56, 84', darkRgb: '248, 122, 144', hex: '#d83854' },
-  { id: 'ink', name: '墨岩', rgb: '55, 58, 66', darkRgb: '214, 216, 224', hex: '#373a42' }
+  { id: 'oolong', name: t('乌龙青', 'Oolong teal'), rgb: '13, 148, 136', darkRgb: '80, 210, 196', hex: '#0d9488' },
+  { id: 'amber', name: t('琥珀', 'Amber'), rgb: '190, 108, 10', darkRgb: '240, 164, 62', hex: '#be6c0a' },
+  { id: 'violet', name: t('鸢尾紫', 'Iris'), rgb: '122, 70, 220', darkRgb: '182, 142, 248', hex: '#7a46dc' },
+  { id: 'rose', name: t('绯红', 'Crimson'), rgb: '216, 56, 84', darkRgb: '248, 122, 144', hex: '#d83854' },
+  { id: 'ink', name: t('墨岩', 'Slate'), rgb: '55, 58, 66', darkRgb: '214, 216, 224', hex: '#373a42' }
 ] as const
 
 export interface Settings {

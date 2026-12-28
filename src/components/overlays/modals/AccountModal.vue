@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../lib/i18n.ts'
 /* 账号弹窗：当前账号、切换账号、退出登录。 */
 import { computed, ref } from 'vue'
 import Icon from '../../ui/Icon.vue'
@@ -23,10 +24,18 @@ async function performLogout(): Promise<void> {
   try {
     const cleared = await logout()
     closeModal()
-    toast(cleared ? '已退出登录' : '已退出登录（本机保存的凭据没能清除，重启后可能仍是登录态）', {
-      icon: 'info',
-      duration: cleared ? 2400 : 5000
-    })
+    toast(
+      cleared
+        ? t('已退出登录', 'Logged out')
+        : t(
+            '已退出登录（本机保存的凭据没能清除，重启后可能仍是登录态）',
+            'Logged out, but saved credentials could not be cleared. You may be logged back in after restarting.'
+          ),
+      {
+        icon: 'info',
+        duration: cleared ? 2400 : 5000
+      }
+    )
   } catch (err) {
     toast(errorMessage(err), { icon: 'info', duration: 4000 })
   } finally {
@@ -46,28 +55,32 @@ const { confirming, run: doLogout } = useConfirm(performLogout)
         <b style="font-size: var(--fs-lg)">{{ user.name }}</b>
         <div class="muted">UID {{ user.uid }}</div>
       </div>
-      <span class="badge badge-op">当前账号</span>
+      <span class="badge badge-op">{{ t('当前账号', 'Current account') }}</span>
     </div>
     <div v-else class="acct-current">
       <span class="acct-guest"><Icon name="user" :size="24" /></span>
       <div class="grow">
-        <b style="font-size: var(--fs-lg)">还没有登录</b>
-        <div class="muted">登录后可以回复、点赞、收藏和签到</div>
+        <b style="font-size: var(--fs-lg)">{{ t('还没有登录', 'Logged out') }}</b>
+        <div class="muted">
+          {{ t('登录后可以回复、点赞、收藏和签到', 'Log in to reply, like, save favorites and check in.') }}
+        </div>
       </div>
     </div>
 
-    <div class="pop-section" style="padding-left: 0; margin-top: 14px">隐私</div>
+    <div class="pop-section" style="padding-left: 0; margin-top: 14px">{{ t('隐私', 'Privacy') }}</div>
     <div class="row">
       <div class="grow">
-        <b>无痕模式</b>
-        <div class="muted">不记录浏览的帖子、吧和搜索词</div>
+        <b>{{ t('无痕模式', 'Private browsing') }}</b>
+        <div class="muted">
+          {{ t('不记录浏览的帖子、吧和搜索词', 'Keep visited threads, forums and searches out of your history.') }}
+        </div>
       </div>
       <ToggleSwitch v-model="settings.incognito" />
     </div>
 
     <div class="acct-actions">
       <button class="btn btn-sm" type="button" @click="switchAccount">
-        <Icon name="user" :size="15" />{{ user ? '登录其他账号' : '登录' }}
+        <Icon name="user" :size="15" />{{ user ? t('登录其他账号', 'Switch account') : t('登录', 'Log in') }}
       </button>
       <button
         v-if="user"
@@ -78,7 +91,7 @@ const { confirming, run: doLogout } = useConfirm(performLogout)
         @click="doLogout"
       >
         <span v-if="busy" class="btn-spinner" /><Icon v-else name="exit" :size="15" />{{
-          confirming ? '确认退出？会清除本机保存的登录' : '退出登录'
+          confirming ? t('确认退出？会清除本机保存的登录', 'Log out and clear saved login?') : t('退出登录', 'Log out')
         }}
       </button>
     </div>
@@ -117,6 +130,7 @@ const { confirming, run: doLogout } = useConfirm(performLogout)
 }
 .acct-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px;
   margin-top: 14px;

@@ -16,6 +16,7 @@ import {
   watch,
   type PropType
 } from 'vue'
+import { t } from '../lib/i18n.ts'
 import { galleryKey, collectImages } from '../lib/gallery.ts'
 import Icon from '../components/ui/Icon.vue'
 import IconButton from '../components/ui/IconButton.vue'
@@ -133,7 +134,8 @@ async function resolveArrival(): Promise<Arrival | null> {
   if (postId) return { postId, commentId }
   if (!commentId) return null
   const context = await call(commands.getComments(tid.value, commentId, 1, true, 'asc'))
-  if (!context.floor.id) throw new Error('未找到这条回复所在的楼层')
+  if (!context.floor.id)
+    throw new Error(t('未找到这条回复所在的楼层', 'Could not find the parent post for this reply.'))
   return { postId: context.floor.id, commentId, context }
 }
 
@@ -247,7 +249,9 @@ async function reset(position = false, fromFirst = false): Promise<void> {
       if (version !== resetVersion) return
       hit = null
       locationError.value =
-        err instanceof ApiError && err.code === 29 ? '这条回复所在的楼层已不存在' : `无法定位回复：${errorMessage(err)}`
+        err instanceof ApiError && err.code === 29
+          ? t('这条回复所在的楼层已不存在', 'The parent post for this reply no longer exists.')
+          : t('无法定位回复：', 'Could not locate reply: ') + errorMessage(err)
     }
   } else if (!fromFirst && reverse.value && props.route.page === undefined && !props.route.floor) {
     try {
@@ -312,7 +316,10 @@ function jumpToTarget(): void {
     // （不套叙事线过滤：要找的那条回复不一定在对话链里）
     if (hit.commentId !== undefined) {
       if (ui.modal) {
-        locationError.value = '已定位到所在楼层，可重新定位以查看目标回复'
+        locationError.value = t(
+          '已定位到所在楼层，可重新定位以查看目标回复',
+          'Found the parent post. Try locating the reply again to view it.'
+        )
         return
       }
       const post = posts.value.find((item) => item.id === hit.postId)
@@ -321,7 +328,7 @@ function jumpToTarget(): void {
     }
     return
   }
-  if (hit) locationError.value = '当前页面未找到目标楼层'
+  if (hit) locationError.value = t('当前页面未找到目标楼层', 'Could not find the requested post on this page.')
   const floor = props.route.floor
   if (floor) {
     // 楼层号不连续（有被删的楼）：落到不小于目标的第一层
@@ -646,7 +653,9 @@ async function toggleFavorite(): Promise<void> {
   try {
     if (on) await call(commands.storeThread(meta.value.id, meta.value.firstPostId))
     else await call(commands.unstoreThread(meta.value.id, forum.value.id))
-    toast(on ? '已收藏' : '已取消收藏', { icon: on ? 'favoriteFilled' : 'info' })
+    toast(on ? t('已收藏', 'Saved to favorites') : t('已取消收藏', 'Removed from favorites'), {
+      icon: on ? 'favoriteFilled' : 'info'
+    })
   } catch (err) {
     favorited.value = !on
     toast(errorMessage(err), { icon: 'info' })
@@ -672,11 +681,13 @@ async function copyContent() {
         ? main.text.slice(0, -main.sign.length - 1).trim()
         : main?.text.trim()
     if (!text) {
-      toast('主帖没有可复制的文字', { icon: 'info' })
+      toast(t('主帖没有可复制的文字', 'The original post has no text to copy.'), { icon: 'info' })
       return
     }
     const ok = await copyText(text)
-    toast(ok ? '已复制主帖内容' : '复制失败', { icon: ok ? 'copy' : 'info' })
+    toast(ok ? t('已复制主帖内容', 'Original post copied') : t('复制失败', 'Could not copy'), {
+      icon: ok ? 'copy' : 'info'
+    })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   } finally {
@@ -703,7 +714,9 @@ function replyMenu(event: MouseEvent, post: Post) {
 }
 
 async function share(): Promise<void> {
-  toast((await copyText(threadUrl(tid.value))) ? '链接已复制' : '复制失败', { icon: 'copy' })
+  toast((await copyText(threadUrl(tid.value))) ? t('链接已复制', 'Link copied') : t('复制失败', 'Could not copy'), {
+    icon: 'copy'
+  })
 }
 
 function openSubs(post: Post, options: SubReplyOptions, context?: CommentPage): void {
@@ -748,9 +761,14 @@ async function onSent(postId: number): Promise<void> {
 </script>
 
 <template>
-  <div ref="root" class="page thread reading-paper" :style="{ '--frgb': 'var(--accent-rgb)' }">
+  <div
+    ref="root"
+    class="page thread reading-paper"
+    :data-reading-post="currentKey"
+    :style="{ '--frgb': 'var(--accent-rgb)' }"
+  >
     <div v-if="canReturnToList" class="th-back-slot">
-      <IconButton icon="back" title="返回列表 (Alt+←)" :size="20" @click="back(pane)" />
+      <IconButton icon="back" :title="t('返回列表 (Alt+←)', 'Back to list (Alt+←)')" :size="20" @click="back(pane)" />
     </div>
     <template v-if="meta && forum">
       <div v-if="finding" class="find-wrap">
@@ -759,18 +777,18 @@ async function onSent(postId: number): Promise<void> {
           <input
             ref="findInput"
             v-model="findText"
-            aria-label="帖内搜索"
-            placeholder="查找已加载楼层"
+            :aria-label="t('帖内搜索', 'Find in thread')"
+            :placeholder="t('查找已加载楼层', 'Find in loaded posts')"
             maxlength="100"
             spellcheck="false"
           />
           <span v-if="searchWord" class="num" aria-live="polite">{{
-            hits.length ? selected + 1 + ' / ' + hits.length : '无匹配'
+            hits.length ? selected + 1 + ' / ' + hits.length : t('无匹配', 'No matches')
           }}</span>
           <button
             class="icon-btn icon-btn-sm"
             type="button"
-            title="上一个 (Shift + Enter)"
+            :title="t('上一个 (Shift + Enter)', 'Previous (Shift + Enter)')"
             :disabled="!hits.length"
             @click="selectHit(selected - 1)"
           >
@@ -779,13 +797,18 @@ async function onSent(postId: number): Promise<void> {
           <button
             class="icon-btn icon-btn-sm"
             type="button"
-            title="下一个 (Enter)"
+            :title="t('下一个 (Enter)', 'Next (Enter)')"
             :disabled="!hits.length"
             @click="selectHit(selected + 1)"
           >
             <Icon name="chevronDown" :size="16" />
           </button>
-          <button class="icon-btn icon-btn-sm" type="button" title="关闭帖内搜索 (Esc)" @click="closeFind">
+          <button
+            class="icon-btn icon-btn-sm"
+            type="button"
+            :title="t('关闭帖内搜索 (Esc)', 'Close find bar (Esc)')"
+            @click="closeFind"
+          >
             <Icon name="close" :size="16" />
           </button>
         </div>
@@ -807,8 +830,12 @@ async function onSent(postId: number): Promise<void> {
         <div class="page-col">
           <div v-if="locationError" class="th-prev">
             <span>{{ locationError }}</span>
-            <button class="btn btn-ghost btn-sm" type="button" @click="reset(true)">重新定位</button>
-            <button class="btn btn-ghost btn-sm" type="button" @click="fromStart">从头看</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click="reset(true)">
+              {{ t('重新定位', 'Locate again') }}
+            </button>
+            <button class="btn btn-ghost btn-sm" type="button" @click="fromStart">
+              {{ t('从头看', 'Read from start') }}
+            </button>
           </div>
           <ForumBadge
             v-if="forumBadge"
@@ -819,9 +846,11 @@ async function onSent(postId: number): Promise<void> {
             @click="navigate({ view: 'bar', forumId: forum.id })"
           />
           <h1 class="th-title selectable">
-            <span v-if="meta.isTop" class="badge badge-hot">顶</span>
-            <span v-if="meta.isGood" class="badge badge-good">精</span
-            ><FindText :text="meta.title" :query="searchWord" />
+            <span v-if="meta.isTop" class="badge badge-hot">{{ t('顶', 'Pinned') }}</span>
+            <span v-if="meta.isGood" class="badge badge-good">{{ t('精', 'Featured') }}</span><FindText
+              :text="meta.title"
+              :query="searchWord"
+            />
           </h1>
           <div class="th-meta">
             <Avatar :src="avatarUrl(meta.author.portrait)" :name="authorName" :size="40" :radius="20" />
@@ -830,26 +859,39 @@ async function onSent(postId: number): Promise<void> {
                 {{ authorName }} <LevelBadge :level="meta.author.level" :show-title="false" />
               </div>
               <div class="th-sub">
-                {{ headerSub }} · <span class="num">{{ formatCount(meta.viewNum) }}</span> 浏览 ·
-                <span class="num">{{ formatCount(meta.replyNum) }}</span> 回复
+                {{ headerSub }} · <span class="num">{{ formatCount(meta.viewNum) }}</span>
+                {{ t('浏览', meta.viewNum === 1 ? 'view' : 'views') }} ·
+                <span class="num">{{ formatCount(meta.replyNum) }}</span>
+                {{ t('回复', meta.replyNum === 1 ? 'reply' : 'replies') }}
               </div>
             </div>
             <button
               class="icon-btn"
               :class="{ 'is-active': favorited }"
               type="button"
-              :title="favorited ? '取消收藏' : '收藏'"
+              :title="favorited ? t('取消收藏', 'Remove from favorites') : t('收藏', 'Add to favorites')"
               @click="toggleFavorite"
             >
               <Icon :name="favorited ? 'favoriteFilled' : 'favorite'" :size="18" />
             </button>
-            <button class="icon-btn" type="button" title="复制内容" :disabled="copyingContent" @click="copyContent">
+            <button
+              class="icon-btn"
+              type="button"
+              :title="t('复制内容', 'Copy post text')"
+              :disabled="copyingContent"
+              @click="copyContent"
+            >
               <Icon name="copy" :size="18" />
             </button>
-            <button class="icon-btn" type="button" title="复制帖子链接" @click="share">
+            <button class="icon-btn" type="button" :title="t('复制帖子链接', 'Copy thread link')" @click="share">
               <Icon name="link" :size="18" />
             </button>
-            <button class="icon-btn" type="button" title="更多" @click="openCtx('thread', $event, { id: tid })">
+            <button
+              class="icon-btn"
+              type="button"
+              :title="t('更多', 'More')"
+              @click="openCtx('thread', $event, { id: tid })"
+            >
               <Icon name="more" :size="18" />
             </button>
           </div>
@@ -872,47 +914,53 @@ async function onSent(postId: number): Promise<void> {
 
           <div class="sticky-bar th-tools" :class="{ 'has-op': !!opPost }">
             <button class="chip th-chip" :class="{ 'is-on': opOnly }" type="button" @click="opOnly = !opOnly">
-              <Icon name="user" :size="14" />只看楼主
+              <Icon name="user" :size="14" />{{ t('只看楼主', 'OP only') }}
             </button>
             <button class="chip th-chip" :class="{ 'is-on': reverse }" type="button" @click="reverse = !reverse">
-              <Icon :name="reverse ? 'sortUp' : 'sortDown'" :size="14" />{{ reverse ? '倒序' : '正序' }}
+              <Icon :name="reverse ? 'sortUp' : 'sortDown'" :size="14" />{{
+                reverse ? t('倒序', 'Newest first') : t('正序', 'Oldest first')
+              }}
             </button>
             <button class="chip th-chip" :class="{ 'is-on': noImg }" type="button" @click="noImg = !noImg">
-              <Icon name="imageOff" :size="14" />无图
+              <Icon name="imageOff" :size="14" />{{ t('无图', 'Hide images') }}
             </button>
             <button
               class="chip th-chip"
               :class="{ 'is-on': narrative }"
               type="button"
-              title="高亮楼中楼里的对话叙事线"
+              :title="t('高亮楼中楼里的对话叙事线', 'Highlight conversations in nested replies')"
               @click="narrative = !narrative"
             >
-              <Icon name="spark" :size="14" />叙事线
+              <Icon name="spark" :size="14" />{{ t('叙事线', 'Conversation') }}
             </button>
             <button
               class="chip th-chip"
               :class="{ 'is-on': finding }"
               type="button"
-              title="帖内搜索 (Ctrl + F)"
+              :title="t('帖内搜索 (Ctrl + F)', 'Find in thread (Ctrl + F)')"
               @click="showFind"
             >
-              <Icon name="search" :size="15" /><span>帖内搜索</span>
+              <Icon name="search" :size="15" /><span>{{ t('帖内搜索', 'Find in thread') }}</span>
             </button>
             <span class="spacer" />
-            <span class="th-progress num">#{{ currentFloor || 1 }} 楼</span>
+            <span class="th-progress num">#{{ currentFloor || 1 }}{{ t(' 楼', '') }}</span>
           </div>
 
           <div v-if="showAbove" class="th-prev">
             <button class="btn btn-ghost btn-sm" type="button" :disabled="loadingAbove" @click="loadAbove">
               <span v-if="loadingAbove" class="spinner"></span>
               <Icon v-else :name="reverse ? 'sortDown' : 'sortUp'" :size="14" />{{
-                loadingAbove ? '加载中…' : reverse ? '查看后面的楼层' : '查看前面的楼层'
+                loadingAbove
+                  ? t('加载中…', 'Loading…')
+                  : reverse
+                    ? t('查看后面的楼层', 'Show newer posts')
+                    : t('查看前面的楼层', 'Show older posts')
               }}
             </button>
           </div>
 
           <div v-if="opPost && replies.length" class="th-replies">
-            回复<span class="num">{{ formatCount(meta.replyNum) }}</span>
+            {{ t('回复', 'Replies') }}<span class="num">{{ formatCount(meta.replyNum) }}</span>
           </div>
 
           <FloorItem
@@ -932,21 +980,32 @@ async function onSent(postId: number): Promise<void> {
           />
 
           <div v-if="paused" class="th-prev">
-            <span>本页没有新楼层</span><button class="btn btn-sm" type="button" @click="retryEmpty">重试本页</button
-            ><button class="btn btn-sm" type="button" @click="loadMore">继续加载下一页</button>
+            <span>{{ t('本页没有新楼层', 'No new posts on this page') }}</span><button
+              class="btn btn-sm"
+              type="button"
+              @click="retryEmpty"
+            >
+              {{ t('重试本页', 'Retry this page') }}</button
+            ><button class="btn btn-sm" type="button" @click="loadMore">
+              {{ t('继续加载下一页', 'Load next page') }}
+            </button>
           </div>
           <LoadMore v-else-if="listShown" :state="state" @more="loadMore" @retry="loadMore">
             <template #error>{{ error }}</template>
           </LoadMore>
-          <div v-else-if="state === 'loading'" class="empty th-state"><span class="spinner"></span>加载中…</div>
+          <div v-else-if="state === 'loading'" class="empty th-state">
+            <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
+          </div>
           <div v-else-if="state === 'error'" class="empty th-state">
             <Icon name="info" :size="28" />
-            <b>加载失败</b>
+            <b>{{ t('加载失败', 'Could not load') }}</b>
             <span>{{ error }}</span>
-            <button class="btn" type="button" @click="loadMore">重试</button>
+            <button class="btn" type="button" @click="loadMore">{{ t('重试', 'Retry') }}</button>
           </div>
           <div v-else-if="loaded" class="empty th-state">
-            <span>{{ opPost ? '还没有回复，来抢沙发' : '这个帖子还没有回复' }}</span>
+            <span>{{
+              opPost ? t('还没有回复，来抢沙发', 'Be the first to reply.') : t('这个帖子还没有回复', 'No replies yet')
+            }}</span>
           </div>
 
           <div
@@ -968,9 +1027,11 @@ async function onSent(postId: number): Promise<void> {
           </div>
           <div v-else-if="!settings.labPosting" class="th-closed">
             <Icon name="beaker" :size="16" />
-            <span>发帖与回帖属于实验室功能，默认关闭</span>
+            <span>{{
+              t('发帖与回帖属于实验室功能，默认关闭', 'Posting and replies are experimental and disabled by default.')
+            }}</span>
             <button class="th-lab-btn" type="button" @click="navigate({ view: 'settings', section: 'lab' })">
-              前往实验室开启
+              {{ t('前往实验室开启', 'Enable in Labs') }}
             </button>
           </div>
         </div>
@@ -980,10 +1041,10 @@ async function onSent(postId: number): Promise<void> {
     <div v-else class="empty th-state">
       <span v-if="state === 'loading'" class="spinner"></span>
       <Icon v-else name="info" :size="28" />
-      <b v-if="state !== 'loading'">加载失败</b>
+      <b v-if="state !== 'loading'">{{ t('加载失败', 'Could not load') }}</b>
       <span v-if="error">{{ error }}</span>
-      <button v-if="state === 'error'" class="btn" type="button" @click="reset(true)">重试</button>
-      <span v-else-if="state === 'loading'">加载中…</span>
+      <button v-if="state === 'error'" class="btn" type="button" @click="reset(true)">{{ t('重试', 'Retry') }}</button>
+      <span v-else-if="state === 'loading'">{{ t('加载中…', 'Loading…') }}</span>
     </div>
   </div>
 </template>
@@ -1136,6 +1197,9 @@ async function onSent(postId: number): Promise<void> {
 }
 .th-prev {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
   justify-content: center;
   padding: 14px 0 4px;
 }
@@ -1263,10 +1327,6 @@ async function onSent(postId: number): Promise<void> {
     width: 26px;
   }
   .th-author {
-    flex-wrap: wrap;
-  }
-  .th-prev,
-  .th-closed {
     flex-wrap: wrap;
   }
 }

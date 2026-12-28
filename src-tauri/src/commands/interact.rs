@@ -290,8 +290,8 @@ pub async fn save_image(
             let mut dialog = app
                 .dialog()
                 .file()
-                .set_title("保存图片")
-                .add_filter("图片", &[ext])
+                .set_title(crate::locale::text("保存图片", "Save image"))
+                .add_filter(crate::locale::text("图片", "Images"), &[ext])
                 .set_file_name(format!(
                     "UniTieba-{}.{ext}",
                     chrono::Local::now().format("%Y%m%d-%H%M%S")

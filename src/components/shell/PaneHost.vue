@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 import { ref, computed, watch, onMounted, onBeforeUnmount, type Component } from 'vue'
 import Icon from '../ui/Icon.vue'
 import {
@@ -120,8 +121,8 @@ watch(
         />
         <div v-else class="empty-pane">
           <Icon name="tabsOverview" :size="36" style="color: var(--text-4)" />
-          <span>把标签页拖到这里，或者新建一个</span>
-          <button class="btn btn-sm" type="button" @click="newTab(pane)">新建标签页</button>
+          <span>{{ t('把标签页拖到这里，或者新建一个', 'Drag a tab here or open a new one') }}</span>
+          <button class="btn btn-sm" type="button" @click="newTab(pane)">{{ t('新建标签页', 'New tab') }}</button>
         </div>
       </KeepAlive>
     </div>

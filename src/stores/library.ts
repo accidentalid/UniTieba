@@ -1,6 +1,7 @@
 /* 本地资料库：最近逛的吧、标签页标题要用的吧名 / 帖子标题、关注与签到状态。
  *
  * 三类历史按本机账号隔离保存。名称和头像只在内存中缓存。 */
+import { t } from '../lib/i18n.ts'
 import { computed, reactive, ref, watch } from 'vue'
 import { call, errorMessage } from '../lib/api'
 import { commands, type MSignResult, type SignForumResult } from '../bindings'
@@ -94,7 +95,7 @@ export function forumOf(id: number): ForumRef | undefined {
 
 /** 吧名（标签页标题用）；没见过这个吧时给通用名。 */
 export function forumName(id: number): string {
-  return forumOf(id)?.name ?? '贴吧'
+  return forumOf(id)?.name ?? t('贴吧', 'Forum')
 }
 
 /** 记住帖子标题和所在吧（标签页用；打开时从列表卡片带过来，不用等详情回来）。 */
@@ -110,7 +111,7 @@ export function rememberThread(tid: number, title: string, forumId?: number): vo
 }
 
 export function threadTitle(tid: number): string {
-  return library.titles.get(tid) ?? '帖子'
+  return library.titles.get(tid) ?? t('帖子', 'Thread')
 }
 
 export function threadForumOf(tid: number): number | undefined {
@@ -139,7 +140,7 @@ export function userOf(id: number): UserRef | undefined {
 
 /** 用户名（标签页标题用）；没见过这个用户时给通用名。 */
 export function userName(id: number): string {
-  return library.users.get(id)?.name || '用户'
+  return library.users.get(id)?.name || t('用户', 'User')
 }
 
 /* ---------- 最近访问 ---------- */
@@ -470,10 +471,15 @@ export async function signAllWithToast(): Promise<void> {
   try {
     const result = await signAll(unsignedForums.value.map((forum) => forum.id))
     const done = result.results.filter((item) => item.signed).length
-    toast(done ? `已签到 ${done} 个吧` : (result.refusal ?? '没有签到成功的吧'), {
-      icon: done ? 'checkCircle' : 'info',
-      duration: 4000
-    })
+    toast(
+      done
+        ? t(`已签到 ${done} 个吧`, `Checked in to ${done} ${done === 1 ? 'forum' : 'forums'}`)
+        : (result.refusal ?? t('没有签到成功的吧', 'Could not check in to any forums')),
+      {
+        icon: done ? 'checkCircle' : 'info',
+        duration: 4000
+      }
+    )
   } catch (err) {
     toast(errorMessage(err), { icon: 'info', duration: 4000 })
   }

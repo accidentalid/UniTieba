@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 通知浮层：回复我的 / @我的 / 收到的赞。三类各自分页，切到哪类才拉哪类。
    接口不下发已读状态，所以没有未读标记。 */
 import { computed, onActivated, ref, watch } from 'vue'
@@ -70,7 +71,12 @@ function atRow(item: AtItem): Row {
 
 function agreeRow(item: AgreeItem): Row {
   // kind：1 主题帖里的楼层 / 2 楼中楼回复 / 3 主题帖（首楼）
-  const what = item.kind === 2 ? '赞了你的楼中楼回复' : item.kind === 3 ? '赞了你的帖子' : '赞了你的回复'
+  const what =
+    item.kind === 2
+      ? t('赞了你的楼中楼回复', 'Liked your nested reply')
+      : item.kind === 3
+        ? t('赞了你的帖子', 'Liked your thread')
+        : t('赞了你的回复', 'Liked your reply')
   return {
     key: `l${item.id}`,
     avatar: avatarUrl(item.user.portrait),
@@ -132,9 +138,9 @@ function restoreOffset() {
 onActivated(restoreOffset)
 watch(cat, restoreOffset, { flush: 'post' })
 const cats = [
-  { value: 'replies', label: '回复' },
-  { value: 'mentions', label: '@我' },
-  { value: 'likes', label: '赞' }
+  { value: 'replies', label: t('回复', 'Replies') },
+  { value: 'mentions', label: t('@我', 'Mentions') },
+  { value: 'likes', label: t('赞', 'Likes') }
 ]
 
 const active = computed(() => {
@@ -170,11 +176,11 @@ function open(row: Row, event: MouseEvent): void {
 </script>
 
 <template>
-  <div class="popover notif-pop" data-popover-root role="dialog" aria-label="消息">
+  <div class="popover notif-pop" data-popover-root role="dialog" :aria-label="t('消息', 'Notifications')">
     <div class="pop-head">
-      <span>消息</span>
+      <span>{{ t('消息', 'Notifications') }}</span>
       <button type="button" class="btn btn-xs btn-ghost" :disabled="active.loading" @click="lists[cat].reload()">
-        <Icon name="refresh" :size="14" />刷新
+        <Icon name="refresh" :size="14" />{{ t('刷新', 'Refresh') }}
       </button>
     </div>
     <div style="padding: 2px 6px 6px">
@@ -204,13 +210,17 @@ function open(row: Row, event: MouseEvent): void {
           <span class="notif-thread">{{ row.quote || row.threadTitle }}</span>
         </span>
       </button>
-      <div v-if="active.loading" class="empty" style="padding: 28px"><span class="spinner"></span>加载中…</div>
+      <div v-if="active.loading" class="empty" style="padding: 28px">
+        <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
+      </div>
       <div v-else-if="active.error" class="empty" style="padding: 28px">
         <Icon name="info" :size="28" />{{ active.error }}
-        <button class="btn btn-ghost btn-xs" type="button" @click="lists[cat].loadMore()">重试</button>
+        <button class="btn btn-ghost btn-xs" type="button" @click="lists[cat].loadMore()">
+          {{ t('重试', 'Retry') }}
+        </button>
       </div>
       <div v-else-if="!active.rows.length" class="empty" style="padding: 28px">
-        <Icon name="bellOff" :size="28" />暂无通知
+        <Icon name="bellOff" :size="28" />{{ t('暂无通知', 'No notifications yet') }}
       </div>
       <button
         v-else-if="active.hasMore"
@@ -218,7 +228,7 @@ function open(row: Row, event: MouseEvent): void {
         type="button"
         @click="lists[cat].loadMore()"
       >
-        加载更多
+        {{ t('加载更多', 'Load more') }}
       </button>
     </div>
   </div>

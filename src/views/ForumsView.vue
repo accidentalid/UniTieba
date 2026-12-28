@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /* 贴吧页：我关注的吧、最近访问、吧热榜。关注的吧和签到状态来自登录态；游客只能看热榜。 */
 import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
+import { t } from '../lib/i18n.ts'
 import Icon from '../components/ui/Icon.vue'
 import Avatar from '../components/ui/Avatar.vue'
 import BackToTop from '../components/ui/BackToTop.vue'
@@ -31,8 +32,8 @@ const props = defineProps({
 })
 
 const viewOpts = [
-  { value: 'grid', icon: 'grid', title: '网格' },
-  { value: 'list', icon: 'list', title: '列表' }
+  { value: 'grid', icon: 'grid', title: t('网格', 'Grid') },
+  { value: 'list', icon: 'list', title: t('列表', 'List') }
 ]
 
 const { confirming, run: runSignAll } = useConfirm(signAllWithToast)
@@ -79,13 +80,20 @@ watch(
       <div class="page-col">
         <div class="pv-head">
           <div>
-            <h1>贴吧</h1>
+            <h1>{{ t('贴吧', 'Forums') }}</h1>
             <p v-if="session.user" class="pv-sub">
-              已关注 {{ followed.length }} 个吧<template v-if="forumStatusReady && unsigned.length">
-                · 今日还有 {{ unsigned.length }} 个未签到</template
+              {{
+                t(
+                  `已关注 ${followed.length} 个吧`,
+                  `Following ${followed.length} ${followed.length === 1 ? 'forum' : 'forums'}`
+                )
+              }}<template v-if="forumStatusReady && unsigned.length">
+                · {{ t(`今日还有 ${unsigned.length} 个未签到`, `${unsigned.length} left to check in today`) }}</template
               >
             </p>
-            <p v-else class="pv-sub">关注的吧、签到和等级都要登录后才能看</p>
+            <p v-else class="pv-sub">
+              {{ t('关注的吧、签到和等级都要登录后才能看', 'Log in to see your forums, check-ins and levels.') }}
+            </p>
           </div>
           <div class="pv-tools">
             <button
@@ -93,10 +101,14 @@ watch(
               class="btn btn-sm"
               :class="{ 'is-confirm': confirming }"
               type="button"
-              :title="confirming ? undefined : '给全部关注的吧签到'"
+              :title="confirming ? undefined : t('给全部关注的吧签到', 'Check in to all followed forums')"
               @click="runSignAll"
             >
-              <Icon name="signIn" :size="15" />{{ confirming ? '确认给全部关注的吧签到？' : '一键签到' }}
+              <Icon name="signIn" :size="15" />{{
+                confirming
+                  ? t('确认给全部关注的吧签到？', 'Check in to all followed forums?')
+                  : t('一键签到', 'Check in to all')
+              }}
             </button>
             <SegmentedControl v-model="settings.forumsViewMode" :options="viewOpts" />
           </div>
@@ -104,11 +116,11 @@ watch(
 
         <template v-if="settings.showRecentForums && recentForums.length">
           <div class="sec-head">
-            <h2>最近访问</h2>
+            <h2>{{ t('最近访问', 'Recently visited') }}</h2>
             <button
               class="icon-btn icon-btn-sm"
               type="button"
-              :title="collapsed ? '展开' : '收起'"
+              :title="collapsed ? t('展开', 'Expand') : t('收起', 'Collapse')"
               @click="collapsed = !collapsed"
             >
               <Icon :name="collapsed ? 'chevronDown' : 'chevronUp'" :size="16" />
@@ -131,33 +143,37 @@ watch(
 
         <div class="sec-head">
           <h2>
-            我的贴吧 <span class="count-pill">{{ followed.length }}</span>
+            {{ t('我的贴吧', 'My forums') }} <span class="count-pill">{{ followed.length }}</span>
           </h2>
         </div>
         <div v-if="!session.user" class="empty fv-note">
           <Icon name="user" :size="28" />
-          <span>登录后显示关注的吧</span>
-          <button class="btn btn-primary btn-sm" type="button" @click="login">登录</button>
+          <span>{{ t('登录后显示关注的吧', 'Log in to see the forums you follow.') }}</span>
+          <button class="btn btn-primary btn-sm" type="button" @click="login">{{ t('登录', 'Log in') }}</button>
         </div>
-        <div v-else-if="library.followed === null" class="empty fv-note"><span class="spinner"></span>加载中…</div>
+        <div v-else-if="library.followed === null" class="empty fv-note">
+          <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
+        </div>
         <div v-else-if="!followed.length" class="empty fv-note">
           <Icon name="info" :size="28" />
-          <span>还没有关注任何吧</span>
+          <span>{{ t('还没有关注任何吧', 'You haven’t followed any forums yet.') }}</span>
         </div>
         <div v-else :class="settings.forumsViewMode === 'grid' ? 'fgrid' : 'flist'">
           <ForumCard v-for="f in followed" :key="f.id" :forum="f" />
         </div>
 
         <div class="sec-head">
-          <h2>吧热榜</h2>
+          <h2>{{ t('吧热榜', 'Top forums') }}</h2>
           <SegmentedControl v-model="bangTab" :options="[...FORUM_BANG_TABS]" />
         </div>
         <div v-if="hotError" class="empty fv-note">
           <Icon name="info" :size="24" />
           <span>{{ hotError }}</span>
-          <button class="btn btn-ghost btn-xs" type="button" @click="loadHot">重试</button>
+          <button class="btn btn-ghost btn-xs" type="button" @click="loadHot">{{ t('重试', 'Retry') }}</button>
         </div>
-        <div v-else-if="hotLoading && !hot.length" class="empty fv-note"><span class="spinner"></span>加载中…</div>
+        <div v-else-if="hotLoading && !hot.length" class="empty fv-note">
+          <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
+        </div>
         <div v-else :class="settings.forumsViewMode === 'grid' ? 'fgrid' : 'flist'">
           <ForumCard
             v-for="f in hot"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../lib/i18n.ts'
 import { provide } from 'vue'
 import { galleryKey, collectImages } from '../../../lib/gallery.ts'
 /* 楼中楼面板：某一层楼里的全部回复（分页拉取），可在里面回复这一层或某条回复。 */
@@ -119,7 +120,7 @@ function setComment(id: number, patch: Partial<Comment>): void {
 
 async function like(comment: Comment) {
   if (!session.user) {
-    toast('登录后才能点赞', { icon: 'info' })
+    toast(t('登录后才能点赞', 'Log in to like replies.'), { icon: 'info' })
     return
   }
   const on = !comment.hasAgree
@@ -232,7 +233,7 @@ async function onCaptcha(code: string) {
   try {
     const outcome = await answer(code)
     if (outcome) finish(outcome)
-    else toast('验证码不正确，请再试一次', { icon: 'info' })
+    else toast(t('验证码不正确，请再试一次', 'Incorrect verification code. Try again.'), { icon: 'info' })
   } catch (err) {
     cancel()
     toast(errorMessage(err), { icon: 'info', duration: 4000 })
@@ -243,15 +244,26 @@ async function onCaptcha(code: string) {
 <template>
   <div class="modal-body">
     <div class="sr-floor">
-      <span class="muted">#{{ floor }} · 楼中楼</span>
+      <span class="muted">#{{ floor }} · {{ t('楼中楼', 'Nested replies') }}</span>
       <div class="sr-quote">{{ excerpt }}</div>
     </div>
-    <div v-if="chain" class="sr-note"><Icon name="spark" :size="14" />已聚焦这条对话叙事线（高亮为互相回复的部分）</div>
-    <div v-if="inContext" class="sr-note">
-      目标回复及上下文
-      <button class="btn btn-ghost btn-xs" type="button" @click="showAll">查看本层全部回复</button>
+    <div v-if="chain" class="sr-note">
+      <Icon name="spark" :size="14" />{{
+        t(
+          '已聚焦这条对话叙事线（高亮为互相回复的部分）',
+          'Showing this conversation. Replies between participants are highlighted.'
+        )
+      }}
     </div>
-    <div v-else-if="highlightId && !hasTarget && state === 'end'" class="sr-note">本层返回的回复中未找到目标</div>
+    <div v-if="inContext" class="sr-note">
+      {{ t('目标回复及上下文', 'Reply in context') }}
+      <button class="btn btn-ghost btn-xs" type="button" @click="showAll">
+        {{ t('查看本层全部回复', 'Show all replies') }}
+      </button>
+    </div>
+    <div v-else-if="highlightId && !hasTarget && state === 'end'" class="sr-note">
+      {{ t('本层返回的回复中未找到目标', 'The requested reply was not found.') }}
+    </div>
 
     <div ref="listEl" class="sr-list">
       <div
@@ -269,12 +281,12 @@ async function onCaptcha(code: string) {
               class="sr-author"
               role="button"
               tabindex="0"
-              title="查看用户"
+              :title="t('查看用户', 'View profile')"
               @click="goUser(c)"
               >{{ name(c) }}</b
             >
             <LevelBadge :level="c.author.level" :show-title="false" />
-            <span v-if="c.isThreadAuthor" class="badge badge-op">楼主</span>
+            <span v-if="c.isThreadAuthor" class="badge badge-op">{{ t('楼主', 'OP') }}</span>
             <span class="muted">{{ formatTime(c.createTime) }}</span>
             <button
               v-if="settings.labPosting"
@@ -283,11 +295,11 @@ async function onCaptcha(code: string) {
               :disabled="sending || !!challenge"
               @click="reply(c)"
             >
-              回复
+              {{ t('回复', 'Reply') }}
             </button>
           </div>
           <div v-if="replyTo(c)" class="sr-to">
-            回复 <b>{{ replyTo(c) }}</b>
+            {{ t('回复', 'Replying to') }} <b>{{ replyTo(c) }}</b>
           </div>
           <RichContent class="sr-text" :contents="c.contents" :owner="c.id" />
           <button class="sr-like" :class="{ 'is-on': c.hasAgree }" type="button" @click="like(c)">
@@ -299,23 +311,31 @@ async function onCaptcha(code: string) {
       </div>
 
       <div v-if="paused" class="sr-state">
-        本页没有新回复 <button class="btn btn-sm" type="button" @click="retryEmpty">重试本页</button
-        ><button class="btn btn-sm" type="button" @click="loadMore">继续加载下一页</button>
+        {{ t('本页没有新回复', 'No new replies on this page') }}
+        <button class="btn btn-sm" type="button" @click="retryEmpty">{{ t('重试本页', 'Retry page') }}</button><button
+          class="btn btn-sm"
+          type="button"
+          @click="loadMore"
+        >
+          {{ t('继续加载下一页', 'Next page') }}
+        </button>
       </div>
       <LoadMore v-else-if="shown.length && !inContext" :state="state" @more="loadMore" @retry="loadMore">
         <template #error>{{ error }}</template>
       </LoadMore>
-      <div v-else-if="state === 'loading'" class="sr-state"><span class="spinner"></span>加载中…</div>
+      <div v-else-if="state === 'loading'" class="sr-state">
+        <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
+      </div>
       <div v-else-if="state === 'error'" class="sr-state">
         {{ error }}
-        <button class="btn btn-ghost btn-xs" type="button" @click="loadMore">重试</button>
+        <button class="btn btn-ghost btn-xs" type="button" @click="loadMore">{{ t('重试', 'Retry') }}</button>
       </div>
-      <div v-else-if="!shown.length" class="sr-state">还没有楼中楼回复</div>
+      <div v-else-if="!shown.length" class="sr-state">{{ t('还没有楼中楼回复', 'No replies yet') }}</div>
     </div>
 
     <div v-if="session.user && settings.labPosting" class="sr-composer">
       <div v-if="replyingTo" class="sr-to-tag">
-        回复 <b>{{ name(replyingTo) }}</b>
+        {{ t('回复', 'Replying to') }} <b>{{ name(replyingTo) }}</b>
         <button
           class="icon-btn icon-btn-sm"
           type="button"
@@ -330,29 +350,36 @@ async function onCaptcha(code: string) {
         <input
           ref="composerInput"
           v-model="text"
-          placeholder="写下你的回复…"
+          :placeholder="t('写下你的回复…', 'Write a reply…')"
           @keydown.ctrl.enter="confirmKey($event, submit)"
         />
         <button
           class="btn btn-primary btn-sm"
           type="button"
-          title="回复 (Ctrl+Enter)"
+          :title="t('回复 (Ctrl+Enter)', 'Reply (Ctrl+Enter)')"
           :disabled="!text.trim() || sending || !!challenge || !forumId"
           @click="submit"
         >
-          <Icon name="send" :size="14" />回复
+          <Icon name="send" :size="14" />{{ t('回复', 'Reply') }}
         </button>
       </div>
       <small class="muted"
-        >{{ settings.incognito ? '仅本次会话保留文字' : '文字草稿保存在本机' }} · Ctrl+Enter 发送</small
+        >{{
+          settings.incognito
+            ? t('仅本次会话保留文字', 'Draft kept for this session only')
+            : t('文字草稿保存在本机', 'Draft saved on this device')
+        }}
+        · {{ t('Ctrl+Enter 发送', 'Ctrl+Enter to send') }}</small
       >
       <CaptchaChallenge v-if="challenge" :challenge="challenge" @submit="onCaptcha" @cancel="cancel" />
     </div>
     <div v-else-if="session.user" class="sr-guest">
-      发帖与回帖属于实验室功能 ·
-      <button class="sr-lab-link" type="button" @click="openLabSettings">前往设置开启</button>
+      {{ t('发帖与回帖属于实验室功能 ·', 'Posting and replies are in Labs ·') }}
+      <button class="sr-lab-link" type="button" @click="openLabSettings">
+        {{ t('前往设置开启', 'Enable in Settings') }}
+      </button>
     </div>
-    <div v-else class="sr-guest">登录后才能回复</div>
+    <div v-else class="sr-guest">{{ t('登录后才能回复', 'Log in to reply.') }}</div>
   </div>
 </template>
 

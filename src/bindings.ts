@@ -218,6 +218,8 @@ export const commands = {
 	getAppAboutMeta: (options?: InvokeOptions) => typedError<AppAboutMeta, ErrorPayload>(__TAURI_INVOKE("get_app_about_meta", undefined, options)),
 	/**  按所选更新通道（正式版 / 预览版）向 GitHub Releases 检查更新。 */
 	checkAppUpdate: (channel: UpdateChannel, options?: InvokeOptions) => typedError<UpdateCheckResult, ErrorPayload>(__TAURI_INVOKE("check_app_update", { channel }, options)),
+	openMiniWindow: (options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("open_mini_window", undefined, options)),
+	miniHover: (inside: boolean, options?: InvokeOptions) => typedError<null, ErrorPayload>(__TAURI_INVOKE("mini_hover", { inside }, options)),
 };
 
 /* Types */
@@ -870,7 +872,7 @@ export type LoginOutcome = {
 	user: SelfInfo,
 	/**
 	 *  凭据是否已写进凭据存储。开发期用只读 BDUSS 文件（`UNITIEBA_BDUSS_FILE`）时恒为 false：
-	 *  会话已生效，但重启后读回的仍是文件里的那个账号；正式版走 Windows 凭据管理器。
+	 *  会话已生效，但重启后读回的仍是文件里的那个账号；正式版走系统凭据服务。
 	 */
 	persisted: boolean,
 };
@@ -1921,6 +1923,8 @@ export type MockCommandHandlers = {
     exportLogsBundle: () => string | Promise<string>,
     getAppAboutMeta: () => AppAboutMeta | Promise<AppAboutMeta>,
     checkAppUpdate: (args: { channel: UpdateChannel }) => UpdateCheckResult | Promise<UpdateCheckResult>,
+    openMiniWindow: () => null | Promise<null>,
+    miniHover: (args: { inside: boolean }) => null | Promise<null>,
 };
 
 /**
@@ -2025,6 +2029,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "export_logs_bundle": return mockCommandHandler(mockHandlers.exportLogsBundle, "export_logs_bundle", args);
             case "get_app_about_meta": return mockCommandHandler(mockHandlers.getAppAboutMeta, "get_app_about_meta", args);
             case "check_app_update": return mockCommandHandler(mockHandlers.checkAppUpdate, "check_app_update", args);
+            case "open_mini_window": return mockCommandHandler(mockHandlers.openMiniWindow, "open_mini_window", args);
+            case "mini_hover": return mockCommandHandler(mockHandlers.miniHover, "mini_hover", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

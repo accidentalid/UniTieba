@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 窗格内悬浮「回到顶部」按钮：滚动超过阈值时出现，兼容单页与双栏分屏。 */
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
@@ -39,7 +40,14 @@ onBeforeUnmount(detach)
 <template>
   <div ref="anchor" class="btt-dock">
     <Transition name="btt">
-      <button v-show="visible" class="btt-btn" type="button" title="回到顶部" aria-label="回到顶部" @click="toTop">
+      <button
+        v-show="visible"
+        class="btt-btn"
+        type="button"
+        :title="t('回到顶部', 'Back to top')"
+        :aria-label="t('回到顶部', 'Back to top')"
+        @click="toTop"
+      >
         <Icon name="arrowUp" :size="18" />
       </button>
     </Transition>

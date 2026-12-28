@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
 /* 吧标识：带描边框的吧头像 + 吧名。信息流卡片右上角（sm）和帖子页头（md）共用。
    头像地址为空或加载失败时退回首字占位，不留裂图。点击行为由使用方挂在根元素上。 */
 import { computed, type PropType } from 'vue'
@@ -21,7 +22,7 @@ const iconRadius = computed(() => (props.size === 'md' ? 7 : 6))
 </script>
 
 <template>
-  <a class="forum-badge" :class="size" :title="`进入 ${label}`">
+  <a class="forum-badge" :class="size" :title="t(`进入 ${label}`, `Open ${label}`)">
     <Avatar :src="forum.avatar" :name="forum.name" :size="iconSize" :radius="iconRadius" />
     <span class="fb-name">{{ label }}</span>
     <Icon v-if="arrow" class="fb-arrow" name="chevronRight" :size="13" />

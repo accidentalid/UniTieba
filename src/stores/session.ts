@@ -1,5 +1,6 @@
 /* 登录态：当前账号、BDUSS 登录、退出。扫码与浏览器登录的流程在 LoginModal 里，
  * 成功后都走这里的 adoptLogin()。 */
+import { t } from '../lib/i18n.ts'
 import { computed, reactive } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -57,10 +58,16 @@ export function adoptLogin(outcome: LoginOutcome): SelfInfo {
   session.ready = true
   session.epoch += 1
   if (!outcome.persisted) {
-    toast('登录已生效，但未能保存到系统凭据管理器（关闭重开后可能需重新登录）', {
-      icon: 'info',
-      duration: 5000
-    })
+    toast(
+      t(
+        '登录已生效，但未能保存到系统凭据管理器（关闭重开后可能需重新登录）',
+        'Logged in, but your system could not save your credentials. You may need to log in again next time.'
+      ),
+      {
+        icon: 'info',
+        duration: 5000
+      }
+    )
   }
   return outcome.user
 }

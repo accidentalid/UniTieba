@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isChinese, t } from '../../lib/i18n.ts'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { navOpen, settings } from '../../stores/settings.ts'
 import { closePopover, openModal, toast, ui } from '../../stores/ui.ts'
@@ -73,7 +74,13 @@ function escape(event: KeyboardEvent) {
 function disable() {
   closePopover()
   settings.checkUpdatesOnStartup = false
-  toast('已关闭更新提醒，可在「设置 → 关于」重新开启', { icon: 'bellOff', duration: 3300 })
+  toast(
+    t(
+      '已关闭更新提醒，可在「设置 → 关于」重新开启',
+      'Update notifications are off. Turn them back on in Settings → About.'
+    ),
+    { icon: 'bellOff', duration: 3300 }
+  )
 }
 
 watch(compactOpen, (open) => {
@@ -102,7 +109,7 @@ onBeforeUnmount(close)
         class="notice-inline"
         :class="{ 'update-note': navOpen }"
         :role="navOpen ? 'region' : undefined"
-        :aria-label="navOpen ? '更新提醒' : undefined"
+        :aria-label="navOpen ? t('更新提醒', 'Update notification') : undefined"
       >
         <div class="notice-surface"></div>
         <div class="notice-heading" :inert="!navOpen">
@@ -114,37 +121,47 @@ onBeforeUnmount(close)
           class="btn btn-primary notice-primary"
           :class="navOpen ? 'update-now' : 'update-trigger'"
           :aria-expanded="navOpen ? undefined : compactOpen"
-          :aria-label="navOpen ? '立即更新' : '发现新版本 ' + updateNotice.latestVersion + '，查看更新'"
+          :aria-label="
+            navOpen
+              ? t('立即更新', 'Update now')
+              : t(
+                  `发现新版本 ${updateNotice.latestVersion}，查看更新`,
+                  `Version ${updateNotice.latestVersion} is available. View update`
+                )
+          "
           :aria-controls="compactOpen ? 'update-note' : undefined"
           @click="activate"
           @focus="hover"
         >
-          <span class="notice-prefix">立即</span><span>更新</span>
+          <span v-if="isChinese" class="notice-prefix">立即</span>
+          <span>{{ t('更新', navOpen ? 'Update now' : 'Update') }}</span>
         </button>
         <button
           type="button"
           class="btn btn-ghost btn-sm notice-secondary"
           :class="{ 'update-disable': navOpen }"
           :inert="!navOpen"
-          title="可在设置 → 关于中重新开启"
+          :title="t('可在设置 → 关于中重新开启', 'Turn notifications back on in Settings → About')"
           @click="disable"
         >
-          不再提醒
+          {{ t('不再提醒', 'Turn off') }}
         </button>
       </div>
       <Transition name="update-fade">
         <div v-if="compactOpen && !navOpen" class="update-position update-popup" @pointerenter="hover">
-          <section id="update-note" class="update-note" aria-label="更新提醒">
+          <section id="update-note" class="update-note" :aria-label="t('更新提醒', 'Update notification')">
             <UpdateNoticeHeading :release="updateNotice" @dismiss="dismiss" />
             <div class="update-actions">
-              <button class="btn btn-primary btn-sm update-now" type="button" @click="showDetails">立即更新</button>
+              <button class="btn btn-primary btn-sm update-now" type="button" @click="showDetails">
+                {{ t('立即更新', 'Update now') }}
+              </button>
               <button
                 class="btn btn-ghost btn-sm update-disable"
-                title="可在设置 → 关于中重新开启"
+                :title="t('可在设置 → 关于中重新开启', 'Turn notifications back on in Settings → About')"
                 type="button"
                 @click="disable"
               >
-                不再提醒
+                {{ t('不再提醒', 'Turn off') }}
               </button>
             </div>
           </section>

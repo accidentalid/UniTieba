@@ -7,6 +7,7 @@
    回复按帖分组（UserRepliesItem）——卡片头是被回复帖的楼主，下面是这个用户在该帖里的每条回复，
    底部一条原帖标题。 */
 import { computed, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
+import { t } from '../lib/i18n.ts'
 import Icon from '../components/ui/Icon.vue'
 import Avatar from '../components/ui/Avatar.vue'
 import ListFilter from '../components/ui/ListFilter.vue'
@@ -26,19 +27,17 @@ import {
   type UserContentPage,
   type UserHome
 } from '../bindings'
-import { avatarUrl, formatCount, timeAgo } from '../lib/format'
+import { avatarUrl, formatCount, forumLabel, timeAgo } from '../lib/format'
 import { cardFromUserThread, type ThreadCard as ThreadCardModel } from '../lib/models'
 import { usePaged } from '../composables/usePaged'
 import { forumOf, rememberForum, rememberThread, rememberUser, userOf, type ForumRef } from '../stores/library'
 import { session } from '../stores/session'
 import {
-  createTab,
   navigate,
-  openSide,
+  openForumByPreference,
   openThread,
   openUser,
-  threadClick as where,
-  ws,
+  threadClick,
   type Pane,
   type Route
 } from '../stores/workspace.ts'
@@ -62,9 +61,9 @@ const isSelf = computed(() => !routeUid.value || routeUid.value === selfUid.valu
 const uid = computed(() => (isSelf.value ? selfUid.value : routeUid.value))
 
 const tabs = computed(() => [
-  { value: 'threads', label: '主题' },
-  ...(isSelf.value ? [{ value: 'posts', label: '回复' }] : []),
-  { value: 'forums', label: '关注的吧' }
+  { value: 'threads', label: t('主题', 'Threads') },
+  ...(isSelf.value ? [{ value: 'posts', label: t('回复', 'Replies') }] : []),
+  { value: 'forums', label: t('关注的吧', 'Forums') }
 ])
 const tab = computed<Tab>(() => {
   const value = props.route.tab
@@ -91,7 +90,7 @@ const name = computed(
     home.value?.name ||
     userOf(uid.value)?.name ||
     self.value?.name ||
-    (homeError.value ? '用户 ' + uid.value : '…')
+    (homeError.value ? t('用户 ', 'User ') + uid.value : '…')
 )
 const portrait = computed(() => home.value?.portrait || userOf(uid.value)?.portrait || self.value?.portrait || '')
 const details = ref(false)
@@ -101,10 +100,10 @@ function openReading(section: string) {
 const stats = computed(() => {
   const h = home.value
   return [
-    { k: '关注', v: h?.followCount ?? 0, list: 'follows' as const },
-    { k: '粉丝', v: h?.fanCount ?? 0, list: 'fans' as const },
-    { k: '主题', v: h?.threadCount ?? 0, list: null },
-    { k: '获赞', v: h?.agreeCount ?? 0, list: null }
+    { k: t('关注', 'Following'), v: h?.followCount ?? 0, list: 'follows' as const },
+    { k: t('粉丝', 'Followers'), v: h?.fanCount ?? 0, list: 'fans' as const },
+    { k: t('主题', 'Threads'), v: h?.threadCount ?? 0, list: null },
+    { k: t('获赞', 'Likes'), v: h?.agreeCount ?? 0, list: null }
   ]
 })
 
@@ -124,7 +123,9 @@ function openBlack(): void {
 const meta = computed(() => {
   const h = home.value
   if (!h) return ''
-  return [h.tbAge ? `贴吧龄 ${h.tbAge}` : '', settings.showUserId ? h.ipLocation : ''].filter(Boolean).join(' · ')
+  return [h.tbAge ? t(`贴吧龄 ${h.tbAge}`, `Time on Tieba: ${h.tbAge}`) : '', settings.showUserId ? h.ipLocation : '']
+    .filter(Boolean)
+    .join(' · ')
 })
 
 let requestId = 0
@@ -137,7 +138,7 @@ async function loadHome(): Promise<void> {
   try {
     const data = await call(commands.getUserProfile(target))
     if (request !== requestId || target !== uid.value) return
-    if (data.id !== target) throw new Error('未能加载该用户的资料')
+    if (data.id !== target) throw new Error(t('未能加载该用户的资料', 'Could not load this profile.'))
     home.value = data
     rememberUser({ id: data.id, name: data.nickName || data.name, portrait: data.portrait })
   } catch (err) {
@@ -158,7 +159,12 @@ async function toggleFollow() {
   target.followed = on
   try {
     await call(on ? commands.followUser(target.portrait) : commands.unfollowUser(target.portrait))
-    toast(on ? `已关注 ${name.value}` : `已取消关注 ${name.value}`, { icon: on ? 'checkCircle' : 'info' })
+    toast(
+      on
+        ? t(`已关注 ${name.value}`, `Now following ${name.value}`)
+        : t(`已取消关注 ${name.value}`, `Unfollowed ${name.value}`),
+      { icon: on ? 'checkCircle' : 'info' }
+    )
   } catch (err) {
     target.followed = !on
     toast(errorMessage(err), { icon: 'info' })
@@ -233,7 +239,7 @@ function replyEntries(page: UserContentPage): Entry[] {
     else {
       groups.push({
         tid: item.threadId,
-        title: item.title || '（无标题）',
+        title: item.title || t('（无标题）', '(Untitled)'),
         author: item.author,
         replies: [reply]
       })
@@ -326,14 +332,15 @@ const state = computed(() => {
 })
 
 const emptyText = computed(() => {
-  if (homeError.value && !loaded.value) return `资料和列表都没加载出来：${homeError.value}`
+  if (homeError.value && !loaded.value)
+    return t(`资料和列表都没加载出来：${homeError.value}`, `Could not load profile or list: ${homeError.value}`)
   switch (tab.value) {
     case 'posts':
-      return '还没有回复过'
+      return t('还没有回复过', 'No replies yet')
     case 'forums':
-      return '还没有关注任何贴吧'
+      return t('还没有关注任何贴吧', 'No forums followed yet')
     default:
-      return '还没有发过主题帖'
+      return t('还没有发过主题帖', 'No threads yet')
   }
 })
 
@@ -358,37 +365,33 @@ watch(
 )
 
 /* ---------- 打开 ---------- */
-/** 不带修饰键时，帖子按用户设置打开，吧页在原地打开。 */
-type OpenWhere = ReturnType<typeof where>
-const IN_PLACE: OpenWhere = { ctrl: false, shift: false, middle: false }
+function where(event: MouseEvent | KeyboardEvent) {
+  return { ...threadClick(event), pane: props.pane }
+}
 
-function openForum(forum: FollowedForum, target: OpenWhere = IN_PLACE): void {
-  rememberForum({ id: forum.fid, name: forum.fname, avatar: forumOf(forum.fid)?.avatar ?? '' })
-  const route: Route = { view: 'bar', forumId: forum.fid, forumName: forum.fname }
-  if (target.ctrl) createTab(ws.focused, route, { activate: true })
-  else if (target.shift || target.middle) openSide(route)
-  else navigate(route)
+function openForum(forum: FollowedForum, event: MouseEvent | KeyboardEvent): void {
+  openForumByPreference({ id: forum.fid, name: forum.fname, avatar: forumOf(forum.fid)?.avatar ?? '' }, where(event))
 }
 
 function authorName(author: UserBrief | null): string {
-  return author?.nickName || author?.name || '用户'
+  return author?.nickName || author?.name || t('用户', 'User')
 }
 
 /** 回复分组卡片头：被回复帖的楼主，点进他的主页。 */
-function openAuthor(author: UserBrief | null): void {
-  if (author?.id) openUser(author.id, authorName(author), author.portrait)
+function openAuthor(author: UserBrief | null, event: MouseEvent): void {
+  if (author?.id) openUser(author.id, authorName(author), author.portrait, where(event))
 }
 
 /** 分组卡片底部的原帖标题条。 */
-function openOrigin(group: ReplyGroup, target: OpenWhere = IN_PLACE): void {
+function openOrigin(group: ReplyGroup, event: MouseEvent): void {
   rememberThread(group.tid, group.title)
-  openThread(group.tid, target)
+  openThread(group.tid, where(event))
 }
 
 /** 先打开目标窗格，父楼层由帖子页解析，避免等待时切换标签造成落点错误。 */
-function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_PLACE): void {
+function openReply(group: ReplyGroup, reply: ReplyItem, event: MouseEvent | KeyboardEvent): void {
   rememberThread(group.tid, group.title)
-  openThread(group.tid, { ...target, ...(reply.isSubPost ? { commentId: reply.pid } : { postId: reply.pid }) })
+  openThread(group.tid, { ...where(event), ...(reply.isSubPost ? { commentId: reply.pid } : { postId: reply.pid }) })
 }
 </script>
 
@@ -399,11 +402,16 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
         <!-- 游客的「我的」 -->
         <div v-if="!uid" class="empty pf-state">
           <Icon name="user" :size="30" />
-          <b>登录后查看你的主页</b>
-          <span>登录后查看主题、回复和收藏，游客也可以继续阅读</span>
-          <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
+          <b>{{ t('登录后查看你的主页', 'Log in to see your profile.') }}</b>
+          <span>{{
+            t(
+              '登录后查看主题、回复和收藏，游客也可以继续阅读',
+              'Log in to see your threads, replies and favorites, or keep reading as a guest.'
+            )
+          }}</span>
+          <button class="btn btn-primary" type="button" @click="openModal('login')">{{ t('登录', 'Log in') }}</button>
           <button type="button" class="btn btn-ghost" @click="openReading('history')">
-            <Icon name="history" :size="16" />浏览历史
+            <Icon name="history" :size="16" />{{ t('浏览历史', 'History') }}
           </button>
         </div>
 
@@ -415,9 +423,12 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
                 <h1 class="selectable">{{ name || '…' }}</h1>
                 <LevelBadge v-if="home" :level="home.levelId" :title="home.levelName" />
                 <span v-if="home?.bazhuTitle" class="badge pf-badge">{{ home.bazhuTitle }}</span>
-                <span v-if="home?.godField" class="badge badge-good pf-badge">{{ home.godField }}大神</span>
+                <span v-if="home?.godField" class="badge badge-good pf-badge"
+                  >{{ home.godField }}{{ t('大神', ' expert') }}</span
+                >
                 <span v-if="settings.showUserId && home" class="pf-id selectable">
-                  UID {{ home.id }}<template v-if="home.tiebaUid"> · 贴吧号 {{ home.tiebaUid }}</template>
+                  UID {{ home.id
+                  }}<template v-if="home.tiebaUid"> · {{ t('贴吧号', 'Tieba ID') }} {{ home.tiebaUid }}</template>
                 </span>
               </div>
               <p v-if="home?.intro" class="pf-bio">{{ home.intro }}</p>
@@ -440,12 +451,13 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
                 <span v-if="meta" class="pf-meta">{{ meta }}</span>
               </div>
               <p v-if="homeError" class="pf-err">
-                {{ homeError }} <button type="button" class="btn btn-ghost btn-xs" @click="loadHome">重试</button>
+                {{ homeError }}
+                <button type="button" class="btn btn-ghost btn-xs" @click="loadHome">{{ t('重试', 'Retry') }}</button>
               </p>
             </div>
             <div v-if="isSelf" class="pf-cta">
               <button class="btn" type="button" @click="openModal('account')">
-                <Icon name="user" :size="15" />账号
+                <Icon name="user" :size="15" />{{ t('账号', 'Account') }}
               </button>
             </div>
             <div v-else class="pf-cta">
@@ -456,10 +468,18 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
                 :disabled="following || !home"
                 @click="toggleFollow"
               >
-                <Icon :name="home?.followed ? 'check' : 'plus'" :size="15" />{{ home?.followed ? '已关注' : '关注' }}
+                <Icon :name="home?.followed ? 'check' : 'plus'" :size="15" />{{
+                  home?.followed ? t('已关注', 'Following') : t('关注', 'Follow')
+                }}
               </button>
-              <button class="btn" type="button" :disabled="!home" title="拉黑管理" @click="openBlack">
-                <Icon name="prohibited" :size="15" />拉黑
+              <button
+                class="btn"
+                type="button"
+                :disabled="!home"
+                :title="t('拉黑管理', 'Manage blocks')"
+                @click="openBlack"
+              >
+                <Icon name="prohibited" :size="15" />{{ t('拉黑', 'Block') }}
               </button>
             </div>
             <button
@@ -469,13 +489,20 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
               :aria-expanded="details"
               @click="details = !details"
             >
-              {{ details ? '收起资料' : '更多资料' }}<Icon :name="details ? 'chevronUp' : 'chevronDown'" :size="13" />
+              {{ details ? t('收起资料', 'Show less') : t('更多资料', 'Show more')
+              }}<Icon :name="details ? 'chevronUp' : 'chevronDown'" :size="13" />
             </button>
           </header>
-          <nav v-if="isSelf" class="pf-links" aria-label="阅读快捷入口">
-            <button type="button" @click="openReading('continue')"><Icon name="book" :size="17" />继续阅读</button>
-            <button type="button" @click="openReading('favorites')"><Icon name="favorite" :size="17" />我的收藏</button>
-            <button type="button" @click="openReading('history')"><Icon name="history" :size="17" />浏览历史</button>
+          <nav v-if="isSelf" class="pf-links" :aria-label="t('阅读快捷入口', 'Reading shortcuts')">
+            <button type="button" @click="openReading('continue')">
+              <Icon name="book" :size="17" />{{ t('继续阅读', 'Continue') }}
+            </button>
+            <button type="button" @click="openReading('favorites')">
+              <Icon name="favorite" :size="17" />{{ t('我的收藏', 'Favorites') }}
+            </button>
+            <button type="button" @click="openReading('history')">
+              <Icon name="history" :size="17" />{{ t('浏览历史', 'History') }}
+            </button>
           </nav>
           <div class="sticky-bar pf-tabs">
             <SegmentedControl v-model="tabModel" :options="tabs" />
@@ -483,18 +510,28 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
               v-if="!forumsNeedLogin && (entries.length || filter)"
               v-model="filter"
               :placeholder="
-                tab === 'forums' ? '筛选已加载的吧' : tab === 'posts' ? '筛选已加载的回复' : '筛选已加载的主题'
+                tab === 'forums'
+                  ? t('筛选已加载的吧', 'Filter loaded forums')
+                  : tab === 'posts'
+                    ? t('筛选已加载的回复', 'Filter loaded replies')
+                    : t('筛选已加载的主题', 'Filter loaded threads')
               "
             />
           </div>
 
           <template v-for="entry in rows" :key="entry.key">
             <!-- 主题：和首页一样的帖子卡片 -->
-            <ThreadCard v-if="entry.kind === 'thread'" :card="entry.card" />
+            <ThreadCard v-if="entry.kind === 'thread'" :card="entry.card" :pane="pane" follow-forum-preference />
 
             <!-- 回复：按帖分组 -->
             <article v-else-if="entry.kind === 'replies'" class="rg" :data-tid="entry.group.tid">
-              <button class="rg-author" type="button" title="查看用户" @click="openAuthor(entry.group.author)">
+              <button
+                class="rg-author"
+                type="button"
+                :title="t('查看用户', 'View profile')"
+                @click="openAuthor(entry.group.author, $event)"
+                @auxclick.middle.prevent="openAuthor(entry.group.author, $event)"
+              >
                 <Avatar
                   :src="avatarUrl(entry.group.author?.portrait ?? '')"
                   :name="authorName(entry.group.author)"
@@ -511,10 +548,10 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
                 tabindex="0"
                 :data-pid="reply.pid"
                 :data-sub="reply.isSubPost ? 1 : 0"
-                :title="reply.isSubPost ? '楼中楼' : '定位到这一层'"
-                @click="openReply(entry.group, reply, where($event))"
-                @auxclick.middle.prevent="openReply(entry.group, reply, where($event))"
-                @keydown.enter="openReply(entry.group, reply)"
+                :title="reply.isSubPost ? t('楼中楼', 'Nested reply') : t('定位到这一层', 'Go to this post')"
+                @click="openReply(entry.group, reply, $event)"
+                @auxclick.middle.prevent="openReply(entry.group, reply, $event)"
+                @keydown.enter.self="openReply(entry.group, reply, $event)"
               >
                 <p v-if="reply.text" class="rg-text">{{ reply.text }}</p>
                 <MediaGrid
@@ -529,9 +566,9 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
               <button
                 class="rg-origin"
                 type="button"
-                title="查看原帖"
-                @click="openOrigin(entry.group, where($event))"
-                @auxclick.middle.prevent="openOrigin(entry.group, where($event))"
+                :title="t('查看原帖', 'View original thread')"
+                @click="openOrigin(entry.group, $event)"
+                @auxclick.middle.prevent="openOrigin(entry.group, $event)"
               >
                 <Icon name="messageThread" :size="14" />{{ entry.group.title }}
               </button>
@@ -543,14 +580,16 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
               class="row"
               role="button"
               tabindex="0"
-              @click="openForum(entry.forum, where($event))"
-              @auxclick.middle.prevent="openForum(entry.forum, where($event))"
-              @keydown.enter="openForum(entry.forum)"
+              @click="openForum(entry.forum, $event)"
+              @auxclick.middle.prevent="openForum(entry.forum, $event)"
+              @keydown.enter="openForum(entry.forum, $event)"
             >
               <Avatar :src="forumOf(entry.forum.fid)?.avatar ?? ''" :name="entry.forum.fname" :size="44" :radius="12" />
               <div class="grow">
-                <div class="row-title">{{ entry.forum.fname }}吧</div>
-                <div class="row-sub num">Lv.{{ entry.forum.level }} · 经验 {{ formatCount(entry.forum.exp) }}</div>
+                <div class="row-title">{{ forumLabel(entry.forum.fname) }}</div>
+                <div class="row-sub num">
+                  Lv.{{ entry.forum.level }} · {{ t('经验', 'XP') }} {{ formatCount(entry.forum.exp) }}
+                </div>
               </div>
               <Icon name="chevronRight" :size="16" class="row-chev" />
             </article>
@@ -558,26 +597,30 @@ function openReply(group: ReplyGroup, reply: ReplyItem, target: OpenWhere = IN_P
 
           <div v-if="forumsNeedLogin" class="empty pf-state">
             <Icon name="user" :size="28" />
-            <b>登录后查看关注的贴吧</b>
-            <button class="btn btn-primary" type="button" @click="openModal('login')">登录</button>
+            <b>{{ t('登录后查看关注的贴吧', 'Log in to see followed forums.') }}</b>
+            <button class="btn btn-primary" type="button" @click="openModal('login')">{{ t('登录', 'Log in') }}</button>
           </div>
           <div v-else-if="query" class="pf-results">
-            <span>{{ rows.length ? '已匹配 ' + rows.length + ' 项' : '已加载内容中没有匹配项' }}</span>
+            <span>{{
+              rows.length
+                ? t(`已匹配 ${rows.length} 项`, `${rows.length} ${rows.length === 1 ? 'match' : 'matches'}`)
+                : t('已加载内容中没有匹配项', 'No matches in loaded items')
+            }}</span>
             <button v-if="hasMore" class="btn btn-sm" type="button" :disabled="loading" @click="loadMore">
-              {{ loading ? '加载中…' : error ? '重试' : '加载更多' }}
+              {{ loading ? t('加载中…', 'Loading…') : error ? t('重试', 'Retry') : t('加载更多', 'Load more') }}
             </button>
           </div>
           <LoadMore v-else-if="rows.length" :state="state" @more="loadMore" @retry="loadMore">
             <template #error>{{ error }}</template>
           </LoadMore>
           <div v-else-if="state === 'loading' && !rows.length" class="empty pf-state">
-            <span class="spinner"></span>加载中…
+            <span class="spinner"></span>{{ t('加载中…', 'Loading…') }}
           </div>
           <div v-else-if="state === 'error' && !rows.length" class="empty pf-state">
             <Icon name="info" :size="28" />
-            <b>加载失败</b>
+            <b>{{ t('加载失败', 'Could not load') }}</b>
             <span>{{ error }}</span>
-            <button class="btn" type="button" @click="loadMore">重试</button>
+            <button class="btn" type="button" @click="loadMore">{{ t('重试', 'Retry') }}</button>
           </div>
           <div v-else-if="!rows.length && state === 'end'" class="empty pf-state">
             <Icon :name="tab === 'forums' ? 'navForums' : 'comment'" :size="32" />{{ emptyText }}

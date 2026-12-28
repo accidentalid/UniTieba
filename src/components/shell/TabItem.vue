@@ -1,14 +1,20 @@
-<script setup>
-import { computed } from 'vue'
+<script setup lang="ts">
+import { t } from '../../lib/i18n.ts'
+import { computed, type PropType } from 'vue'
 import Icon from '../ui/Icon.vue'
-import { ws, tabTitle, tabIcon, isReader } from '../../stores/workspace.ts'
+import { type Tab, ws, tabTitle, tabIcon, isReader } from '../../stores/workspace.ts'
 
 const props = defineProps({
-  tab: { type: Object, required: true },
+  tab: { type: Object as PropType<Tab>, required: true },
   pos: { type: Number, default: 0 },
   count: { type: Number, default: 0 }
 })
-const emit = defineEmits(['select', 'close', 'ctx', 'pointerdown'])
+const emit = defineEmits<{
+  select: [tab: Tab]
+  close: [tab: Tab]
+  ctx: [event: MouseEvent, tab: Tab]
+  pointerdown: [event: PointerEvent, tab: Tab]
+}>()
 
 const isActive = computed(() => props.tab.active)
 const paneFocused = computed(() => ws.focused === props.tab.pane)
@@ -58,11 +64,11 @@ const dragging = computed(() => ws.drag && ws.drag.id === props.tab.id)
     <img v-if="icon.kind === 'forum'" class="tab-favicon" :src="icon.avatar" alt="" draggable="false" />
     <Icon v-else :name="icon.name" :size="16" class="tab-favicon-icon" />
     <span class="tab-title selectable">{{ title }}</span>
-    <span v-if="reader" class="tab-dot" title="阅读视图" />
+    <span v-if="reader" class="tab-dot" :title="t('阅读视图', 'Reader view')" />
     <button
       class="tab-close"
       type="button"
-      title="关闭标签页 (Ctrl+W)"
+      :title="t('关闭标签页 (Ctrl+W)', 'Close tab (Ctrl+W)')"
       @pointerdown.stop
       @click.stop="emit('close', tab)"
     >

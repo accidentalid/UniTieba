@@ -13,6 +13,7 @@
 
    吧名 / 帖子标题来自 library 缓存（路由里只有 id），打开列表卡片时先登记再导航。
    ========================================================================== */
+import { t } from '../lib/i18n.ts'
 import { computed, reactive, watch } from 'vue'
 import { settings } from './settings.ts'
 import { ui, flashRefresh, toast } from './ui'
@@ -24,7 +25,8 @@ import {
   rememberUser,
   threadForumOf,
   threadTitle,
-  userName
+  userName,
+  type ForumRef
 } from './library'
 import type { ThreadCard } from '../lib/models'
 
@@ -113,28 +115,28 @@ export const otherPane = (pane: Pane): Pane => (pane === 'left' ? 'right' : 'lef
 
 export function tabTitle(tab: Tab): string {
   const r = current(tab)
-  if (!r) return '新标签页'
+  if (!r) return t('新标签页', 'New tab')
   switch (r.view) {
     case 'home':
-      return '首页'
+      return t('首页', 'Home')
     case 'newtab':
-      return '新标签页'
+      return t('新标签页', 'New tab')
     case 'forums':
-      return '贴吧'
+      return t('贴吧', 'Forums')
     case 'bar':
-      return r.forumId !== undefined ? forumName(r.forumId) : (r.forumName ?? '贴吧')
+      return r.forumId !== undefined ? forumName(r.forumId) : (r.forumName ?? t('贴吧', 'Forum'))
     case 'thread':
       return threadTitle(r.threadId ?? 0)
     case 'search':
-      return r.q ? `“${r.q}”` : '搜索'
+      return r.q ? `“${r.q}”` : t('搜索', 'Search')
     case 'reading':
-      return '阅读中心'
+      return t('阅读中心', 'Reading')
     case 'profile':
-      return r.userId ? userName(r.userId) : '我的'
+      return r.userId ? userName(r.userId) : t('我的', 'Profile')
     case 'settings':
-      return '设置'
+      return t('设置', 'Settings')
     default:
-      return '新标签页'
+      return t('新标签页', 'New tab')
   }
 }
 
@@ -234,7 +236,10 @@ export const canForward = computed(
 // 两个窗格共用名额。已在读帖的标签切换帖子不会增加占用。
 function canShow(route: Route, tab: Tab | null = null): boolean {
   if (route.view !== 'thread' || isReader(tab) || ws.tabs.filter(isReader).length < MAX_THREAD_TABS) return true
-  const message = `已打开 ${MAX_THREAD_TABS} 个帖子标签页，请先关闭一个再打开新帖`
+  const message = t(
+    `已打开 ${MAX_THREAD_TABS} 个帖子标签页，请先关闭一个再打开新帖`,
+    `You have ${MAX_THREAD_TABS} thread tabs open. Close one to open another.`
+  )
   if (!ui.toasts.some((item) => item.text === message)) toast(message, { icon: 'info' })
   return false
 }
@@ -479,16 +484,19 @@ export function openSearch(q: string, cat?: string): Tab | null {
   return navigate({ view: 'search', q: q || '', cat: cat || 'all' })
 }
 
-/** 所有帖子入口共享同一套鼠标修饰键。 */
-export function threadClick(e: MouseEvent) {
-  return { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, middle: e.button === 1 }
+/** 鼠标与键盘共用同一套打开方式。 */
+export function threadClick(e: MouseEvent | KeyboardEvent) {
+  return { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, middle: 'button' in e && e.button === 1 }
 }
 
-interface OpenThreadOptions {
+interface OpenOptions {
   pane?: Pane
   ctrl?: boolean
   shift?: boolean
   middle?: boolean
+}
+
+interface OpenThreadOptions extends OpenOptions {
   page?: number
   floor?: number
   /** 定位到某一层（搜索命中、通知定位、回复列表）。 */
@@ -498,25 +506,15 @@ interface OpenThreadOptions {
 }
 
 /**
- * Open a thread from `pane`.
+ * 帖子和选择跟随帖子偏好的吧入口共用。
  *   Ctrl  → new tab (active)
  *   Shift / middle → the other pane (side open)
  *   普通点击遵循设置。「当前页」保留手动分屏时的列表与阅读页联动。
  */
-export function openThread(
-  threadId: number,
-  {
-    pane = ws.focused,
-    ctrl = false,
-    shift = false,
-    middle = false,
-    page,
-    floor,
-    postId,
-    commentId
-  }: OpenThreadOptions = {}
+function openByPreference(
+  route: Route,
+  { pane = ws.focused, ctrl, shift, middle }: OpenOptions
 ): 'new' | 'side' | 'inplace' | 'blocked' {
-  const route: Route = { view: 'thread', threadId, page, floor, postId, commentId }
   if (ctrl) return createTab(pane, route) ? 'new' : 'blocked'
   if (shift || middle || settings.threadOpenMode === 'split') {
     return openSide(route, { fromPane: pane }) ? 'side' : 'blocked'
@@ -525,7 +523,7 @@ export function openThread(
   if (settings.threadOpenMode === 'tab') {
     return createTab(pane, route, { openerId: tab?.id }) ? 'new' : 'blocked'
   }
-  if (ws.split && tab && !isReader(tab)) {
+  if (route.view === 'thread' && ws.split && tab && !isReader(tab)) {
     const ot = activeTab(otherPane(pane))
     if (ot && isReader(ot)) {
       navigate(route, { pane: otherPane(pane), focus: false })
@@ -533,6 +531,18 @@ export function openThread(
     }
   }
   return navigate(route, { pane }) ? 'inplace' : 'blocked'
+}
+
+export function openThread(threadId: number, options: OpenThreadOptions = {}) {
+  const { page, floor, postId, commentId } = options
+  return openByPreference({ view: 'thread', threadId, page, floor, postId, commentId }, options)
+}
+
+/** 从内容列表进吧，不改变左侧导航 openBar 的标签复用规则。 */
+export function openForumByPreference(forum: ForumRef, options: OpenOptions = {}) {
+  const forumName = forum.name && forum.name !== '?' ? forum.name : undefined
+  if (forumName) rememberForum(forum)
+  return openByPreference({ view: 'bar', forumId: forum.id, forumName }, options)
 }
 
 /** 打开用户主页：先把名字登记进缓存（标签页要用），再导航。Ctrl → 新标签页，Shift / 中键 → 另一侧窗格。 */

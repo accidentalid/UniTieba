@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { t } from '../../lib/i18n.ts'
 import Avatar from '../../components/ui/Avatar.vue'
 import Icon from '../../components/ui/Icon.vue'
 import {
@@ -36,7 +37,7 @@ function go(forum: ForumRef) {
 async function sign(forum: ForumRef) {
   try {
     await signOne(forum.id, forum.name)
-    toast(`${forum.name} 签到成功`, { icon: 'signIn' })
+    toast(t(`${forum.name} 签到成功`, `Checked in to ${forum.name}`), { icon: 'signIn' })
   } catch (err) {
     toast(errorMessage(err), { icon: 'info' })
   }
@@ -46,16 +47,20 @@ async function sign(forum: ForumRef) {
 <template>
   <section v-if="list.length" class="rp">
     <div class="rp-title">
-      <span>{{ recentForums.length ? '常逛的吧' : '关注的吧' }}</span>
+      <span>{{ recentForums.length ? t('常逛的吧', 'Recent forums') : t('关注的吧', 'Followed forums') }}</span>
       <button
         v-if="forumStatusReady && unsigned.length"
         class="btn btn-ghost btn-xs"
         :class="{ 'is-confirm': confirming }"
         type="button"
-        :title="confirming ? undefined : '给全部关注的吧签到'"
+        :title="confirming ? undefined : t('给全部关注的吧签到', 'Check in to all followed forums')"
         @click="onSignAll"
       >
-        <Icon name="signIn" :size="14" />{{ confirming ? '确认给全部关注的吧签到？' : `一键签到 ${unsigned.length}` }}
+        <Icon name="signIn" :size="14" />{{
+          confirming
+            ? t('确认给全部关注的吧签到？', 'Check in to all followed forums?')
+            : t(`一键签到 ${unsigned.length}`, `Check in to all (${unsigned.length})`)
+        }}
       </button>
     </div>
     <div
@@ -69,26 +74,37 @@ async function sign(forum: ForumRef) {
       <button class="rp-item" type="button" @click="go(f)">
         <Avatar :src="f.avatar" :name="f.name" :size="28" :radius="9" />
         <span class="grow">{{ f.name }}</span>
-        <span v-if="forumStatusReady && isSigned(f.id)" class="signed"><Icon name="check" :size="12" />已签</span>
+        <span v-if="forumStatusReady && isSigned(f.id)" class="signed"
+          ><Icon name="check" :size="12" />{{ t('已签', 'Checked in') }}</span
+        >
       </button>
       <button
         v-if="forumStatusReady && !isSigned(f.id)"
         class="rp-sign"
         type="button"
-        title="签到"
+        :title="t('签到', 'Check in')"
         :disabled="isSigning(f.id)"
         @click="sign(f)"
       >
-        签到
+        {{ t('签到', 'Check in') }}
       </button>
     </div>
     <button class="rp-item more" type="button" @click="navTo('forums')">
-      <Icon name="chevronRight" :size="14" />全部贴吧
+      <Icon name="chevronRight" :size="14" />{{ t('全部贴吧', 'All forums') }}
     </button>
   </section>
 </template>
 
 <style scoped>
+.rp-title {
+  flex-wrap: wrap;
+}
+.rp-title .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+}
 .rp-forum {
   display: flex;
   align-items: center;

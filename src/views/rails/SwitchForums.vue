@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { t } from '../../lib/i18n.ts'
 import { library, touchForum } from '../../stores/library'
 import { navigate } from '../../stores/workspace.ts'
 import type { ForumRef } from '../../stores/library'
@@ -14,7 +15,9 @@ function go(forum: ForumRef) {
 
 <template>
   <section class="rp">
-    <div class="rp-title"><span>快速切吧</span></div>
+    <div class="rp-title">
+      <span>{{ t('快速切吧', 'Switch forum') }}</span>
+    </div>
     <div class="grid">
       <button v-for="f in list" :key="f.id" class="cell" type="button" :title="f.name" @click="go(f)">
         <img :src="f.avatar" alt="" draggable="false" />

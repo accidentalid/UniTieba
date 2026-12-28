@@ -153,7 +153,10 @@ pub async fn browser_login_open(
             .map_err(|err| window_error("解析空白页地址", err).into_payload())?,
     );
     let window = WebviewWindowBuilder::new(&app, browser::WINDOW_LABEL, blank)
-        .title(browser::WINDOW_TITLE)
+        .title(crate::locale::text(
+            browser::WINDOW_TITLE,
+            "Log in to Baidu",
+        ))
         .inner_size(800.0, 600.0)
         .center()
         .build()

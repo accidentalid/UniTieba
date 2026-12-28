@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../lib/i18n.ts'
 import { computed, onMounted, ref } from 'vue'
 import type { UpdateCheckResult } from '../../../bindings'
 import { openExternal } from '../../../lib/external'
@@ -38,24 +39,32 @@ function later() {
       <span class="update-symbol"><Icon name="download" :size="19" /></span>
       <div>
         <strong id="new-version-title">UniTieba {{ release.latestVersion }}</strong>
-        <div class="update-sub">{{ release.isPrerelease ? '预览版' : '正式版' }} · 更新内容</div>
+        <div class="update-sub">
+          {{ release.isPrerelease ? t('预览版', 'Preview') : t('正式版', 'Stable') }} ·
+          {{ t('更新内容', 'Release notes') }}
+        </div>
       </div>
-      <IconButton class="update-x" icon="closeSm" title="关闭更新详情" @click="closeModal()" />
+      <IconButton
+        class="update-x"
+        icon="closeSm"
+        :title="t('关闭更新详情', 'Close update details')"
+        @click="closeModal()"
+      />
     </div>
-    <p>{{ notes || '请前往发布页查看本次更新内容。' }}</p>
+    <p>{{ notes || t('请前往发布页查看本次更新内容。', 'See the release page for details.') }}</p>
     <button
       v-if="release.downloadUrl"
       class="btn btn-ghost btn-sm"
       type="button"
       @click="openExternal(release.releaseUrl)"
     >
-      查看发布页<Icon name="popOut" :size="14" />
+      {{ t('查看发布页', 'View release') }}<Icon name="popOut" :size="14" />
     </button>
     <footer>
-      <button class="btn" type="button" @click="later">稍后再说</button>
+      <button class="btn" type="button" @click="later">{{ t('稍后再说', 'Later') }}</button>
       <button class="btn btn-primary" type="button" @click="openExternal(release.downloadUrl || release.releaseUrl)">
         <Icon :name="release.downloadUrl ? 'download' : 'popOut'" :size="15" />
-        {{ release.downloadUrl ? '下载安装包' : '查看发布页' }}
+        {{ release.downloadUrl ? t('下载安装包', 'Download installer') : t('查看发布页', 'View release') }}
       </button>
     </footer>
   </section>

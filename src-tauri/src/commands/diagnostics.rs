@@ -97,7 +97,10 @@ pub async fn choose_log_dir(app: AppHandle) -> Result<Option<DiagnosticsSummary>
 
     let current = diagnostics::log_dir_path().ok();
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let mut builder = app.dialog().file().set_title("选择日志与诊断存储文件夹");
+    let mut builder = app.dialog().file().set_title(crate::locale::text(
+        "选择日志与诊断存储文件夹",
+        "Choose a folder for logs and diagnostics",
+    ));
     if let Some(window) = app.get_webview_window(crate::MAIN_WINDOW_LABEL) {
         builder = builder.set_parent(&window);
     }
